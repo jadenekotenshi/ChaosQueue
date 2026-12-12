@@ -17,7 +17,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import config, db as dbmod, export, payments, queues
 from .db import Submission, get_db, utcnow
 
-log = logging.getLogger("showqueue")
+log = logging.getLogger("chaosqueue")
 BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=BASE / "templates")
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
