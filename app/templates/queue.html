@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% macro rows(items) %}
+  {% for s in items %}<li><span class="badge {{ s.tier }}">{{ s.tier_label }}</span> <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %} <small>from {{ s.submitter_name }}</small></li>
+  {% else %}<li class="empty">Nothing here yet.</li>{% endfor %}
+{% endmacro %}
+{% block body %}
+<meta http-equiv="refresh" content="30">
+<h1>Up next</h1>
+<h2>Paid queue</h2><ol class="list">{{ rows(paid) }}</ol>
+<h2>Free queue</h2><ol class="list">{{ rows(free) }}</ol>
+<h2>Recently played</h2><ul class="list">{{ rows(played) }}</ul>
+{% endblock %}

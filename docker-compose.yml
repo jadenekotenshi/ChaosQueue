@@ -1,0 +1,14 @@
+# Local/dev: app on http://localhost:8000 only (not exposed to the network).
+services:
+  app:
+    build: .
+    env_file: .env
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["showqueue-data:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  showqueue-data:

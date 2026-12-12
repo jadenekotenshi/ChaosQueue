@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Thanks, {{ sub.submitter_name }}!</h1>
+<div class="card">
+  <p><strong>{{ sub.title or 'Your song' }}</strong>{% if sub.artist %} by {{ sub.artist }}{% endif %}</p>
+  <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span></p>
+  {% if sub.price_cents %}
+    {% if sub.payment_status == 'paid' %}<p>Payment received ({{ money(sub.price_cents) }}).</p>
+    {% elif sub.payment_status == 'refunded' %}<p>Your payment was refunded.</p>
+    {% else %}<p class="error">Payment not completed yet. If you paid just now, refresh in a moment.</p>{% endif %}
+  {% endif %}
+  <p>Status: <strong>{{ {'pending':'Awaiting moderation','approved':'Approved – in the queue','rejected':'Not accepted','played':'Played'}[sub.status] }}</strong></p>
+  {% if sub.status == 'rejected' and sub.moderator_note %}<p>Note: {{ sub.moderator_note }}</p>{% endif %}
+</div>
+<p><a href="/">Submit another</a> · <a href="/queue">See the queue</a></p>
+{% endblock %}

@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Mock payment (development only)</h1>
+<form method="post" class="card"><p>Pay {{ money(sub.price_cents) }} for {{ sub.tier_label }}?</p><button>Simulate successful payment</button></form>
+{% endblock %}

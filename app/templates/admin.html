@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% macro item(s) %}
+<li class="row">
+  <div>
+    <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
+    {% if s.price_cents %}<span class="badge pay-{{ s.payment_status }}">{{ s.payment_status }}</span>{% endif %}
+    <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
+    <small>#{{ s.id }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small><br>
+    {% if s.source_type == 'link' %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.url }}</a>
+    {% else %}<a href="/admin/file/{{ s.id }}">{{ s.original_filename }}</a>
+      <audio controls preload="none" src="/admin/file/{{ s.id }}"></audio>{% endif %}
+    {% if s.note %}<br><em>{{ s.note }}</em>{% endif %}
+  </div>
+  <div class="actions">{{ caller() }}</div>
+</li>
+{% endmacro %}
+{% block body %}
+<div class="bar">
+  <h1>Moderator</h1>
+  <span>Export: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a></span>
+  <form method="post" action="/admin/logout"><button class="link">Log out</button></form>
+</div>
+
+{% if next %}
+<h2>Now / next</h2>
+<ul class="list">{% call item(next) %}<form method="post" action="/admin/{{ next.id }}/played"><button>Mark played</button></form>{% endcall %}</ul>
+{% endif %}
+
+<h2>Moderation queue ({{ pending|length }})</h2>
+<ul class="list">
+{% for s in pending %}{% call item(s) %}
+  {% if s.price_cents and s.payment_status != 'paid' %}<small>Awaiting payment</small>{% else %}
+  <form method="post" action="/admin/{{ s.id }}/approve"><button>Approve</button></form>{% endif %}
+  <form method="post" action="/admin/{{ s.id }}/reject"><input name="reason" placeholder="Reason (optional)"><button class="danger">Reject</button></form>
+{% endcall %}{% else %}<li class="empty">Nothing to moderate.</li>{% endfor %}
+</ul>
+
+{% if refunds %}<h2>Rejected – refund due ({{ refunds|length }})</h2>
+<ul class="list">{% for s in refunds %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/refund"><button class="danger">Refund {{ money(s.price_cents) }}</button></form>{% endcall %}{% endfor %}</ul>{% endif %}
+
+<h2>Paid queue ({{ paid|length }})</h2>
+<ol class="list">{% for s in paid %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button>Played</button></form>
+  <form method="post" action="/admin/{{ s.id }}/reject"><button class="danger">Pull</button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+
+<h2>Free queue ({{ free|length }})</h2>
+<ol class="list">{% for s in free %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button>Played</button></form>
+  <form method="post" action="/admin/{{ s.id }}/reject"><button class="danger">Pull</button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+
+<h2>Recently played</h2>
+<ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
+{% endblock %}
