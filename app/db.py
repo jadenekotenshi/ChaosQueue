@@ -1,6 +1,8 @@
+import random
+import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Integer, String, Text, create_engine
+from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, inspect, text, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from . import config
@@ -37,11 +39,22 @@ class Submission(Base):
     stripe_session_id: Mapped[str] = mapped_column(String(200), default="")
     stripe_payment_intent: Mapped[str] = mapped_column(String(200), default="")
 
-    # pending (moderation) | approved | rejected | played
+    # pending (moderation) | needs_edit (sent back to submitter) | approved
+    # | playing | played | rejected
     status: Mapped[str] = mapped_column(String(10), default="pending")
     moderator_note: Mapped[str] = mapped_column(Text, default="")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     played_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Secret link the submitter uses to view / edit their submission
+    edit_token: Mapped[str] = mapped_column(String(64), default=lambda: secrets.token_urlsafe(24), index=True)
+    edit_count: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Consent record: submitter attested to rights + agreed to the terms
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    terms_version: Mapped[str] = mapped_column(String(20), default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    shuffle_key: Mapped[float] = mapped_column(Float, default=random.random)
 
     @property
     def source(self) -> str:
@@ -50,6 +63,49 @@ class Submission(Base):
     @property
     def tier_label(self) -> str:
         return config.TIERS[self.tier]["label"]
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200), default="")
+
+
+DEFAULTS = {"queue_state": "open", "paid_only": "0", "free_order": "fifo"}
+
+
+def get_setting(db, key: str) -> str:
+    row = db.get(Setting, key)
+    return row.value if row else DEFAULTS[key]
+
+
+def set_setting(db, key: str, value: str) -> None:
+    row = db.get(Setting, key)
+    if row:
+        row.value = value
+    else:
+        db.add(Setting(key=key, value=value))
+    db.commit()
+
+
+_NEW_COLUMNS = {
+    "edit_token": "VARCHAR(64) DEFAULT ''", "edit_count": "INTEGER DEFAULT 0",
+    "updated_at": "DATETIME", "terms_accepted_at": "DATETIME",
+    "terms_version": "VARCHAR(20) DEFAULT ''", "started_at": "DATETIME",
+    "shuffle_key": "FLOAT DEFAULT 0.5",
+}
+
+
+def _migrate(eng) -> None:
+    """Add columns introduced after the first release (SQLite, no Alembic)."""
+    have = {c["name"] for c in inspect(eng).get_columns("submissions")}
+    with eng.begin() as conn:
+        for name, ddl in _NEW_COLUMNS.items():
+            if name not in have:
+                conn.execute(text(f"ALTER TABLE submissions ADD COLUMN {name} {ddl}"))
+        for sid, in conn.execute(text("SELECT id FROM submissions WHERE edit_token IS NULL OR edit_token = ''")).all():
+            conn.execute(text("UPDATE submissions SET edit_token=:t WHERE id=:i"),
+                         {"t": secrets.token_urlsafe(24), "i": sid})
 
 
 engine = None
@@ -65,6 +121,7 @@ def init_db() -> None:
     )
     SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
     Base.metadata.create_all(engine)
+    _migrate(engine)
 
 
 def get_db():

@@ -7,6 +7,10 @@ if (scale > 0 && scale !== 1) panel.style.transform = `scale(${scale})`;
 
 const $ = id => document.getElementById(id);
 let lastKey = '';
+const popupOn = q.get('popup') !== '0';
+const seen = new Set();
+const pending = [];
+let showing = false;
 
 function tag(item) {
   if (item.tier === 'free') return null;
@@ -17,17 +21,17 @@ function tag(item) {
 }
 
 function render(d) {
-  const key = JSON.stringify([d.now, d.next.slice(0, count), d.paid_count, d.free_count]);
+  const key = JSON.stringify([d.now, d.next.slice(0, count), d.paid_count, d.free_count, d.show]);
   if (key === lastKey) return;
   lastKey = key;
   const now = d.now;
-  $('now-title').textContent = now ? now.title : 'Nothing queued';
+  $('now-title').textContent = now ? now.title : (d.next.length ? 'Starting soon…' : 'Nothing queued');
   const meta = $('now-meta');
   meta.replaceChildren();
   if (now) {
     const t = tag(now); if (t) { meta.append(t, ' '); }
     meta.append([now.artist, now.by && 'requested by ' + now.by].filter(Boolean).join(' · '));
-  } else meta.textContent = 'Submit a song!';
+  } else meta.textContent = d.next.length ? 'Next: ' + d.next[0].title : 'Submit a song!';
   $('now').classList.remove('fade'); void $('now').offsetWidth; $('now').classList.add('fade');
   $('counts').textContent = `(${d.paid_count} paid · ${d.free_count} free)`;
   const ol = $('next');
@@ -48,13 +52,41 @@ function render(d) {
     const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Nobody else in line';
     ol.append(li);
   }
+  const st = $('status');
+  const msg = d.show.state === 'closed' ? 'QUEUE CLOSED'
+            : d.show.state === 'ended' ? 'SHOW HAS ENDED'
+            : d.show.paid_only ? 'PAID SUBMISSIONS ONLY' : '';
+  st.textContent = msg; st.hidden = !msg;
   panel.hidden = false;
+}
+
+// ---- popup when someone buys a skip / priority skip (approved moments ago)
+function enqueuePopups(list) {
+  for (const p of list || []) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    pending.push(p);
+  }
+  if (!showing) nextPopup();
+}
+
+function nextPopup() {
+  const p = popupOn ? pending.shift() : (pending.length = 0, null);
+  const el = $('popup');
+  if (!p) { showing = false; return; }
+  showing = true;
+  const sup = p.tier === 'super';
+  $('popup-img').src = sup ? '/static/img/priority_skip.png' : '/static/img/skip.png';
+  $('popup-head').textContent = `${p.by} ${sup ? 'used a PRIORITY SKIP!' : 'skipped the line!'}`;
+  $('popup-song').textContent = p.title + (p.artist ? ' — ' + p.artist : '');
+  el.classList.add('show');
+  setTimeout(() => { el.classList.remove('show'); setTimeout(nextPopup, 1200); }, 7000);
 }
 
 async function tick() {
   try {
     const r = await fetch('/overlay/data', { cache: 'no-store' });
-    if (r.ok) render(await r.json());
+    if (r.ok) { const d = await r.json(); render(d); enqueuePopups(d.popups); }
   } catch (e) { /* keep last state on network blips */ }
 }
 tick();

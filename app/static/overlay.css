@@ -25,3 +25,20 @@ li .by{color:#9a95ad;font-size:19px}
 .fade{animation:fade .6s ease}
 @keyframes fade{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 .empty{color:#9a95ad;font-size:22px}
+
+/* status line (closed / ended / paid only) */
+#status{align-self:flex-start;background:rgba(32,10,52,.92);border:2px solid #c24dff;border-radius:99px;
+  padding:4px 18px;font-size:18px;font-weight:800;letter-spacing:.12em;color:#ffcc4d;
+  box-shadow:0 0 14px rgba(194,77,255,.5)}
+
+/* Skip popup. PHOTOSENSITIVITY: slow opacity fade only. No flashing, strobing,
+   blinking or looping animation. Do not add any. */
+#popup{position:fixed;left:50%;top:150px;width:760px;margin-left:-380px;display:flex;gap:22px;align-items:center;
+  padding:18px 26px;background:linear-gradient(160deg,rgba(40,12,66,.96),rgba(14,5,24,.96));
+  border:4px solid #c24dff;border-radius:22px;box-shadow:0 0 36px rgba(194,77,255,.7);
+  opacity:0;transition:opacity 1s ease-in-out;pointer-events:none}
+#popup.show{opacity:1}
+#popup img{height:120px;width:auto;border-radius:12px;flex:none}
+#popup-head{font-size:34px;font-weight:900;color:#fff;text-shadow:0 0 12px rgba(194,77,255,.9)}
+#popup-song{font-size:26px;color:#e3d2f5;margin-top:4px}
+@media (prefers-reduced-motion:reduce){#popup{transition:none}.fade{animation:none}}

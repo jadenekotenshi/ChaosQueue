@@ -1,18 +1,22 @@
 import io, os, tempfile
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD="correct horse battery",
-                  PAYMENT_MODE="mock", BASE_URL="http://localhost:8000", SECRET_KEY="x"*40)
+                  PAYMENT_MODE="mock", BASE_URL="http://localhost:8000", SECRET_KEY="x" * 40)
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app, login_limiter, submit_limiter
+from app import db as d, queues
 
 H = {"origin": "http://localhost:8000"}
 MP3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\0" * 100
+MP3B = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\1" * 100
 
 
 @pytest.fixture()
 def c():
     login_limiter.hits.clear(); submit_limiter.hits.clear()
     with TestClient(app, base_url="http://localhost:8000") as c:
+        s = d.SessionLocal()
+        s.query(d.Submission).delete(); s.query(d.Setting).delete(); s.commit(); s.close()
         yield c
 
 
@@ -21,22 +25,48 @@ def mod(c):
                   follow_redirects=False).status_code == 303
 
 
-def sub(c, **kw):
-    d = dict(name="Ann", email="a@b.c", title="T", artist="A", source_type="link",
-             url="https://example.com/x", tier="free"); d.update(kw)
-    return c.post("/submit", data=d, headers=H, follow_redirects=False)
+def sub(c, agree="yes", **kw):
+    data = dict(name="Ann", email="a@b.c", title="T", artist="A", source_type="link",
+                url="https://example.com/x", tier="free", agree=agree)
+    data.update(kw)
+    return c.post("/submit", data=data, headers=H, follow_redirects=False)
 
 
+def make(c, pay=True, **kw):
+    """Create a submission; return (id, token). Pays (mock) for paid tiers."""
+    r = sub(c, **kw)
+    assert r.status_code == 303, r.text
+    loc = r.headers["location"]
+    if "/mock-pay/" in loc:
+        r = c.post(loc.replace("http://localhost:8000", ""), headers=H, follow_redirects=False) if pay else r
+        loc = r.headers["location"] if pay else None
+    if loc is None:
+        s = d.SessionLocal(); t = s.query(d.Submission).order_by(d.Submission.id.desc()).first(); s.close()
+        return t.id, t.edit_token
+    token = loc.split("/s/")[1].split("?")[0]
+    s = d.SessionLocal(); row = s.query(d.Submission).filter_by(edit_token=token).one(); s.close()
+    return row.id, token
+
+
+def row(sid):
+    s = d.SessionLocal(); r = s.get(d.Submission, sid); s.close(); return r
+
+
+def approve(c, sid):
+    assert c.post(f"/admin/{sid}/approve", headers=H, follow_redirects=False).status_code == 303
+
+
+# ------------------------------------------------------------ security basics
 def test_csrf_origin_required(c):
     assert c.post("/submit", data={}, headers={"origin": "https://evil.test"}).status_code == 403
     assert c.post("/submit", data={}).status_code == 403
 
 
 def test_admin_requires_login(c):
-    assert c.get("/admin", follow_redirects=False).status_code == 303
-    assert c.get("/admin/export.csv", follow_redirects=False).status_code == 303
-    assert c.get("/admin/file/1", follow_redirects=False).status_code == 303
-    assert c.post("/admin/1/approve", headers=H, follow_redirects=False).status_code == 303
+    for path in ("/admin", "/admin/export.csv", "/admin/file/1"):
+        assert c.get(path, follow_redirects=False).status_code == 303
+    for path in ("/admin/1/approve", "/admin/next", "/admin/shuffle", "/admin/settings"):
+        assert c.post(path, headers=H, follow_redirects=False).status_code == 303
 
 
 def test_login_rate_limit(c):
@@ -46,10 +76,10 @@ def test_login_rate_limit(c):
 
 def test_rejects_bad_urls_and_files(c):
     assert sub(c, url="javascript:alert(1)").status_code == 400
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free"), headers=H,
+    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("x.mp3", io.BytesIO(b"<html>not audio"), "audio/mpeg")})
     assert r.status_code == 400
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free"), headers=H,
+    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("x.exe", io.BytesIO(MP3), "audio/mpeg")})
     assert r.status_code == 400
 
@@ -66,55 +96,177 @@ def test_xss_escaped(c):
     assert "<script>alert(1)" not in c.get("/admin").text
 
 
-def test_full_flow_and_ordering_and_exports(c):
-    ids = {}
-    for tier in ("free", "skip", "super"):
-        r = sub(c, tier=tier, title=tier, name=tier)
-        loc = r.headers["location"]
-        ids[tier] = int(loc.rsplit("/", 1)[1].split("?")[0])
-        if tier != "free":
-            assert "mock-pay" in loc
-    # unpaid paid-tier cannot be approved
+def test_bad_token_404(c):
+    assert c.get("/s/doesnotexist-doesnotexist-xx").status_code == 404
+    assert c.get("/s/short").status_code == 404
+
+
+# ------------------------------------------------------------ terms
+def test_terms_required_and_recorded(c):
+    assert sub(c, agree="").status_code == 400
+    assert c.get("/terms").status_code == 200
+    sid, _ = make(c)
+    r = row(sid)
+    assert r.terms_accepted_at is not None and r.terms_version
+
+
+# ------------------------------------------------------------ queues
+def test_full_flow_ordering_and_exports(c):
+    free, _ = make(c, tier="free")
+    skip_id, _ = make(c, tier="skip")
+    sup, _ = make(c, tier="super")
     mod(c)
-    assert c.post(f"/admin/{ids['skip']}/approve", headers=H).status_code == 409
-    for t in ("skip", "super"):
-        assert c.post(f"/mock-pay/{ids[t]}", headers=H, follow_redirects=False).status_code == 303
-    for t in ("free", "skip", "super"):   # approve free first so ordering isn't just FIFO
-        assert c.post(f"/admin/{ids[t]}/approve", headers=H, follow_redirects=False).status_code == 303
-    from app import queues, db as d
+    unpaid, _ = make(c, tier="skip", pay=False)
+    assert c.post(f"/admin/{unpaid}/approve", headers=H).status_code == 409  # unpaid
+    for i in (free, skip_id, sup):   # approve free first so ordering isn't FIFO
+        approve(c, i)
     s = d.SessionLocal()
     assert [x.tier for x in queues.paid_queue(s)] == ["super", "skip"]
-    assert queues.next_up(s).tier == "super"
+    assert [x.id for x in queues.upcoming(s)] == [sup, skip_id, free]
     s.close()
     for fmt, magic in (("csv", b"\xef\xbb\xbfID"), ("xlsx", b"PK"), ("ods", b"PK")):
         r = c.get(f"/admin/export.{fmt}")
         assert r.status_code == 200 and r.content.startswith(magic), fmt
 
 
-def test_file_upload_roundtrip(c):
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free"), headers=H,
+def test_now_playing_is_stable_and_next_advances(c):
+    a, _ = make(c, tier="free"); b, _ = make(c, tier="free")
+    mod(c); approve(c, a); approve(c, b)
+    c.post("/admin/next", headers=H)
+    assert row(a).status == "playing"
+    sup, _ = make(c, tier="super"); approve(c, sup)       # arrives mid-song
+    s = d.SessionLocal()
+    assert queues.now_playing(s).id == a                   # does not displace current song
+    assert queues.upcoming(s)[0].id == sup
+    s.close()
+    c.post("/admin/next", headers=H)
+    assert row(a).status == "played" and row(sup).status == "playing"
+
+
+def test_free_queue_random_order_and_reshuffle(c):
+    ids = [make(c, tier="free")[0] for _ in range(4)]
+    mod(c)
+    for i in ids: approve(c, i)
+    s = d.SessionLocal()
+    assert [x.id for x in queues.free_queue(s)] == ids          # first come by default
+    s.close()
+    assert c.post("/admin/settings", data={"action": "order_random"}, headers=H).status_code in (200, 303)
+    s = d.SessionLocal()
+    for r, key in zip(ids, (0.9, 0.1, 0.5, 0.3)):               # pin keys: order must follow them
+        s.get(d.Submission, r).shuffle_key = key
+    s.commit()
+    assert [x.id for x in queues.free_queue(s)] == [ids[1], ids[3], ids[2], ids[0]]
+    s.close()
+    c.post("/admin/shuffle", headers=H)
+    s = d.SessionLocal()
+    assert sorted(x.id for x in queues.free_queue(s)) == sorted(ids)
+    assert {round(s.get(d.Submission, i).shuffle_key, 3) for i in ids} != {0.9, 0.1, 0.5, 0.3}
+    s.close()
+
+
+# ------------------------------------------------------------ show controls
+def test_close_open_end_and_paid_only(c):
+    mod(c)
+    c.post("/admin/settings", data={"action": "close"}, headers=H)
+    assert sub(c).status_code == 400 and "closed" in c.get("/").text.lower()
+    c.post("/admin/settings", data={"action": "open"}, headers=H)
+    c.post("/admin/settings", data={"action": "paid_only_on"}, headers=H)
+    assert sub(c, tier="free").status_code == 400
+    assert sub(c, tier="skip").status_code == 303                # paid still allowed
+    c.post("/admin/settings", data={"action": "paid_only_off"}, headers=H)
+    assert sub(c, tier="free").status_code == 303
+    c.post("/admin/settings", data={"action": "end"}, headers=H)
+    assert sub(c).status_code == 400 and "ended" in c.get("/").text.lower()
+    assert c.post("/admin/settings", data={"action": "bogus"}, headers=H).status_code == 400
+
+
+# ------------------------------------------------------------ edit / send back
+def test_user_edit_returns_to_moderation_and_keeps_payment(c):
+    sid, tok = make(c, tier="skip", title="Old")
+    mod(c); approve(c, sid)
+    assert row(sid).status == "approved"
+    page = c.get(f"/s/{tok}/edit"); assert page.status_code == 200
+    r = c.post(f"/s/{tok}/edit", data=dict(title="New", artist="B", note="", source_type="link",
+              url="https://example.com/new", agree="yes"), headers=H, follow_redirects=False)
+    assert r.status_code == 303
+    x = row(sid)
+    assert (x.status, x.title, x.edit_count, x.payment_status, x.tier) == ("pending", "New", 1, "paid", "skip")
+    s = d.SessionLocal(); assert sid not in [q.id for q in queues.upcoming(s)]; s.close()
+    # must re-attest
+    assert c.post(f"/s/{tok}/edit", data=dict(title="X", source_type="link",
+           url="https://example.com/new", agree=""), headers=H).status_code == 400
+
+
+def test_edit_replaces_file_and_cannot_edit_after_played(c):
+    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
+               files={"audio": ("a.mp3", io.BytesIO(MP3), "audio/mpeg")}, follow_redirects=False)
+    tok = r.headers["location"].split("/s/")[1]
+    s = d.SessionLocal(); sid = s.query(d.Submission).filter_by(edit_token=tok).one().id; old = row(sid).file_name; s.close()
+    up = os.path.join(os.environ["DATA_DIR"], "uploads")
+    assert old in os.listdir(up)
+    # keep the file when none uploaded
+    c.post(f"/s/{tok}/edit", data=dict(title="k", source_type="file", agree="yes"), headers=H)
+    assert row(sid).file_name == old
+    # replace it
+    c.post(f"/s/{tok}/edit", data=dict(title="k", source_type="file", agree="yes"), headers=H,
+           files={"audio": ("b.mp3", io.BytesIO(MP3B), "audio/mpeg")})
+    new = row(sid).file_name
+    assert new != old and new in os.listdir(up) and old not in os.listdir(up)
+    mod(c); approve(c, sid); c.post("/admin/next", headers=H); c.post("/admin/next", headers=H)
+    assert row(sid).status == "played"
+    assert c.get(f"/s/{tok}/edit").status_code == 409
+
+
+def test_send_back_then_user_fixes_then_approve(c):
+    sid, tok = make(c, tier="super")
+    mod(c)
+    assert c.post(f"/admin/{sid}/send-back", data={"reason": ""}, headers=H).status_code == 400
+    assert c.post(f"/admin/{sid}/send-back", data={"reason": "Contains strobing video"},
+                  headers=H, follow_redirects=False).status_code == 303
+    assert row(sid).status == "needs_edit"
+    page = c.get(f"/s/{tok}").text
+    assert "strobing" in page and "Fix and resubmit" in page
+    assert row(sid).payment_status == "paid"
+    c.post(f"/s/{tok}/edit", data=dict(title="Fixed", source_type="link", url="https://example.com/audio-only",
+           agree="yes"), headers=H)
+    assert row(sid).status == "pending"
+    approve(c, sid); assert row(sid).status == "approved"
+
+
+def test_reject_is_final_for_users(c):
+    sid, tok = make(c)
+    mod(c)
+    c.post(f"/admin/{sid}/reject", data={"reason": "no"}, headers=H)
+    assert c.get(f"/s/{tok}/edit").status_code == 409
+
+
+# ------------------------------------------------------------ files
+def test_file_upload_roundtrip_and_traversal(c):
+    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("../../evil.mp3", io.BytesIO(MP3), "audio/mpeg")}, follow_redirects=False)
     assert r.status_code == 303
-    sid = int(r.headers["location"].rsplit("/", 1)[1])
+    tok = r.headers["location"].split("/s/")[1]
+    s = d.SessionLocal(); sid = s.query(d.Submission).filter_by(edit_token=tok).one().id; s.close()
     mod(c)
     assert c.get(f"/admin/file/{sid}").content == MP3
     assert not any(".." in f for f in os.listdir(os.environ["DATA_DIR"] + "/uploads"))
 
 
-def test_cannot_view_others_submission(c):
-    assert c.get("/submitted/1").status_code == 404
-
-
-def test_overlay_public_and_private_data_not_leaked(c):
-    sub(c, title="Hidden pending", name="Zed", email="zed@secret.test")
-    assert "Hidden pending" not in c.get("/overlay/data").text   # pending is not shown
+# ------------------------------------------------------------ overlay
+def test_overlay_data_popups_and_privacy(c):
+    make(c, title="Hidden pending", name="Zed", email="zed@secret.test")
+    sup, _ = make(c, tier="super", title="Big Skip", name="Yan", email="yan@secret.test")
+    free, _ = make(c, tier="free", title="Plain", name="Xi")
     mod(c)
-    sid = int(sub(c, title="Shown", name="Yan", email="yan@secret.test").headers["location"].rsplit("/", 1)[1])
-    assert c.post(f"/admin/{sid}/approve", headers=H, follow_redirects=False).status_code == 303
+    assert "Hidden pending" not in c.get("/overlay/data").text
+    approve(c, sup); approve(c, free)
     anon = TestClient(app, base_url="http://localhost:8000")
-    r = anon.get("/overlay/data")
-    d = r.json()
-    assert r.status_code == 200 and "Shown" in [x["title"] for x in [d["now"]] + d["next"]]
-    assert "Hidden pending" not in r.text
-    assert "secret.test" not in r.text and "example.com" not in r.text
+    j = anon.get("/overlay/data").json()
+    assert j["now"] is None                                  # nothing started yet
+    assert [x["title"] for x in j["next"]] == ["Big Skip", "Plain"]
+    assert [p["title"] for p in j["popups"]] == ["Big Skip"] and j["popups"][0]["tier"] == "super"
+    assert "secret.test" not in str(j) and "example.com" not in str(j)
+    c.post("/admin/next", headers=H)
+    j = anon.get("/overlay/data").json()
+    assert j["now"]["title"] == "Big Skip" and j["show"]["state"] == "open"
     assert anon.get("/overlay").status_code == 200

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Thanks, {{ sub.submitter_name }}!</h1>
+{% if request.query_params.get('edited') %}<div class="notice">Your changes were saved and sent back for review.</div>{% endif %}
 <div class="card">
   <p><strong>{{ sub.title or 'Your song' }}</strong>{% if sub.artist %} by {{ sub.artist }}{% endif %}</p>
   <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span></p>
@@ -9,8 +10,11 @@
     {% elif sub.payment_status == 'refunded' %}<p>Your payment was refunded.</p>
     {% else %}<p class="error">Payment not completed yet. If you paid just now, refresh in a moment.</p>{% endif %}
   {% endif %}
-  <p>Status: <strong>{{ {'pending':'Awaiting moderation','approved':'Approved – in the queue','rejected':'Not accepted','played':'Played'}[sub.status] }}</strong></p>
-  {% if sub.status == 'rejected' and sub.moderator_note %}<p>Note: {{ sub.moderator_note }}</p>{% endif %}
+  <p>Status: <strong>{{ {'pending':'Awaiting moderation','needs_edit':'Changes requested','approved':'Approved – in the queue','playing':'Playing now!','rejected':'Not accepted','played':'Played'}[sub.status] }}</strong></p>
+  {% if sub.status == 'needs_edit' %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ sub.moderator_note }}</div>
+  {% elif sub.status == 'rejected' and sub.moderator_note %}<p>Note: {{ sub.moderator_note }}</p>{% endif %}
+  {% if can_edit %}<p><a href="/s/{{ sub.edit_token }}/edit" class="btn">{{ 'Fix and resubmit' if sub.status == 'needs_edit' else 'Edit this submission' }}</a></p>{% endif %}
+  <p><small>Bookmark this page &mdash; this private link is the only way to come back and edit your submission.</small></p>
 </div>
 <p><a href="/">Submit another</a> · <a href="/queue">See the queue</a></p>
 {% endblock %}

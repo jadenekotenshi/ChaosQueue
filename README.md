@@ -17,11 +17,21 @@ Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is 
 4. `docker compose -f docker-compose.prod.yml up -d --build`
 5. Back up the `chaosqueue-data` volume (SQLite DB + uploads).
 
+## Show controls (moderator page)
+- **Close queue / Open** — temporarily stop (or resume) all new submissions.
+- **Paid only** — block free submissions; Skip and Priority Skip stay open.
+- **End show** — closes submissions and edits (asks to confirm). Open reopens.
+- **Free queue: randomize** — free songs play in random order (**Reshuffle** re-rolls it); off = first come, first served.
+- **Next track** — finishes the current song and starts the next. The song playing is never displaced by new arrivals.
+
+## Submitters
+Everyone must tick the rights/permissions attestation and agree to `/terms` (version and time recorded with the submission and in exports). After submitting they get a private link (`/s/<token>`) to see status and **edit**; editing sends the song back to moderation (paid skip kept). Moderators can **Send back** with a message instead of rejecting; the submitter fixes it and resubmits without paying again. Reject is final. Paid skips are non-refundable per the terms; the Refund button is discretionary. **The terms text is a draft: have it reviewed.**
+
 ## OBS overlay
-In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 1920, height 1080 (the page background is transparent). It polls every 3 s and shows **Now playing** (the head of the queue, until a moderator presses Next track) and **Up next**. Options: `?count=5` (0-10 rows), `?pos=right`, `?scale=1.25`. It is public but only shows title, artist, submitter name and tier of approved songs.
+In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 1920, height 1080 (the page background is transparent). It polls every 3 s and shows **Now playing** (the head of the queue, until a moderator presses Next track) and **Up next**. Options: `?count=5` (0-10 rows), `?pos=right`, `?scale=1.25`, `?popup=0`. When a Skip / Priority Skip is approved, a popup announces it for 7 s (slow fade only: no flashing, for photosensitivity). A status chip shows when the queue is closed, paid-only or ended. It is public but only shows title, artist, submitter name and tier of approved songs.
 
 ## Branding
-Button/header art lives in `app/static/img/` (supplied pack). Unused so far: `hold`, `pause`, `skip`, `end_show`.
+Button/header art lives in `app/static/img/` (supplied pack). `hold` = close queue, `pause` = paid only, `end_show` = end show; `skip` / `priority_skip` are used on the tier cards and overlay popup.
 
 ## Security notes
 Startup refuses insecure production config. CSRF origin check, login/submit rate limits, CSP and other headers, upload extension + magic-byte checks and size cap, randomised stored filenames, spreadsheet formula-injection neutralised in exports, Stripe webhook signature + amount check, non-root read-only container, app port not public in prod. Uploads are only served to logged-in moderators. Limits: single shared moderator password, in-memory rate limits (single worker).

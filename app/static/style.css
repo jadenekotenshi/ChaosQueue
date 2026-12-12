@@ -45,3 +45,21 @@ fieldset.card,fieldset{border-color:#4a1d70}
 .tiercard input:focus-visible+.tiercard-body{outline:2px solid #fff}
 
 .imgbtn img,.banner img,.tiercard-body img{border-radius:12px}
+
+/* ---- terms, notices, show controls ---- */
+.notice{background:#2a1340;border:1px solid var(--acc);border-radius:10px;padding:.8rem 1rem;margin:1rem 0}
+.agree{flex-direction:row;gap:.6rem;align-items:flex-start}.agree input{margin-top:.3rem}
+fieldset.bare{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:.9rem;min-width:0}
+fieldset:disabled{opacity:.5}
+.tiercard.off{opacity:.4;cursor:not-allowed}
+.prose h2{margin-top:1.4rem;font-size:1.15rem;color:#e3b8ff}.prose{display:block}.prose li{margin:.3rem 0}
+a.btn{display:inline-block;background:var(--acc);color:#14001f;border-radius:6px;padding:.5rem 1rem;font-weight:700;text-decoration:none}
+.controls{display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;background:var(--card);border:1px solid #3b1a5a;border-radius:12px;padding:.8rem 1rem;margin:1rem 0}
+.controls form{margin:0}.controls .status{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.pill{padding:.15rem .7rem;border-radius:99px;font-weight:800;font-size:.85rem;background:#3a3552}
+.pill.open{background:var(--ok);color:#022}.pill.closed{background:#ffcc4d;color:#222}.pill.ended{background:var(--bad);color:#222}
+button.txt{background:#2a1340;color:#fff;border:1px solid var(--acc)}button.txt.on{background:var(--acc);color:#14001f}
+.controls .imgbtn img{height:72px}
+.actions input[name=reason]{min-width:0;width:100%}
+
+.controls form{display:flex;flex-direction:column;align-items:center;gap:.2rem}.cap{color:var(--mut);font-size:.75rem}

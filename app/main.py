@@ -1,5 +1,6 @@
 import hmac
 import logging
+import random
 import secrets
 import time
 from collections import defaultdict, deque
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import config, db as dbmod, export, payments, queues
-from .db import Submission, get_db, utcnow
+from .db import Submission, get_db, set_setting, utcnow
 
 log = logging.getLogger("chaosqueue")
 BASE = Path(__file__).parent
@@ -187,11 +188,43 @@ def mark_paid(db: Session, sub: Submission, payment_intent: str = "") -> None:
 
 
 # ---------------------------------------------------------------- public
+def source_fields(source_type: str, url: str, stored: str, original: str, sub: Submission | None):
+    """Normalise the link-or-file choice; raises ValueError with a user-facing message."""
+    if source_type == "link":
+        return clean_url(url), "", ""
+    if source_type == "file":
+        if stored:
+            return "", stored, original
+        if sub is not None and sub.source_type == "file" and sub.file_name:
+            return "", sub.file_name, sub.original_filename   # keep the existing upload
+        raise ValueError("Please choose an audio file.")
+    raise ValueError("Please choose link or file.")
+
+
+def check_terms(agree: str) -> None:
+    if agree != "yes":
+        raise ValueError("Please confirm you have permission to share this music and agree to the terms.")
+
+
+def remove_file(name: str) -> None:
+    if name:
+        (config.UPLOAD_DIR / name).unlink(missing_ok=True)
+
+
+def _submit_page(request, db, error=None, form=None, status=200):
+    return templates.TemplateResponse(
+        request, "submit.html",
+        {"error": error, "form": form or {}, "show": queues.show_state(db)}, status_code=status)
+
+
 @app.get("/")
 def home(request: Request, db: Session = Depends(get_db)):
-    return templates.TemplateResponse(
-        request, "submit.html", {"error": None, "form": {}}
-    )
+    return _submit_page(request, db)
+
+
+@app.get("/terms")
+def terms(request: Request):
+    return templates.TemplateResponse(request, "terms.html", {})
 
 
 @app.post("/submit")
@@ -206,31 +239,31 @@ async def submit(
     source_type: str = Form(...),
     url: str = Form(""),
     tier: str = Form("free"),
+    agree: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
     submit_limiter.check(client_ip(request))
     form = dict(name=name, email=email, title=title, artist=artist, note=note,
                 source_type=source_type, url=url, tier=tier)
+    show = queues.show_state(db)
     stored = original = ""
     try:
+        if show["state"] != "open":
+            raise ValueError("Submissions are closed right now.")
         if tier not in config.TIERS:
             raise ValueError("Please choose a queue option.")
+        if tier == "free" and show["paid_only"]:
+            raise ValueError("Free submissions are paused right now. Paid options are still open.")
         if tier != "free" and not email.strip():
             raise ValueError("An email address is required for paid options (for your receipt).")
         if not name.strip():
             raise ValueError("Please enter your name.")
-        if source_type == "link":
-            url = clean_url(url)
-        elif source_type == "file":
-            if audio is None or not audio.filename:
-                raise ValueError("Please choose an audio file.")
+        check_terms(agree)
+        if source_type == "file" and audio is not None and audio.filename:
             stored, original = await save_upload(audio)
-        else:
-            raise ValueError("Please choose link or file.")
+        url, stored, original = source_fields(source_type, url, stored, original, None)
     except ValueError as e:
-        return templates.TemplateResponse(
-            request, "submit.html", {"error": str(e), "form": form}, status_code=400
-        )
+        return _submit_page(request, db, str(e), form, 400)
 
     price = config.TIERS[tier]["price"]
     sub = Submission(
@@ -240,51 +273,100 @@ async def submit(
         artist=artist.strip()[:200],
         note=note.strip()[:2000],
         source_type=source_type,
-        url=url if source_type == "link" else "",
+        url=url,
         file_name=stored,
         original_filename=original,
         tier=tier,
         price_cents=price,
         payment_status="pending" if price else "none",
+        terms_accepted_at=utcnow(),
+        terms_version=config.TERMS_VERSION,
     )
     db.add(sub)
     db.flush()
-    redirect = f"/submitted/{sub.id}"
+    redirect = f"/s/{sub.edit_token}"
     if price:
         try:
             redirect = payments.start_checkout(sub)
         except Exception:
             log.exception("Could not start checkout")
             db.rollback()
-            if stored:
-                (config.UPLOAD_DIR / stored).unlink(missing_ok=True)
-            return templates.TemplateResponse(
-                request, "submit.html",
-                {"error": "Payment is unavailable right now. Please try again, or pick the free option.",
-                 "form": form},
-                status_code=502,
-            )
+            remove_file(stored)
+            return _submit_page(
+                request, db,
+                "Payment is unavailable right now. Please try again, or pick the free option.",
+                form, 502)
     db.commit()
-    # Remember which submissions this browser made so the status page is not guessable data
-    mine = request.session.get("mine", [])
-    request.session["mine"] = (mine + [sub.id])[-20:]
     return RedirectResponse(redirect, status_code=303)
 
 
-@app.get("/submitted/{sub_id}")
-def submitted(sub_id: int, request: Request, db: Session = Depends(get_db)):
-    if sub_id not in request.session.get("mine", []):
+EDITABLE = ("pending", "needs_edit", "approved")
+
+
+def get_by_token(db: Session, token: str) -> Submission:
+    from sqlalchemy import select
+    sub = db.scalars(select(Submission).where(Submission.edit_token == token)).first()
+    if not sub or len(token) < 20:
         raise HTTPException(404)
-    sub = get_sub(db, sub_id)
-    return templates.TemplateResponse(request, "submitted.html", {"sub": sub})
+    return sub
+
+
+@app.get("/s/{token}")
+def my_submission(token: str, request: Request, db: Session = Depends(get_db)):
+    sub = get_by_token(db, token)
+    return templates.TemplateResponse(
+        request, "submitted.html",
+        {"sub": sub, "can_edit": sub.status in EDITABLE and queues.show_state(db)["state"] != "ended"})
+
+
+@app.get("/s/{token}/edit")
+def edit_page(token: str, request: Request, db: Session = Depends(get_db)):
+    sub = get_by_token(db, token)
+    if sub.status not in EDITABLE or queues.show_state(db)["state"] == "ended":
+        raise HTTPException(409, "This submission can no longer be edited.")
+    return templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": None})
+
+
+@app.post("/s/{token}/edit")
+async def edit_submit(
+    token: str, request: Request, db: Session = Depends(get_db),
+    title: str = Form(""), artist: str = Form(""), note: str = Form(""),
+    source_type: str = Form(...), url: str = Form(""), agree: str = Form(""),
+    audio: UploadFile | None = File(None),
+):
+    submit_limiter.check(client_ip(request))
+    sub = get_by_token(db, token)
+    if sub.status not in EDITABLE or queues.show_state(db)["state"] == "ended":
+        raise HTTPException(409, "This submission can no longer be edited.")
+    stored = original = ""
+    old_file = sub.file_name
+    try:
+        check_terms(agree)
+        if source_type == "file" and audio is not None and audio.filename:
+            stored, original = await save_upload(audio)
+        url, f_name, f_orig = source_fields(source_type, url, stored, original, sub)
+    except ValueError as e:
+        return templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": str(e)}, status_code=400)
+    sub.title, sub.artist, sub.note = title.strip()[:200], artist.strip()[:200], note.strip()[:2000]
+    sub.source_type, sub.url, sub.file_name, sub.original_filename = source_type, url, f_name, f_orig
+    # Any edit goes back through moderation (and out of the queue if it was approved)
+    sub.status, sub.approved_at, sub.moderator_note = "pending", None, ""
+    sub.edit_count += 1
+    sub.updated_at = utcnow()
+    sub.terms_accepted_at, sub.terms_version = utcnow(), config.TERMS_VERSION
+    db.commit()
+    if old_file and old_file != f_name:
+        remove_file(old_file)
+    return RedirectResponse(f"/s/{sub.edit_token}?edited=1", status_code=303)
 
 
 @app.get("/queue")
 def public_queue(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(
         request, "queue.html",
-        {"paid": queues.paid_queue(db), "free": queues.free_queue(db),
-         "played": queues.recently_played(db)},
+        {"now": queues.now_playing(db), "paid": queues.paid_queue(db),
+         "free": queues.free_queue(db), "played": queues.recently_played(db),
+         "show": queues.show_state(db)},
     )
 
 
@@ -294,15 +376,24 @@ def _public(s: Submission) -> dict:
             "by": s.submitter_name, "tier": s.tier, "tier_label": s.tier_label}
 
 
+POPUP_WINDOW_S = 20
+
+
 @app.get("/overlay/data")
 def overlay_data(db: Session = Depends(get_db)):
     """Public feed for the OBS overlay. Approved submissions only; no emails or links."""
-    paid, free = queues.paid_queue(db), queues.free_queue(db)
-    order = paid + free
+    order = queues.upcoming(db)
+    now = queues.now_playing(db)
+    t = utcnow()
+    # Paid songs approved moments ago -> the overlay announces them with a popup
+    recent = [dict(_public(s), age=(t - s.approved_at).total_seconds())
+              for s in order + ([now] if now else [])
+              if s.tier != "free" and s.approved_at and (t - s.approved_at).total_seconds() < POPUP_WINDOW_S]
     return JSONResponse(
-        {"now": _public(order[0]) if order else None,
-         "next": [_public(x) for x in order[1:11]],
-         "paid_count": len(paid), "free_count": len(free)},
+        {"now": _public(now) if now else None,
+         "next": [_public(x) for x in order[:10]],
+         "paid_count": len(queues.paid_queue(db)), "free_count": len(queues.free_queue(db)),
+         "show": queues.show_state(db), "popups": recent},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -326,8 +417,9 @@ def mock_pay_page(sub_id: int, request: Request, db: Session = Depends(get_db)):
 def mock_pay(sub_id: int, db: Session = Depends(get_db)):
     if config.PAYMENT_MODE != "mock":
         raise HTTPException(404)
-    mark_paid(db, get_sub(db, sub_id), "mock_pi")
-    return RedirectResponse(f"/submitted/{sub_id}?paid=1", status_code=303)
+    sub = get_sub(db, sub_id)
+    mark_paid(db, sub, "mock_pi")
+    return RedirectResponse(f"/s/{sub.edit_token}?paid=1", status_code=303)
 
 
 @app.post("/stripe/webhook")
@@ -351,6 +443,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
                     and obj.get("currency") == config.CURRENCY):
                 mark_paid(db, sub, obj.get("payment_intent") or "")
     return {"ok": True}
+
+
 
 
 # ---------------------------------------------------------------- admin
@@ -384,12 +478,17 @@ def logout(request: Request):
 def admin_home(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(
         request, "admin.html",
-        {"pending": queues.moderation_queue(db), "paid": queues.paid_queue(db),
-         "free": queues.free_queue(db), "next": queues.next_up(db),
-         "played": queues.recently_played(db),
+        {"pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
+         "paid": queues.paid_queue(db), "free": queues.free_queue(db),
+         "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
+         "played": queues.recently_played(db), "show": queues.show_state(db),
          "refunds": db.query(Submission).filter(
              Submission.status == "rejected", Submission.payment_status == "paid").all()},
     )
+
+
+def back() -> RedirectResponse:
+    return RedirectResponse("/admin", status_code=303)
 
 
 @app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
@@ -401,30 +500,63 @@ def approve(sub_id: int, db: Session = Depends(get_db)):
         raise HTTPException(409, "Payment has not been received for this submission")
     sub.status = "approved"
     sub.approved_at = utcnow()
+    sub.shuffle_key = random.random()
     db.commit()
-    return RedirectResponse("/admin", status_code=303)
+    return back()
+
+
+@app.post("/admin/{sub_id}/send-back", dependencies=[Depends(require_mod)])
+def send_back(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
+    """Ask the submitter to fix and resubmit instead of rejecting outright."""
+    sub = get_sub(db, sub_id)
+    if sub.status not in ("pending", "approved"):
+        raise HTTPException(409, "Cannot send this submission back")
+    if not reason.strip():
+        raise HTTPException(400, "Please tell the submitter what to change")
+    sub.status, sub.approved_at = "needs_edit", None
+    sub.moderator_note = reason.strip()[:1000]
+    db.commit()
+    return back()
 
 
 @app.post("/admin/{sub_id}/reject", dependencies=[Depends(require_mod)])
 def reject(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
     sub = get_sub(db, sub_id)
-    if sub.status not in ("pending", "approved"):
+    if sub.status not in ("pending", "approved", "needs_edit"):
         raise HTTPException(409, "Cannot reject this submission")
     sub.status = "rejected"
     sub.moderator_note = reason.strip()[:1000]
     db.commit()
-    return RedirectResponse("/admin", status_code=303)
+    return back()
 
 
-@app.post("/admin/{sub_id}/played", dependencies=[Depends(require_mod)])
-def played(sub_id: int, db: Session = Depends(get_db)):
-    sub = get_sub(db, sub_id)
-    if sub.status != "approved":
-        raise HTTPException(409, "Not in a queue")
-    sub.status = "played"
-    sub.played_at = utcnow()
-    db.commit()
-    return RedirectResponse("/admin", status_code=303)
+@app.post("/admin/next", dependencies=[Depends(require_mod)])
+def next_track(db: Session = Depends(get_db)):
+    queues.start_next(db)
+    return back()
+
+
+@app.post("/admin/shuffle", dependencies=[Depends(require_mod)])
+def shuffle(db: Session = Depends(get_db)):
+    queues.reshuffle(db)
+    return back()
+
+
+SETTING_ACTIONS = {
+    "open": ("queue_state", "open"), "close": ("queue_state", "closed"),
+    "end": ("queue_state", "ended"),
+    "paid_only_on": ("paid_only", "1"), "paid_only_off": ("paid_only", "0"),
+    "order_random": ("free_order", "random"), "order_fifo": ("free_order", "fifo"),
+}
+
+
+@app.post("/admin/settings", dependencies=[Depends(require_mod)])
+def change_settings(action: str = Form(...), db: Session = Depends(get_db)):
+    if action not in SETTING_ACTIONS:
+        raise HTTPException(400, "Unknown action")
+    key, value = SETTING_ACTIONS[action]
+    set_setting(db, key, value)
+    return back()
 
 
 @app.post("/admin/{sub_id}/refund", dependencies=[Depends(require_mod)])
@@ -439,7 +571,7 @@ def refund(sub_id: int, db: Session = Depends(get_db)):
         raise HTTPException(502, f"Refund failed: {e}")
     sub.payment_status = "refunded"
     db.commit()
-    return RedirectResponse("/admin", status_code=303)
+    return back()
 
 
 @app.get("/admin/file/{sub_id}", dependencies=[Depends(require_mod)])

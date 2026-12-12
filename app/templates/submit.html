@@ -2,7 +2,13 @@
 {% block body %}
 <h1>Submit music for the show</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if show.state == 'closed' %}<div class="notice">The queue is closed for the moment. Check back soon!</div>
+{% elif show.state == 'ended' %}<div class="notice">Tonight's show has ended. Thanks for joining the chaos!</div>
+{% elif show.paid_only %}<div class="notice">Free submissions are paused right now &mdash; Skip and Priority Skip are still open.</div>{% endif %}
+{% set closed = show.state != 'open' %}
+{% set chosen = form.tier or ('skip' if show.paid_only else 'free') %}
 <form method="post" action="/submit" enctype="multipart/form-data" class="card">
+  <fieldset class="bare" {{ 'disabled' if closed }}>
   <label>Your name <input name="name" required maxlength="120" value="{{ form.name or '' }}"></label>
   <label>Email <small>(required for paid options)</small>
     <input type="email" name="email" maxlength="254" value="{{ form.email or '' }}"></label>
@@ -24,7 +30,7 @@
     <legend>Choose your queue</legend>
     <div class="tiers">
     {% for key, t in config.TIERS.items() %}
-    <label class="tiercard"><input type="radio" name="tier" value="{{ key }}" {{ 'checked' if (form.tier or 'free') == key }}>
+    <label class="tiercard {{ 'off' if key == 'free' and show.paid_only }}"><input type="radio" name="tier" value="{{ key }}" {{ 'checked' if chosen == key }} {{ 'disabled' if key == 'free' and show.paid_only }}>
       <span class="tiercard-body">
         {% if key == 'skip' %}<img src="/static/img/skip.png" alt="">{% elif key == 'super' %}<img src="/static/img/priority_skip.png" alt="">{% endif %}
         <strong>{{ 'Priority Skip' if key == 'super' else t.label }}</strong>
@@ -35,8 +41,11 @@
     {% endfor %}
     </div>
   </fieldset>
-  <p><small>Every submission is reviewed by a moderator before it is queued. If a paid submission is declined it will be refunded.</small></p>
+  <label class="agree"><input type="checkbox" name="agree" value="yes" required>
+    <span>I confirm that I created this music or have permission from the rights holders to have it played on the livestream and its replay, that it has no flashing/strobing visuals, and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.</span></label>
+  <p><small>Every submission is reviewed by a moderator before it is queued. Paid skips are non-refundable, but if your song can't be played you can fix or replace it without paying again.</small></p>
   <button type="submit" class="imgbtn submit"><img src="/static/img/submit_a_song.png" alt="Submit a song"></button>
+  </fieldset>
 </form>
 <script src="/static/submit.js"></script>
 {% endblock %}

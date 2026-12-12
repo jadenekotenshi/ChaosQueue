@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Edit your submission</h1>
+{% if sub.status == 'needs_edit' %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ sub.moderator_note }}</div>
+{% elif sub.status == 'approved' %}<div class="notice">Heads up: editing a song that is already queued sends it back to moderation, and it leaves the queue until it is approved again. Your paid skip is kept.</div>{% endif %}
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card">
+  <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span> {% if sub.price_cents %}<small>(already paid; no new payment needed)</small>{% endif %}</p>
+  <label>Song title <input name="title" maxlength="200" value="{{ sub.title }}"></label>
+  <label>Artist <input name="artist" maxlength="200" value="{{ sub.artist }}"></label>
+  <fieldset>
+    <legend>The music</legend>
+    <label class="inline"><input type="radio" name="source_type" value="link" {{ 'checked' if sub.source_type == 'link' }}> Web link</label>
+    <label class="inline"><input type="radio" name="source_type" value="file" {{ 'checked' if sub.source_type == 'file' }}> Audio file</label>
+    <div id="link-box"><input type="url" name="url" placeholder="https://…" value="{{ sub.url }}"></div>
+    <div id="file-box"><input type="file" name="audio" accept="audio/*,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac">
+      <small>{% if sub.source_type == 'file' %}Current file: {{ sub.original_filename }}. Leave empty to keep it. {% endif %}Max {{ config.MAX_UPLOAD_MB }} MB</small></div>
+  </fieldset>
+  <label>Note for the host <small>(optional)</small>
+    <textarea name="note" rows="3" maxlength="2000">{{ sub.note }}</textarea></label>
+  <label class="agree"><input type="checkbox" name="agree" value="yes" required>
+    <span>I confirm that I created this music or have permission from the rights holders to have it played on the livestream and its replay, that it has no flashing/strobing visuals, and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.</span></label>
+  <button type="submit">Save and send for review</button>
+</form>
+<p><a href="/s/{{ sub.edit_token }}">Cancel</a></p>
+<script src="/static/submit.js"></script>
+{% endblock %}

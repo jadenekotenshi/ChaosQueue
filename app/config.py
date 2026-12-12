@@ -35,3 +35,5 @@ TIERS = {
     "skip": {"label": "Skip", "price": SKIP_PRICE_CENTS, "rank": 1},
     "super": {"label": "Super Skip", "price": SUPER_SKIP_PRICE_CENTS, "rank": 0},
 }
+
+TERMS_VERSION = "2026-12-12"

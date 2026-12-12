@@ -4,15 +4,27 @@
   <div>
     <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
     {% if s.price_cents %}<span class="badge pay-{{ s.payment_status }}">{{ s.payment_status }}</span>{% endif %}
+    {% if s.edit_count %}<span class="badge">edited ×{{ s.edit_count }}</span>{% endif %}
     <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
     <small>#{{ s.id }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small><br>
     {% if s.source_type == 'link' %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.url }}</a>
     {% else %}<a href="/admin/file/{{ s.id }}">{{ s.original_filename }}</a>
       <audio controls preload="none" src="/admin/file/{{ s.id }}"></audio>{% endif %}
     {% if s.note %}<br><em>{{ s.note }}</em>{% endif %}
+    {% if s.status == 'needs_edit' and s.moderator_note %}<br><small>Asked to change: {{ s.moderator_note }}</small>{% endif %}
   </div>
   <div class="actions">{{ caller() }}</div>
 </li>
+{% endmacro %}
+{% macro modform(s, label='Reason / message') %}
+<form method="post">
+  <input name="reason" placeholder="{{ label }}">
+  <button class="txt" formaction="/admin/{{ s.id }}/send-back" title="Send back to the submitter to edit">Send back</button>
+  <button class="imgbtn icon" formaction="/admin/{{ s.id }}/reject" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button>
+</form>
+{% endmacro %}
+{% macro setting(action, label, on=false) %}
+<form method="post" action="/admin/settings"><input type="hidden" name="action" value="{{ action }}"><button class="txt {{ 'on' if on }}">{{ label }}</button></form>
 {% endmacro %}
 {% block body %}
 <div class="bar">
@@ -21,32 +33,70 @@
   <form method="post" action="/admin/logout"><button class="link">Log out</button></form>
 </div>
 
-{% if next %}
-<h2>Now / next</h2>
-<ul class="list">{% call item(next) %}<form method="post" action="/admin/{{ next.id }}/played"><button class="imgbtn icon" title="Next track"><img src="/static/img/next_track.png" alt="Next track"></button></form>{% endcall %}</ul>
-{% endif %}
+<div class="controls">
+  <div class="status">
+    <span class="pill {{ show.state }}">Queue: {{ show.state|upper }}</span>
+    <span class="pill">{{ 'Paid submissions only' if show.paid_only else 'Free + paid submissions' }}</span>
+    <span class="pill">Free order: {{ 'random' if show.free_order == 'random' else 'first come' }}</span>
+  </div>
+  {% if show.state != 'open' %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="open">
+    <button class="imgbtn" title="Open the queue for submissions"><img src="/static/img/open_chaosqueue.png" alt="Open queue"></button></form>
+  {% endif %}
+  {% if show.state == 'open' %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="close">
+    <button class="imgbtn" title="Temporarily close the queue to new submissions"><img src="/static/img/hold.png" alt="Close queue temporarily"></button><small class="cap">Close queue</small></form>
+  {% endif %}
+  {% if show.paid_only %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="paid_only_off">
+    <button class="imgbtn" title="Allow free submissions again"><img src="/static/img/pause.png" alt="Free submissions paused — click to allow free again"></button><small class="cap">Allow free again</small></form>
+  {% else %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="paid_only_on">
+    <button class="imgbtn" title="Lock to paid submissions only"><img src="/static/img/pause.png" alt="Lock to paid submissions only"></button><small class="cap">Paid only</small></form>
+  {% endif %}
+  {% if show.state != 'ended' %}
+  <form method="post" action="/admin/settings" data-confirm="End the show? New submissions and edits will stop."><input type="hidden" name="action" value="end">
+    <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>
+  {% endif %}
+  <div class="status">
+    {{ setting('order_random' if show.free_order != 'random' else 'order_fifo', 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: randomize', show.free_order == 'random') }}
+    <form method="post" action="/admin/shuffle"><button class="txt" title="Re-roll the random order">Reshuffle free queue</button></form>
+    <small>{{ 'Paid-only is ON: free submissions are blocked.' if show.paid_only else '' }}</small>
+  </div>
+</div>
+
+<h2>Now playing</h2>
+<ul class="list">
+{% if now %}{% call item(now) %}{% endcall %}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
+</ul>
+<form method="post" action="/admin/next"><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track" style="height:80px"></button></form>
 
 <h2 class="banner"><img src="/static/img/chaostrack.png" alt="ChaosTrack — moderation queue"> <span class="count">{{ pending|length }}</span></h2>
 <ul class="list">
 {% for s in pending %}{% call item(s) %}
   {% if s.price_cents and s.payment_status != 'paid' %}<small>Awaiting payment</small>{% else %}
   <form method="post" action="/admin/{{ s.id }}/approve"><button class="imgbtn icon" title="Approve"><img src="/static/img/approve.png" alt="Approve"></button></form>{% endif %}
-  <form method="post" action="/admin/{{ s.id }}/reject"><input name="reason" placeholder="Reason (optional)"><button class="imgbtn icon" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button></form>
+  {{ modform(s) }}
 {% endcall %}{% else %}<li class="empty">Nothing to moderate.</li>{% endfor %}
 </ul>
 
-{% if refunds %}<h2>Rejected – refund due ({{ refunds|length }})</h2>
-<ul class="list">{% for s in refunds %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/refund"><button class="danger">Refund {{ money(s.price_cents) }}</button></form>{% endcall %}{% endfor %}</ul>{% endif %}
+{% if awaiting %}<h2>Sent back — waiting on submitter ({{ awaiting|length }})</h2>
+<ul class="list">{% for s in awaiting %}{% call item(s) %}
+  <form method="post"><input name="reason" placeholder="Reason"><button class="imgbtn icon" formaction="/admin/{{ s.id }}/reject" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button></form>
+{% endcall %}{% endfor %}</ul>{% endif %}
+
+{% if refunds %}<h2>Rejected paid submissions ({{ refunds|length }})</h2>
+<p><small>Paid skips are non-refundable under the terms, but you can refund at your discretion.</small></p>
+<ul class="list">{% for s in refunds %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/refund"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endcall %}{% endfor %}</ul>{% endif %}
 
 <h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
-<ol class="list">{% for s in paid %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button class="imgbtn icon" title="Mark played"><img src="/static/img/next_track.png" alt="Mark played"></button></form>
-  <form method="post" action="/admin/{{ s.id }}/reject"><button class="imgbtn icon" title="Pull from queue"><img src="/static/img/reject.png" alt="Pull from queue"></button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<ol class="list">{% for s in paid %}{% call item(s) %}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
-<h2>Free queue ({{ free|length }})</h2>
-<ol class="list">{% for s in free %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button class="imgbtn icon" title="Mark played"><img src="/static/img/next_track.png" alt="Mark played"></button></form>
-  <form method="post" action="/admin/{{ s.id }}/reject"><button class="imgbtn icon" title="Pull from queue"><img src="/static/img/reject.png" alt="Pull from queue"></button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
+<ol class="list">{% for s in free %}{% call item(s) %}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
 <h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2>
 <p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a></p>
 <ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
+<script src="/static/admin.js"></script>
 {% endblock %}

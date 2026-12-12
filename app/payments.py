@@ -35,8 +35,8 @@ def start_checkout(sub: Submission) -> str:
         customer_email=sub.submitter_email or None,
         client_reference_id=str(sub.id),
         metadata={"submission_id": str(sub.id)},
-        success_url=f"{config.BASE_URL}/submitted/{sub.id}?paid=1",
-        cancel_url=f"{config.BASE_URL}/submitted/{sub.id}",
+        success_url=f"{config.BASE_URL}/s/{sub.edit_token}?paid=1",
+        cancel_url=f"{config.BASE_URL}/s/{sub.edit_token}",
     )
     sub.stripe_session_id = session.id
     return session.url
