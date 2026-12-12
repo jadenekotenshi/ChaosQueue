@@ -59,7 +59,9 @@ Standard 10x realtime, Enhanced 5x realtime, ~70 MB peak RSS in the scanning pro
 4. **The OBS Browser Source player has not been run inside OBS**, and its video path (show on an
    authorized response, hide on Kill / failed poll) was exercised only at the HTTP level, never with
    video visibly playing, because video playback is disabled pending sign-off.
-5. **No OBS WebSocket / scene control** exists yet.
+5. **The OBS guard was tested only against a fake obs-websocket v5 server** (8 tests: cover-first on connect,
+   video only when authorized, Kill/unreachable/scene-change/reconnect re-cover, wrong password, missing
+   cover). Not tested against real OBS, its authentication, or its scene-item semantics.
 6. VideoToolbox decode untested; accuracy impact of hardware decoders unmeasured.
 7. Real-world codecs, odd containers and long files beyond the synthetic and generated ones.
 8. Moderators cannot review video content visually; no safe-reviewer role exists.

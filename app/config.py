@@ -55,3 +55,9 @@ SHIELD_PLAYER_TOKEN = os.environ.get("SHIELD_PLAYER_TOKEN", "")    # OBS browser
 SHIELD_API_TOKEN = os.environ.get("SHIELD_API_TOKEN", "")          # kill switch for Stream Deck/Shortcuts
 SHIELD_GRANT_TTL_S = _int("SHIELD_GRANT_TTL_S", 6 * 3600)
 SHIELD_HEARTBEAT_STALE_S = _int("SHIELD_HEARTBEAT_STALE_S", 20)
+
+# ---- ChaosShield OBS guard (obs-websocket v5). Empty URL = guard disabled.
+SHIELD_OBS_URL = os.environ.get("SHIELD_OBS_URL", "")                       # e.g. ws://host.docker.internal:4455
+SHIELD_OBS_PASSWORD = os.environ.get("SHIELD_OBS_PASSWORD", "")
+SHIELD_OBS_COVER_SOURCE = os.environ.get("SHIELD_OBS_COVER_SOURCE", "ChaosShield Cover")
+SHIELD_OBS_STATE_URL = os.environ.get("SHIELD_OBS_STATE_URL", "http://127.0.0.1:8000")

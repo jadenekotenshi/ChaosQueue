@@ -19,6 +19,10 @@
 - **Video is disabled** until `SHIELD_VIDEO_PLAYBACK_ENABLED=1` **after** validation sign-off
   (VALIDATION.md). While disabled, every screened video plays **audio-only** with the backdrop.
 
+## OBS guard
+Follow OBS_SETUP.md. The panel's **OBS guard** card must read CONNECTED with the cover found in every scene
+that has the player. If it does not, treat the broadcast as unprotected and keep video disabled.
+
 ## Arming video (only after sign-off)
 ChaosShield panel -> **Arm video**. The app **starts disarmed every time** it restarts. Video plays
 only if: armed, engine online, result is a current PASSED, file unchanged, song approved.

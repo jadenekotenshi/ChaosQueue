@@ -41,6 +41,15 @@
   <p>Max video length: {{ max_min }} min · Media storage: {{ storage_mb }} / {{ storage_limit }} MB</p>
   <p>OBS player key set: {{ 'yes' if player_token_set else 'NO (player disabled)' }} · Kill API token set: {{ 'yes' if api_token_set else 'no' }}</p>
 </div>
+<div class="card"><h3>OBS guard</h3>
+  {% if not obs.configured %}<p>Not configured (set <code>SHIELD_OBS_URL</code>). OBS is not being controlled.</p>
+  {% else %}
+  <p>Status: <strong>{{ 'CONNECTED' if obs.fresh and obs.connected else 'NOT CONNECTED' }}</strong> · {{ obs.url }}</p>
+  <p>Cover source "{{ obs.cover }}" found in {{ obs.get('cover_found_in', 0) }} scene(s)</p>
+  <p>Broadcast video: <strong>{{ 'VISIBLE' if obs.get('video_visible') and obs.fresh else 'COVERED' }}</strong></p>
+  {% if obs.get('error') %}<p><small>{{ obs.error }}</small></p>{% endif %}
+  {% endif %}
+</div>
 <div class="card"><h3>Cache</h3>
   <form method="post" action="/admin/shield/rescan"><button class="txt">Re-scan all active</button></form><br>
   <form method="post" action="/admin/shield/cache/clear" data-confirm="Clear all cached screening results? Everything is re-screened."><button class="txt">Clear screening cache</button></form>

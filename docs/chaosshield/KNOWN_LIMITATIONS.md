@@ -12,7 +12,8 @@ published criteria.
   audio-only fallback exists unless a file is supplied.
 - Shows played in tools **outside** `/player` are not protected by ChaosShield.
 - Moderators cannot safely review video visually; no separate reviewer role exists yet.
-- No OBS WebSocket scene switching; only the controlled Browser Source player is managed.
+- OBS control is a cover-layer guard needing manual OBS setup; untested against real OBS. Scenes without
+  the cover source, and any other source playing media, are unprotected.
 - Single worker, single machine; rate limits and heartbeat assume one app instance.
 - Protection is only as strong as its operation: a manually armed system, a correct `.env`, and OBS
   configured to use only the `/player` source.

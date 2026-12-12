@@ -31,16 +31,19 @@ templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 
 
 def _start_worker():
-    """Run the ChaosShield worker as a separate low-priority process and restart it if it dies."""
+    """Run the ChaosShield worker (and the OBS guard, if configured) as separate processes; restart if they die."""
     if config.SHIELD_WORKER_MODE != "subprocess":
         return None
-    state = {"proc": None, "stop": False}
+    state = {"proc": None, "obs": None, "stop": False}
 
     def supervise():
         while not state["stop"]:
             if state["proc"] is None or state["proc"].poll() is not None:
                 log.info("starting ChaosShield worker")
                 state["proc"] = subprocess.Popen([sys.executable, "-m", "app.chaosshield.worker"])
+            if config.SHIELD_OBS_URL and (state["obs"] is None or state["obs"].poll() is not None):
+                log.info("starting ChaosShield OBS guard")
+                state["obs"] = subprocess.Popen([sys.executable, "-m", "app.chaosshield.obs_guard"])
             time.sleep(5)
 
     threading.Thread(target=supervise, daemon=True).start()
@@ -76,8 +79,9 @@ async def lifespan(app: FastAPI):
     yield
     if worker:
         worker["stop"] = True
-        if worker["proc"] and worker["proc"].poll() is None:
-            worker["proc"].terminate()
+        for k in ("proc", "obs"):
+            if worker[k] and worker[k].poll() is None:
+                worker[k].terminate()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -711,6 +715,17 @@ def _storage_mb() -> int:
         return 0
 
 
+def _obs_status(db: Session) -> dict:
+    if not config.SHIELD_OBS_URL:
+        return {"configured": False}
+    try:
+        st = json.loads(get_setting(db, "obs_status") or "{}")
+    except ValueError:
+        st = {}
+    fresh = bool(st) and time.time() - st.get("at", 0) < 10
+    return dict(st, configured=True, fresh=fresh, url=config.SHIELD_OBS_URL, cover=config.SHIELD_OBS_COVER_SOURCE)
+
+
 @app.get("/admin/shield", dependencies=[Depends(require_mod)])
 def shield_panel(request: Request, db: Session = Depends(get_db)):
     from sqlalchemy import select
@@ -728,6 +743,7 @@ def shield_panel(request: Request, db: Session = Depends(get_db)):
         "threads": config.SHIELD_THREADS, "hwaccel": config.SHIELD_HWACCEL,
         "max_min": config.SHIELD_MAX_DURATION_MIN, "player_token_set": bool(config.SHIELD_PLAYER_TOKEN),
         "api_token_set": bool(config.SHIELD_API_TOKEN), "labels": SHIELD_LABELS,
+        "obs": _obs_status(db),
     })
 
 

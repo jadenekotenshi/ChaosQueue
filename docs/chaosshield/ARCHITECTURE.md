@@ -66,6 +66,10 @@ grant expired / media changed / app restarted (disarmed) / authorization error /
 polls every 300 ms and hides video on **any** failed or slow response; it does not depend on the
 analysis service to tell it to hide.
 
+### OBS guard
+`app/chaosshield/obs_guard.py` is a separate process that keeps a static cover source above the player and
+removes it only for authorized video. It re-covers first on every (re)connect and scene change. See OBS_SETUP.md.
+
 ### Controlled player & Kill Video
 `/player?key=...` (OBS Browser Source) shows a static backdrop and plays video only while the latest
 authorized state says so. **Kill** (panel button, Ctrl+Shift+K on the operator page, or a bearer-token
@@ -107,9 +111,8 @@ labelled heuristic). **Enhanced Protection (default) adds heuristics that are NO
 4. **Moderators cannot visually review video** (by design nobody is exposed before it passes), but
    moderation sometimes needs visuals (explicit imagery etc.). Needs a decision, e.g. a separate
    non-photosensitive reviewer role. **Not built.**
-5. **OBS WebSocket (scene switching, source visibility)** is **not implemented**: it depends on her
-   real scene layout. The player-level hide/kill covers the app-controlled source; scene control is
-   the next phase.
+5. **OBS WebSocket guard** is implemented as a cover layer that needs setup in her OBS (OBS_SETUP.md)
+   and has only been tested against a fake server, not real OBS.
 6. **No validation oracle.** No reference sequences or professional analyser (e.g. Harding FPA /
    PEAT) were available, so detection has **not** been compared with one. Hence video playback is
    shipped **disabled**; see VALIDATION.md.
