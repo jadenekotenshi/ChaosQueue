@@ -9,7 +9,10 @@
 <body>
 <header>
   <a class="brand" href="/">{{ config.SHOW_NAME }}</a>
-  <nav><a href="/">Submit a song</a><a href="/queue">Queue</a></nav>
+  <nav>
+    <a class="imgbtn" href="/"><img src="/static/img/submit_a_song.png" alt="Submit a song"></a>
+    <a class="imgbtn" href="/queue"><img src="/static/img/view_queue.png" alt="View queue"></a>
+  </nav>
 </header>
 <main>{% block body %}{% endblock %}</main>
 </body>

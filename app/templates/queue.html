@@ -5,8 +5,9 @@
 {% endmacro %}
 {% block body %}
 <meta http-equiv="refresh" content="30">
-<h1>Up next</h1>
-<h2>Paid queue</h2><ol class="list">{{ rows(paid) }}</ol>
+<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"></h2>
+<ol class="list">{{ rows(paid) }}</ol>
 <h2>Free queue</h2><ol class="list">{{ rows(free) }}</ol>
-<h2>Recently played</h2><ul class="list">{{ rows(played) }}</ul>
+<h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — recently played"></h2>
+<ul class="list">{{ rows(played) }}</ul>
 {% endblock %}

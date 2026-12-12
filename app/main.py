@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -286,6 +286,30 @@ def public_queue(request: Request, db: Session = Depends(get_db)):
         {"paid": queues.paid_queue(db), "free": queues.free_queue(db),
          "played": queues.recently_played(db)},
     )
+
+
+# ---------------------------------------------------------------- OBS overlay
+def _public(s: Submission) -> dict:
+    return {"id": s.id, "title": s.title or "Untitled", "artist": s.artist,
+            "by": s.submitter_name, "tier": s.tier, "tier_label": s.tier_label}
+
+
+@app.get("/overlay/data")
+def overlay_data(db: Session = Depends(get_db)):
+    """Public feed for the OBS overlay. Approved submissions only; no emails or links."""
+    paid, free = queues.paid_queue(db), queues.free_queue(db)
+    order = paid + free
+    return JSONResponse(
+        {"now": _public(order[0]) if order else None,
+         "next": [_public(x) for x in order[1:11]],
+         "paid_count": len(paid), "free_count": len(free)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/overlay")
+def overlay(request: Request):
+    return templates.TemplateResponse(request, "overlay.html", {})
 
 
 # ---------------------------------------------------------------- payments

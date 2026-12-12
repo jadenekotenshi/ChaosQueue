@@ -16,36 +16,37 @@
 {% endmacro %}
 {% block body %}
 <div class="bar">
-  <h1>Moderator</h1>
-  <span>Export: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a></span>
+  <h1 class="banner big"><img src="/static/img/chaoscontrol.png" alt="ChaosControl — moderator"></h1>
+  <a href="/overlay" target="_blank">OBS overlay</a>
   <form method="post" action="/admin/logout"><button class="link">Log out</button></form>
 </div>
 
 {% if next %}
 <h2>Now / next</h2>
-<ul class="list">{% call item(next) %}<form method="post" action="/admin/{{ next.id }}/played"><button>Mark played</button></form>{% endcall %}</ul>
+<ul class="list">{% call item(next) %}<form method="post" action="/admin/{{ next.id }}/played"><button class="imgbtn icon" title="Next track"><img src="/static/img/next_track.png" alt="Next track"></button></form>{% endcall %}</ul>
 {% endif %}
 
-<h2>Moderation queue ({{ pending|length }})</h2>
+<h2 class="banner"><img src="/static/img/chaostrack.png" alt="ChaosTrack — moderation queue"> <span class="count">{{ pending|length }}</span></h2>
 <ul class="list">
 {% for s in pending %}{% call item(s) %}
   {% if s.price_cents and s.payment_status != 'paid' %}<small>Awaiting payment</small>{% else %}
-  <form method="post" action="/admin/{{ s.id }}/approve"><button>Approve</button></form>{% endif %}
-  <form method="post" action="/admin/{{ s.id }}/reject"><input name="reason" placeholder="Reason (optional)"><button class="danger">Reject</button></form>
+  <form method="post" action="/admin/{{ s.id }}/approve"><button class="imgbtn icon" title="Approve"><img src="/static/img/approve.png" alt="Approve"></button></form>{% endif %}
+  <form method="post" action="/admin/{{ s.id }}/reject"><input name="reason" placeholder="Reason (optional)"><button class="imgbtn icon" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button></form>
 {% endcall %}{% else %}<li class="empty">Nothing to moderate.</li>{% endfor %}
 </ul>
 
 {% if refunds %}<h2>Rejected – refund due ({{ refunds|length }})</h2>
 <ul class="list">{% for s in refunds %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/refund"><button class="danger">Refund {{ money(s.price_cents) }}</button></form>{% endcall %}{% endfor %}</ul>{% endif %}
 
-<h2>Paid queue ({{ paid|length }})</h2>
-<ol class="list">{% for s in paid %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button>Played</button></form>
-  <form method="post" action="/admin/{{ s.id }}/reject"><button class="danger">Pull</button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
+<ol class="list">{% for s in paid %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button class="imgbtn icon" title="Mark played"><img src="/static/img/next_track.png" alt="Mark played"></button></form>
+  <form method="post" action="/admin/{{ s.id }}/reject"><button class="imgbtn icon" title="Pull from queue"><img src="/static/img/reject.png" alt="Pull from queue"></button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
 <h2>Free queue ({{ free|length }})</h2>
-<ol class="list">{% for s in free %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button>Played</button></form>
-  <form method="post" action="/admin/{{ s.id }}/reject"><button class="danger">Pull</button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<ol class="list">{% for s in free %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/played"><button class="imgbtn icon" title="Mark played"><img src="/static/img/next_track.png" alt="Mark played"></button></form>
+  <form method="post" action="/admin/{{ s.id }}/reject"><button class="imgbtn icon" title="Pull from queue"><img src="/static/img/reject.png" alt="Pull from queue"></button></form>{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
-<h2>Recently played</h2>
+<h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2>
+<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a></p>
 <ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
 {% endblock %}

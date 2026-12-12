@@ -10,7 +10,7 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "./data")).resolve()
 UPLOAD_DIR = DATA_DIR / "uploads"
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{DATA_DIR}/queue.db")
 
-SHOW_NAME = os.environ.get("SHOW_NAME", "The Show")
+SHOW_NAME = os.environ.get("SHOW_NAME", "ChaosQueue")
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000").rstrip("/")
 
 # Prices in cents

@@ -18,3 +18,30 @@ button.danger{background:var(--bad)}button.link{background:none;color:var(--acc)
 .badge.pay-paid{background:var(--ok);color:#022}.badge.pay-pending{background:var(--bad);color:#222}
 .bar{display:flex;gap:1.5rem;align-items:center;flex-wrap:wrap}.bar h1{margin-right:auto}
 audio{width:100%;margin-top:.4rem}.empty{color:var(--mut);list-style:none}
+
+/* ---- ChaosQueue branding ---- */
+:root{--bg:#09050f;--card:#150c20;--acc:#c24dff;--glow:0 0 18px rgba(194,77,255,.55)}
+body{background:radial-gradient(1200px 600px at 50% -10%,#2a0f45 0%,var(--bg) 60%) fixed var(--bg)}
+header{border-bottom:1px solid #4a1d70;box-shadow:0 2px 24px rgba(194,77,255,.25);flex-wrap:wrap}
+.brand{font-weight:900;font-size:1.6rem;letter-spacing:.04em;color:#fff;text-decoration:none;text-shadow:var(--glow)}
+header nav{margin-left:auto}
+a.imgbtn,button.imgbtn{display:inline-block;background:none;border:0;padding:0;border-radius:10px;line-height:0;cursor:pointer;transition:transform .12s,filter .12s}
+.imgbtn img{height:56px;width:auto;display:block}
+.imgbtn:hover,.imgbtn:focus-visible{transform:translateY(-2px) scale(1.03);filter:drop-shadow(0 0 10px rgba(194,77,255,.9));outline:none}
+button.imgbtn.submit img{height:84px}.actions .imgbtn.icon img{height:60px}
+.banner{margin:1.6rem 0 .6rem;display:flex;align-items:center;gap:.8rem}.banner img{height:64px;width:auto}.banner.big img{height:96px}
+.count{background:var(--acc);color:#14001f;border-radius:99px;padding:.1rem .7rem;font-weight:800}
+.exports{margin:.2rem 0 1rem}
+fieldset.card,fieldset{border-color:#4a1d70}
+.card,form.card{border:1px solid #3b1a5a;box-shadow:0 0 24px rgba(194,77,255,.12)}
+.row{border:1px solid #3b1a5a}
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem}
+.tiercard{cursor:pointer}.tiercard input{position:absolute;opacity:0;pointer-events:none}
+.tiercard-body{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.3rem;height:100%;
+  border:2px solid #3b1a5a;border-radius:12px;padding:.8rem;background:#0f0818;transition:.15s}
+.tiercard-body img{height:84px;width:auto}.price{font-size:1.3rem;font-weight:800;color:#fff}
+.tiercard:hover .tiercard-body{border-color:#8a3fc4}
+.tiercard input:checked+.tiercard-body{border-color:var(--acc);box-shadow:var(--glow);background:#1c0f2e}
+.tiercard input:focus-visible+.tiercard-body{outline:2px solid #fff}
+
+.imgbtn img,.banner img,.tiercard-body img{border-radius:12px}

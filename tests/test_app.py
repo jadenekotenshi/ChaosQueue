@@ -103,3 +103,18 @@ def test_file_upload_roundtrip(c):
 
 def test_cannot_view_others_submission(c):
     assert c.get("/submitted/1").status_code == 404
+
+
+def test_overlay_public_and_private_data_not_leaked(c):
+    sub(c, title="Hidden pending", name="Zed", email="zed@secret.test")
+    assert "Hidden pending" not in c.get("/overlay/data").text   # pending is not shown
+    mod(c)
+    sid = int(sub(c, title="Shown", name="Yan", email="yan@secret.test").headers["location"].rsplit("/", 1)[1])
+    assert c.post(f"/admin/{sid}/approve", headers=H, follow_redirects=False).status_code == 303
+    anon = TestClient(app, base_url="http://localhost:8000")
+    r = anon.get("/overlay/data")
+    d = r.json()
+    assert r.status_code == 200 and "Shown" in [x["title"] for x in [d["now"]] + d["next"]]
+    assert "Hidden pending" not in r.text
+    assert "secret.test" not in r.text and "example.com" not in r.text
+    assert anon.get("/overlay").status_code == 200

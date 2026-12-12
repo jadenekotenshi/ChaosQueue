@@ -17,6 +17,12 @@ Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is 
 4. `docker compose -f docker-compose.prod.yml up -d --build`
 5. Back up the `chaosqueue-data` volume (SQLite DB + uploads).
 
+## OBS overlay
+In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 1920, height 1080 (the page background is transparent). It polls every 3 s and shows **Now playing** (the head of the queue, until a moderator presses Next track) and **Up next**. Options: `?count=5` (0-10 rows), `?pos=right`, `?scale=1.25`. It is public but only shows title, artist, submitter name and tier of approved songs.
+
+## Branding
+Button/header art lives in `app/static/img/` (supplied pack). Unused so far: `hold`, `pause`, `skip`, `end_show`.
+
 ## Security notes
 Startup refuses insecure production config. CSRF origin check, login/submit rate limits, CSP and other headers, upload extension + magic-byte checks and size cap, randomised stored filenames, spreadsheet formula-injection neutralised in exports, Stripe webhook signature + amount check, non-root read-only container, app port not public in prod. Uploads are only served to logged-in moderators. Limits: single shared moderator password, in-memory rate limits (single worker).
 

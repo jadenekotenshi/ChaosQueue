@@ -21,16 +21,22 @@
     <textarea name="note" rows="3" maxlength="2000">{{ form.note or '' }}</textarea></label>
 
   <fieldset>
-    <legend>Queue</legend>
+    <legend>Choose your queue</legend>
+    <div class="tiers">
     {% for key, t in config.TIERS.items() %}
-    <label class="tier"><input type="radio" name="tier" value="{{ key }}" {{ 'checked' if (form.tier or 'free') == key }}>
-      <strong>{{ t.label }}</strong> — {{ money(t.price) if t.price else 'Free' }}
-      <small>{% if key == 'free' %}Played after all paid songs.{% elif key == 'skip' %}Jump to the paid queue.{% else %}Jump to the very front of the paid queue.{% endif %}</small>
+    <label class="tiercard"><input type="radio" name="tier" value="{{ key }}" {{ 'checked' if (form.tier or 'free') == key }}>
+      <span class="tiercard-body">
+        {% if key == 'skip' %}<img src="/static/img/skip.png" alt="">{% elif key == 'super' %}<img src="/static/img/priority_skip.png" alt="">{% endif %}
+        <strong>{{ 'Priority Skip' if key == 'super' else t.label }}</strong>
+        <span class="price">{{ money(t.price) if t.price else '$0' }}</span>
+        <small>{% if key == 'free' %}Played after all paid songs.{% elif key == 'skip' %}Jump to the paid queue.{% else %}Jump to the very front of the paid queue.{% endif %}</small>
+      </span>
     </label>
     {% endfor %}
+    </div>
   </fieldset>
   <p><small>Every submission is reviewed by a moderator before it is queued. If a paid submission is declined it will be refunded.</small></p>
-  <button type="submit">Submit</button>
+  <button type="submit" class="imgbtn submit"><img src="/static/img/submit_a_song.png" alt="Submit a song"></button>
 </form>
 <script src="/static/submit.js"></script>
 {% endblock %}
