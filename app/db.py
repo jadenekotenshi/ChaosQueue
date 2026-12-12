@@ -65,13 +65,45 @@ class Submission(Base):
         return config.TIERS[self.tier]["label"]
 
 
+class Screening(Base):
+    """One ChaosShield screening job / result. Kept separate from the submission's
+    queue position, payment and moderation status."""
+    __tablename__ = "screenings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    submission_id: Mapped[int] = mapped_column(Integer, index=True)
+    file_name: Mapped[str] = mapped_column(String(100), index=True)      # stored upload that was scanned
+    media_sha256: Mapped[str] = mapped_column(String(64), default="", index=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    progress: Mapped[float] = mapped_column(Float, default=0.0)
+    profile_id: Mapped[str] = mapped_column(String(20), default="enhanced")
+    settings_hash: Mapped[str] = mapped_column(String(32), default="")
+    engine_version: Mapped[str] = mapped_column(String(20), default="")
+    report_json: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    audio_file: Mapped[str] = mapped_column(String(100), default="")     # derived audio-only copy
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    @property
+    def report(self) -> dict:
+        import json
+        try:
+            return json.loads(self.report_json) if self.report_json else {}
+        except ValueError:
+            return {}
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     value: Mapped[str] = mapped_column(String(200), default="")
 
 
-DEFAULTS = {"queue_state": "open", "paid_only": "0", "free_order": "fifo"}
+DEFAULTS = {"queue_state": "open", "paid_only": "0", "free_order": "fifo",
+            "shield_profile": "enhanced", "shield_armed": "0", "shield_killed": "0",
+            "shield_heartbeat": ""}
 
 
 def get_setting(db, key: str) -> str:

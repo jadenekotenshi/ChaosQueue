@@ -38,3 +38,12 @@ Startup refuses insecure production config. CSRF origin check, login/submit rate
 
 ## Tests
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/pytest
+
+
+## ChaosShield (photosensitivity screening)
+
+Video submissions are screened automatically for flashing and pattern hazards before they can be
+shown. **Video playback is disabled by default** (`SHIELD_VIDEO_PLAYBACK_ENABLED=0`) until validation
+sign-off; screened video plays audio-only. Not a medical device; no guarantee of safety.
+See [docs/chaosshield/](docs/chaosshield/): ARCHITECTURE, OPERATOR_GUIDE, INSTALL_APPLE_SILICON,
+TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.

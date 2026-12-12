@@ -7,9 +7,31 @@
     {% if s.edit_count %}<span class="badge">edited ×{{ s.edit_count }}</span>{% endif %}
     <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
     <small>#{{ s.id }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small><br>
-    {% if s.source_type == 'link' %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.url }}</a>
-    {% else %}<a href="/admin/file/{{ s.id }}">{{ s.original_filename }}</a>
-      <audio controls preload="none" src="/admin/file/{{ s.id }}"></audio>{% endif %}
+    {% set sh = shield[s.id] %}
+    {% if s.source_type == 'link' %}<code class="inert">{{ s.url }}</code> <small>(not a link on purpose: link media cannot be screened)</small>
+    {% else %}<span class="fname">{{ s.original_filename }}</span>
+      {% if sh.decision.audio %}<audio controls preload="none" src="/admin/file/{{ s.id }}"></audio>{% else %}<small>(audio preview unavailable)</small>{% endif %}{% endif %}
+    <div class="shield {{ sh.cls }}">
+      <img class="shieldicon" src="/static/img/shield.svg" alt="">
+      <span class="sicon" aria-hidden="true">{{ sh.icon }}</span> <strong>{{ sh.label }}</strong>
+      {% if sh.status in ('ACQUIRING_MEDIA','SCANNING') %}<small>{{ sh.progress }}%</small>{% endif %}
+      <small>· Video {{ sh.video }} · Audio-only {{ sh.audio }}</small>
+      <details><summary>ChaosShield report</summary>
+        <div class="report">
+          <div><strong>CHAOSSHIELD REPORT</strong></div>
+          <div>Status: {{ sh.label|upper }}{% if sh.duration != '00:00' %} · Duration: {{ sh.duration }}{% endif %}</div>
+          {% if sh.events %}<div>Detected events:</div><ul>{% for e in sh.events %}
+            <li>{{ e.when }}: {{ e.what }}{% if e.tags %} ({{ e.tags }}){% endif %}{% if e.severity == 'caution' %} [caution]{% endif %}
+              {% if e.formal is sameas true %}<small>[meets formal criteria]</small>{% elif e.formal is sameas false %}<small>[Enhanced Protection heuristic, not a formal criterion]</small>{% endif %}</li>{% endfor %}</ul>
+          {% elif sh.status in ('PASSED',) %}<div>No events detected by the configured criteria.</div>{% endif %}
+          <div>Video playback: {{ sh.video }}</div>
+          <div>Audio-only playback: {{ sh.audio }}</div>
+          {% if sh.decision.reason and not sh.decision.video %}<div>Why: {{ sh.decision.reason }}</div>{% endif %}
+          {% if sh.rep %}<div><small>Profile: {{ sh.rep.profile.label }} · Engine {{ sh.rep.engine_version }} · Frames analysed {{ sh.rep.frames_analyzed }} ({{ (sh.rep.analysis_completeness * 100)|round(1) }}% complete) · Media {{ sh.rep.media_sha256[:12] }}</small></div>
+          <div><small>{{ sh.rep.disclaimer }}</small></div>{% endif %}
+        </div>
+      </details>
+    </div>
     {% if s.note %}<br><em>{{ s.note }}</em>{% endif %}
     {% if s.status == 'needs_edit' and s.moderator_note %}<br><small>Asked to change: {{ s.moderator_note }}</small>{% endif %}
   </div>
@@ -31,6 +53,15 @@
   <h1 class="banner big"><img src="/static/img/chaoscontrol.png" alt="ChaosControl — moderator"></h1>
   <a href="/overlay" target="_blank">OBS overlay</a>
   <form method="post" action="/admin/logout"><button class="link">Log out</button></form>
+</div>
+
+<div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
+  <img class="shieldicon big" src="/static/img/shield.svg" alt="">
+  <strong>ChaosShield:</strong>
+  {% if prot.video_ready %}video playback ARMED{% else %}video playback LOCKED (audio-only){% endif %}
+  <small>· Engine {{ 'online' if prot.engine_online else 'OFFLINE' }}{% if prot.killed %} · Kill Video active{% endif %}</small>
+  <a href="/admin/shield">ChaosShield panel</a>
+  <small>Emergency: Ctrl+Shift+K</small>
 </div>
 
 <div class="controls">
@@ -99,4 +130,5 @@
 <p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a></p>
 <ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
 <script src="/static/admin.js"></script>
+<script src="/static/shield.js"></script>
 {% endblock %}

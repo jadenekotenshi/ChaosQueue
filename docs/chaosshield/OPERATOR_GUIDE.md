@@ -1,0 +1,44 @@
+# ChaosShield: operator guide
+
+**Nothing here guarantees safety. When in doubt, leave video locked and play audio only.**
+
+## Everyday flow
+1. A submission with a video file is screened automatically the moment it is uploaded.
+2. In the moderator page each song shows a **ChaosShield** status (icon + words, static):
+   Awaiting Scan · Acquiring Media · Screening · Passed Screening · Potential Hazard · Video Blocked ·
+   Scan Failed · Unsupported Media · Audio Only. Open **ChaosShield report** for the timestamped events.
+3. You never see the video while moderating. The audio preview is an extracted audio track.
+4. **Next track** only starts songs that have authorized media. A song with no safe media stays in the
+   queue with *Video LOCKED / Audio-only NOT AVAILABLE*: use **Send back** and ask for a media file.
+5. A paid skip changes queue position only. It never skips screening.
+
+## Show setup (one time)
+- Set `SHIELD_PLAYER_TOKEN` and `SHIELD_API_TOKEN` in `.env` (long random strings).
+- OBS: add a **Browser Source** `https://<your domain>/player?key=<SHIELD_PLAYER_TOKEN>`,
+  1920×1080, tick *Control audio via OBS*. It shows a static ChaosQueue backdrop when idle.
+- **Video is disabled** until `SHIELD_VIDEO_PLAYBACK_ENABLED=1` **after** validation sign-off
+  (VALIDATION.md). While disabled, every screened video plays **audio-only** with the backdrop.
+
+## Arming video (only after sign-off)
+ChaosShield panel -> **Arm video**. The app **starts disarmed every time** it restarts. Video plays
+only if: armed, engine online, result is a current PASSED, file unchanged, song approved.
+
+## Emergency: Kill Video
+- Panel button **KILL VIDEO**, or **Ctrl+Shift+K** on any operator page, or a system-wide shortcut:
+  ```
+  curl -X POST -H "Authorization: Bearer $SHIELD_API_TOKEN" https://<domain>/shield/kill
+  ```
+  Put that in a macOS **Shortcuts** action (run shell script) bound to a key, or a Stream Deck
+  "System: Website/Open" is not enough: use a "Multi Action -> Run command".
+- Kill hides video from the operator view and the broadcast within ~0.3 s and keeps the audio. It also
+  **disarms** video; it stays hidden until you press *Restore / arm video*.
+- If anything is uncertain: Kill first, investigate after.
+
+## Profiles
+*Enhanced Protection* (default) is stricter than the published criteria; some benign videos will be
+blocked. *Standard* uses the published criteria only. Neither guarantees safety. Changing profile
+re-scans everything and locks video until re-scans finish.
+
+## Maintenance
+Panel -> *Re-scan all active*, *Clear screening cache*. Diagnostics table lists recent jobs/errors.
+Temporary derived audio is cleaned automatically. Back up the `chaosqueue-data` volume.

@@ -18,7 +18,7 @@ SKIP_PRICE_CENTS = _int("SKIP_PRICE_CENTS", 700)
 SUPER_SKIP_PRICE_CENTS = _int("SUPER_SKIP_PRICE_CENTS", 1500)
 CURRENCY = os.environ.get("CURRENCY", "usd")
 
-MAX_UPLOAD_MB = _int("MAX_UPLOAD_MB", 50)
+MAX_UPLOAD_MB = _int("MAX_UPLOAD_MB", 200)
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac"}
 
 # Moderator login (single shared password; set a strong one in production)
@@ -37,3 +37,21 @@ TIERS = {
 }
 
 TERMS_VERSION = "2026-12-12"
+
+# ---- ChaosShield (photosensitivity screening + playback protection)
+ALLOWED_VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
+SHIELD_ENFORCE = os.environ.get("SHIELD_ENFORCE", "1") == "1"      # queue advancement requires safe media
+# Video playback is OFF until the operator turns it on after validation sign-off
+# (docs/chaosshield/VALIDATION.md). With it off, screened videos play audio-only.
+SHIELD_VIDEO_PLAYBACK_ENABLED = os.environ.get("SHIELD_VIDEO_PLAYBACK_ENABLED", "0") == "1"
+SHIELD_WORKER_MODE = os.environ.get("SHIELD_WORKER_MODE", "subprocess")   # subprocess | off
+SHIELD_MAX_DURATION_MIN = _int("SHIELD_MAX_DURATION_MIN", 20)
+SHIELD_HWACCEL = os.environ.get("SHIELD_HWACCEL", "none")           # none | videotoolbox
+SHIELD_NICE = _int("SHIELD_NICE", 10)
+SHIELD_THREADS = _int("SHIELD_THREADS", 2)
+SHIELD_MAX_LOAD_PER_CORE = float(os.environ.get("SHIELD_MAX_LOAD_PER_CORE", "0.8"))
+SHIELD_STORAGE_LIMIT_MB = _int("SHIELD_STORAGE_LIMIT_MB", 4096)
+SHIELD_PLAYER_TOKEN = os.environ.get("SHIELD_PLAYER_TOKEN", "")    # OBS browser source key
+SHIELD_API_TOKEN = os.environ.get("SHIELD_API_TOKEN", "")          # kill switch for Stream Deck/Shortcuts
+SHIELD_GRANT_TTL_S = _int("SHIELD_GRANT_TTL_S", 6 * 3600)
+SHIELD_HEARTBEAT_STALE_S = _int("SHIELD_HEARTBEAT_STALE_S", 20)

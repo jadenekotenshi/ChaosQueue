@@ -18,9 +18,9 @@
   <fieldset>
     <legend>The music</legend>
     <label class="inline"><input type="radio" name="source_type" value="link" {{ 'checked' if form.source_type != 'file' }}> Web link</label>
-    <label class="inline"><input type="radio" name="source_type" value="file" {{ 'checked' if form.source_type == 'file' }}> Audio file</label>
+    <label class="inline"><input type="radio" name="source_type" value="file" {{ 'checked' if form.source_type == 'file' }}> Audio or video file</label>
     <div id="link-box"><input type="url" name="url" placeholder="https://…" value="{{ form.url or '' }}"></div>
-    <div id="file-box"><input type="file" name="audio" accept="audio/*,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac"><small>Max {{ config.MAX_UPLOAD_MB }} MB</small></div>
+    <div id="file-box"><input type="file" name="audio" accept="audio/*,video/mp4,video/quicktime,video/webm,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac,.mp4,.mov,.m4v,.mkv,.webm"><small>Max {{ config.MAX_UPLOAD_MB }} MB. Video files are automatically screened for flashing lights and patterns before they can be shown on stream; if one fails, the show can still play its audio. Web links cannot be screened, so a file is preferred.</small></div>
   </fieldset>
 
   <label>Note for the host <small>(optional)</small>

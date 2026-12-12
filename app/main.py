@@ -1,5 +1,10 @@
 import hmac
+import os
+import json
 import logging
+import subprocess
+import sys
+import threading
 import random
 import secrets
 import time
@@ -16,6 +21,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import config, db as dbmod, export, payments, queues
+from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, set_setting, utcnow
 
 log = logging.getLogger("chaosqueue")
@@ -24,10 +30,35 @@ templates = Jinja2Templates(directory=BASE / "templates")
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 
 
+def _start_worker():
+    """Run the ChaosShield worker as a separate low-priority process and restart it if it dies."""
+    if config.SHIELD_WORKER_MODE != "subprocess":
+        return None
+    state = {"proc": None, "stop": False}
+
+    def supervise():
+        while not state["stop"]:
+            if state["proc"] is None or state["proc"].poll() is not None:
+                log.info("starting ChaosShield worker")
+                state["proc"] = subprocess.Popen([sys.executable, "-m", "app.chaosshield.worker"])
+            time.sleep(5)
+
+    threading.Thread(target=supervise, daemon=True).start()
+    return state
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     dbmod.init_db()
     payments.configure()
+    # ChaosShield: every app start begins DISARMED (video hidden) until the operator arms it
+    _db = dbmod.SessionLocal()
+    try:
+        set_setting(_db, "shield_armed", "0")
+        shield_jobs.ensure_current(_db)
+    finally:
+        _db.close()
+    worker = _start_worker()
     local = urlparse(config.BASE_URL).hostname in ("localhost", "127.0.0.1", "::1")
     if config.PAYMENT_MODE not in ("mock", "stripe"):
         raise RuntimeError("PAYMENT_MODE must be 'mock' or 'stripe'")
@@ -43,6 +74,10 @@ async def lifespan(app: FastAPI):
     if not config.ADMIN_PASSWORD:
         log.warning("ADMIN_PASSWORD is not set: moderator login is disabled")
     yield
+    if worker:
+        worker["stop"] = True
+        if worker["proc"] and worker["proc"].poll() is None:
+            worker["proc"].terminate()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -87,7 +122,7 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/stripe/webhook":
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill"):
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
         if origin != config.BASE_URL:
@@ -136,7 +171,12 @@ def clean_url(raw: str) -> str:
 
 
 def _looks_like_audio(path: Path, ext: str) -> bool:
-    head = path.read_bytes()[:16] if path.stat().st_size else b""
+    with open(path, "rb") as fh:
+        head = fh.read(16)
+    if ext in (".mp4", ".mov", ".m4v"):
+        return head[4:8] in (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
+    if ext in (".mkv", ".webm"):
+        return head[:4] == b"\x1a\x45\xdf\xa3"
     if ext == ".mp3":
         return head[:3] == b"ID3" or (head[0:1] == b"\xff" and head[1] & 0xE0 == 0xE0)
     if ext == ".wav":
@@ -154,10 +194,10 @@ def _looks_like_audio(path: Path, ext: str) -> bool:
 
 async def save_upload(upload: UploadFile) -> tuple[str, str]:
     ext = Path(upload.filename or "").suffix.lower()
-    if ext not in config.ALLOWED_AUDIO_EXT:
+    if ext not in config.ALLOWED_AUDIO_EXT | config.ALLOWED_VIDEO_EXT:
         raise ValueError(
             "Unsupported file type. Allowed: "
-            + ", ".join(sorted(config.ALLOWED_AUDIO_EXT))
+            + ", ".join(sorted(config.ALLOWED_AUDIO_EXT | config.ALLOWED_VIDEO_EXT))
         )
     stored = f"{secrets.token_hex(16)}{ext}"
     dest = config.UPLOAD_DIR / stored
@@ -297,6 +337,7 @@ async def submit(
                 "Payment is unavailable right now. Please try again, or pick the free option.",
                 form, 502)
     db.commit()
+    shield_jobs.enqueue(db, sub)      # screening starts immediately, before moderation
     return RedirectResponse(redirect, status_code=303)
 
 
@@ -355,6 +396,8 @@ async def edit_submit(
     sub.updated_at = utcnow()
     sub.terms_accepted_at, sub.terms_version = utcnow(), config.TERMS_VERSION
     db.commit()
+    if f_name and f_name != old_file:
+        shield_jobs.enqueue(db, sub)  # new media => new screening (old result no longer applies)
     if old_file and old_file != f_name:
         remove_file(old_file)
     return RedirectResponse(f"/s/{sub.edit_token}?edited=1", status_code=303)
@@ -476,15 +519,17 @@ def logout(request: Request):
 
 @app.get("/admin", dependencies=[Depends(require_mod)])
 def admin_home(request: Request, db: Session = Depends(get_db)):
-    return templates.TemplateResponse(
-        request, "admin.html",
-        {"pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
-         "paid": queues.paid_queue(db), "free": queues.free_queue(db),
-         "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
-         "played": queues.recently_played(db), "show": queues.show_state(db),
-         "refunds": db.query(Submission).filter(
-             Submission.status == "rejected", Submission.payment_status == "paid").all()},
-    )
+    ctx = {"pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
+           "paid": queues.paid_queue(db), "free": queues.free_queue(db),
+           "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
+           "played": queues.recently_played(db), "show": queues.show_state(db),
+           "refunds": db.query(Submission).filter(
+               Submission.status == "rejected", Submission.payment_status == "paid").all()}
+    subs = (ctx["pending"] + ctx["awaiting"] + ctx["paid"] + ctx["free"] + ctx["played"]
+            + [x for x in (ctx["now"],) if x] + ctx["refunds"])
+    ctx["shield"] = shield_rows(db, subs)
+    ctx["prot"] = shield_auth.protection_status(db)
+    return templates.TemplateResponse(request, "admin.html", ctx)
 
 
 def back() -> RedirectResponse:
@@ -576,11 +621,12 @@ def refund(sub_id: int, db: Session = Depends(get_db)):
 
 @app.get("/admin/file/{sub_id}", dependencies=[Depends(require_mod)])
 def get_file(sub_id: int, db: Session = Depends(get_db)):
+    """Operator preview is AUDIO ONLY. The original video is never served here."""
     sub = get_sub(db, sub_id)
-    path = config.UPLOAD_DIR / sub.file_name
-    if sub.source_type != "file" or not sub.file_name or not path.is_file():
-        raise HTTPException(404)
-    return FileResponse(path, filename=sub.original_filename)
+    d = shield_auth.decide(db, sub, "preview")
+    if not d.audio or d.audio_path is None:
+        raise HTTPException(403, d.reason or "No authorized audio for this submission")
+    return FileResponse(d.audio_path, media_type=_media_type(d.audio_path), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/admin/export.{fmt}", dependencies=[Depends(require_mod)])
@@ -593,3 +639,213 @@ def export_submissions(fmt: str, db: Session = Depends(get_db)):
         fn(db), media_type=mime,
         headers={"Content-Disposition": f'attachment; filename="submissions-{stamp}.{fmt}"'},
     )
+
+
+# ================================================================ ChaosShield
+SHIELD_LABELS = {
+    "PENDING": ("…", "Awaiting Scan", "wait"), "ACQUIRING_MEDIA": ("…", "Acquiring Media", "wait"),
+    "SCANNING": ("…", "Screening", "wait"), "PASSED": ("✓", "Passed Screening", "ok"),
+    "CAUTION": ("!", "Potential Hazard", "warn"), "BLOCKED": ("✕", "Video Blocked", "bad"),
+    "SCAN_FAILED": ("!", "Scan Failed", "bad"), "UNSUPPORTED": ("?", "Unsupported Media", "warn"),
+    "AUDIO_ONLY": ("♪", "Audio Only", "ok"),
+}
+EVENT_NAMES = {
+    "general_flash": "Repeated luminance flashes", "red_flash": "Saturated red flashing",
+    "pattern": "High-contrast repetitive patterns", "extended_flash_sequence": "Extended flashing sequence",
+    "near_threshold": "Near-threshold flashing",
+}
+TAG_NAMES = {"large_area_flash": "large area", "localized_flash": "localized", "strobe": "strobe-rate",
+             "alternating_frames": "alternating frames", "stationary": "stationary", "changing": "changing"}
+
+
+def _media_type(path: Path) -> str:
+    import mimetypes
+    if path.name.endswith(".m4a"):
+        return "audio/mp4"
+    return mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+
+
+def _mmss(sec) -> str:
+    sec = int(sec or 0)
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
+def shield_rows(db: Session, subs: list) -> dict:
+    out = {}
+    for s in subs:
+        if s.id in out:
+            continue
+        scr = shield_jobs.current_screening(db, s)
+        d = shield_auth.decide(db, s, "preview")
+        rep = scr.report if scr else {}
+        status = d.screening_status if scr is None or scr.status in shield_scan.FINAL else (scr.status if scr else "PENDING")
+        icon, label, cls = SHIELD_LABELS.get(status, ("?", status, "warn"))
+        if scr is not None and scr.status in shield_scan.FINAL and not shield_jobs.is_current(db, scr):
+            icon, label, cls = "…", "Re-scan pending", "wait"
+        events = [{"when": f"{_mmss(e['start_s'])}–{_mmss(e['end_s'])}",
+                   "what": EVENT_NAMES.get(e["category"], e["category"]),
+                   "tags": ", ".join(TAG_NAMES.get(t, t) for t in e.get("tags", [])),
+                   "severity": e["severity"], "formal": e.get("formal")}
+                  for e in (rep.get("hazards", []) + rep.get("cautions", []))]
+        out[s.id] = {"status": status, "icon": icon, "label": label, "cls": cls, "decision": d,
+                     "progress": round((scr.progress if scr else 0) * 100), "scr": scr, "rep": rep,
+                     "events": events, "duration": _mmss(rep.get("duration_s")),
+                     "video": "ELIGIBLE" if d.video else "LOCKED",
+                     "audio": "AVAILABLE" if d.audio else "NOT AVAILABLE"}
+    return out
+
+
+def _mem_mb():
+    try:
+        with open("/proc/meminfo") as f:
+            m = {l.split(":")[0]: int(l.split()[1]) for l in f if ":" in l}
+        return {"total": m["MemTotal"] // 1024, "available": m["MemAvailable"] // 1024}
+    except Exception:
+        return None
+
+
+def _storage_mb() -> int:
+    try:
+        return sum(f.stat().st_size for f in config.UPLOAD_DIR.iterdir() if f.is_file()) // (1024 * 1024)
+    except OSError:
+        return 0
+
+
+@app.get("/admin/shield", dependencies=[Depends(require_mod)])
+def shield_panel(request: Request, db: Session = Depends(get_db)):
+    from sqlalchemy import select
+    from .db import Screening
+    running = db.scalars(select(Screening).where(Screening.status.in_(("ACQUIRING_MEDIA", "SCANNING")))).first()
+    pending = list(db.scalars(select(Screening).where(Screening.status == "PENDING").order_by(Screening.id)))
+    recent = list(db.scalars(select(Screening).order_by(Screening.id.desc()).limit(15)))
+    from .chaosshield import standards as S, ENGINE_VERSION
+    return templates.TemplateResponse(request, "shield.html", {
+        "prot": shield_auth.protection_status(db), "running": running, "pending": pending, "recent": recent,
+        "profile": shield_jobs.current_profile(db), "profiles": S.PROFILES.values(),
+        "engine_version": ENGINE_VERSION, "load": os.getloadavg(), "cores": os.cpu_count(),
+        "mem": _mem_mb(), "storage_mb": _storage_mb(), "storage_limit": config.SHIELD_STORAGE_LIMIT_MB,
+        "worker_mode": config.SHIELD_WORKER_MODE, "nice": config.SHIELD_NICE,
+        "threads": config.SHIELD_THREADS, "hwaccel": config.SHIELD_HWACCEL,
+        "max_min": config.SHIELD_MAX_DURATION_MIN, "player_token_set": bool(config.SHIELD_PLAYER_TOKEN),
+        "api_token_set": bool(config.SHIELD_API_TOKEN), "labels": SHIELD_LABELS,
+    })
+
+
+def _kill(db: Session) -> None:
+    set_setting(db, "shield_killed", "1")
+    set_setting(db, "shield_armed", "0")
+
+
+@app.post("/admin/shield/kill", dependencies=[Depends(require_mod)])
+def shield_kill(db: Session = Depends(get_db)):
+    _kill(db)
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+@app.post("/shield/kill")
+async def shield_kill_api(request: Request, db: Session = Depends(get_db)):
+    """Emergency Kill Video for Stream Deck / macOS Shortcuts: Authorization: Bearer <SHIELD_API_TOKEN>."""
+    if not config.SHIELD_API_TOKEN:
+        raise HTTPException(404)
+    got = request.headers.get("authorization", "")
+    if not hmac.compare_digest(got.encode(), f"Bearer {config.SHIELD_API_TOKEN}".encode()):
+        raise HTTPException(401)
+    _kill(db)
+    return {"ok": True, "video": "hidden"}
+
+
+@app.post("/admin/shield/arm", dependencies=[Depends(require_mod)])
+def shield_arm(db: Session = Depends(get_db)):
+    set_setting(db, "shield_killed", "0")
+    set_setting(db, "shield_armed", "1")
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+@app.post("/admin/shield/disarm", dependencies=[Depends(require_mod)])
+def shield_disarm(db: Session = Depends(get_db)):
+    set_setting(db, "shield_armed", "0")
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+@app.post("/admin/shield/profile", dependencies=[Depends(require_mod)])
+def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
+    from .chaosshield import standards as S
+    if profile not in S.PROFILES:
+        raise HTTPException(400, "Unknown profile")
+    set_setting(db, "shield_profile", profile)
+    shield_jobs.ensure_current(db)   # results from another profile are no longer valid
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+@app.post("/admin/shield/rescan", dependencies=[Depends(require_mod)])
+def shield_rescan(db: Session = Depends(get_db)):
+    from sqlalchemy import select
+    for sub in db.scalars(select(Submission).where(Submission.status.in_(shield_jobs.ACTIVE),
+                                                   Submission.source_type == "file")):
+        shield_jobs.enqueue(db, sub, force=True)
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+@app.post("/admin/shield/cache/clear", dependencies=[Depends(require_mod)])
+def shield_cache_clear(db: Session = Depends(get_db)):
+    from .db import Screening
+    db.query(Screening).filter(Screening.status.in_(("PASSED", "CAUTION", "BLOCKED", "AUDIO_ONLY",
+                                                     "UNSUPPORTED", "SCAN_FAILED"))).delete()
+    db.commit()
+    shield_jobs.ensure_current(db)
+    shield_jobs.cleanup_temp(db)
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+# ---- controlled player (OBS Browser Source)
+def _player_key(key: str) -> None:
+    if not config.SHIELD_PLAYER_TOKEN:
+        raise HTTPException(404)
+    if not hmac.compare_digest(key.encode(), config.SHIELD_PLAYER_TOKEN.encode()):
+        raise HTTPException(403)
+
+
+@app.get("/player")
+def player_page(request: Request, key: str = ""):
+    _player_key(key)
+    return templates.TemplateResponse(request, "player.html", {})
+
+
+@app.get("/shield/player/state")
+def player_state(key: str = "", db: Session = Depends(get_db)):
+    """What the player may show RIGHT NOW. Anything unexpected resolves to idle/audio."""
+    _player_key(key)
+    hdr = {"Cache-Control": "no-store"}
+    now = queues.now_playing(db)
+    prot = shield_auth.protection_status(db)
+    base = {"mode": "idle", "protection": {"video_ready": prot["video_ready"], "killed": prot["killed"],
+                                           "armed": prot["armed"]}}
+    if now is None:
+        return JSONResponse(base, headers=hdr)
+    d = shield_auth.decide(db, now, "broadcast")
+    out = dict(base, sub_id=now.id, title=now.title or "Untitled", artist=now.artist, by=now.submitter_name,
+               reason=d.reason)
+    q = f"?key={key}&g="
+    if d.audio:
+        out["audio_url"] = f"/shield/media/{now.id}/audio{q}{shield_auth.issue_grant(now.id, 'audio', d.sha256)}"
+    if d.mode == "video":
+        out.update(mode="video",
+                   media_url=f"/shield/media/{now.id}/video{q}{shield_auth.issue_grant(now.id, 'video', d.sha256)}")
+    elif d.mode == "audio_only":
+        out.update(mode="audio", media_url=out["audio_url"])
+    return JSONResponse(out, headers=hdr)
+
+
+@app.get("/shield/media/{sub_id}/{kind}")
+def shield_media(sub_id: int, kind: str, key: str = "", g: str = "", db: Session = Depends(get_db)):
+    _player_key(key)
+    if kind not in ("video", "audio"):
+        raise HTTPException(404)
+    sub = get_sub(db, sub_id)
+    d = shield_auth.decide(db, sub, "broadcast")        # re-checked on EVERY request, incl. range requests
+    if not (d.video if kind == "video" else d.audio):
+        raise HTTPException(403, "Not authorized")
+    if not shield_auth.verify_grant(g, sub_id, kind, d.sha256):
+        raise HTTPException(403, "Grant invalid or expired")
+    path = d.video_path if kind == "video" else d.audio_path
+    return FileResponse(path, media_type=_media_type(path), headers={"Cache-Control": "no-store"})

@@ -1,0 +1,6 @@
+/* Controlled player for the OBS Browser Source. Static visuals only; no animation. */
+html,body{margin:0;width:100%;height:100%;background:#09050f;overflow:hidden;color:#fff;font-family:system-ui,sans-serif}
+#backdrop{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#backdrop img{height:160px}#bd-title{font-size:56px;font-weight:900}#bd-sub{font-size:30px;color:#cfc3e0}
+#v{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000;visibility:hidden}
+#v.on{visibility:visible}

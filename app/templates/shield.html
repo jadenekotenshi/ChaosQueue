@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}ChaosShield · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1><img class="shieldicon big" src="/static/img/shield.svg" alt=""> ChaosShield</h1>
+<p><em>Screen first. Stream second.</em> &nbsp;<small>Reduces risk. Not a medical device; no guarantee of safety.</small></p>
+
+<div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
+  <strong>Playback protection:</strong>
+  {% if prot.video_ready %}VIDEO ARMED (only screened-and-passed video can play){% else %}VIDEO LOCKED (audio-only){% endif %}
+  <div style="flex:1 1 100%"><small>{% for r in prot.reasons %}{{ r }}{{ '; ' if not loop.last }}{% endfor %}</small></div>
+</div>
+
+<div class="controls">
+  <form method="post" action="/admin/shield/kill"><button class="kill" title="Hide submitted video now (Ctrl+Shift+K)">KILL VIDEO</button></form>
+  {% if prot.armed %}
+  <form method="post" action="/admin/shield/disarm"><button class="txt">Disarm video</button></form>
+  {% else %}
+  <form method="post" action="/admin/shield/arm" data-confirm="Arm video playback? Only screened-and-passed video will be shown."><button class="txt">{{ 'Restore / arm video' if prot.killed else 'Arm video' }}</button></form>
+  {% endif %}
+  <small>Kill hides video from the operator view and the broadcast and keeps the audio. It also disarms video, so video stays hidden until you arm it again. Restarting the app also disarms.</small>
+</div>
+
+<div class="panel-grid">
+<div class="card"><h3>Analysis engine</h3>
+  <p>Status: <strong>{{ 'ONLINE' if prot.engine_online else 'OFFLINE' }}</strong> · engine v{{ engine_version }}</p>
+  <p>Video playback in configuration: <strong>{{ 'enabled' if prot.video_enabled_in_config else 'DISABLED (validation pending)' }}</strong></p>
+  <p>Current job: {% if running %}#{{ running.id }} (submission {{ running.submission_id }}) {{ labels[running.status][1] }} {{ (running.progress*100)|round|int }}%{% else %}none{% endif %}</p>
+  <p>Pending jobs: {{ pending|length }}{% for j in pending[:8] %}<br><small>#{{ j.id }} submission {{ j.submission_id }}</small>{% endfor %}</p>
+</div>
+<div class="card"><h3>Screening profile</h3>
+  <form method="post" action="/admin/shield/profile">
+    {% for pr in profiles %}<label class="inline"><input type="radio" name="profile" value="{{ pr.id }}" {{ 'checked' if pr.id == profile.id }}> {{ pr.label }}{{ ' (default)' if pr.id == 'enhanced' }}</label>{% endfor %}
+    <button class="txt" style="margin-top:.5rem">Apply (re-scans anything screened under another profile)</button>
+  </form>
+  <small>Standard uses criteria from ITU-R BT.1702-3 and WCAG 2.2. Enhanced Protection adds conservative <em>heuristics</em> that are not part of any standard (lower flash count, smaller areas, smaller luminance steps, fewer stripe pairs). Neither guarantees safety.</small>
+</div>
+<div class="card"><h3>Resources &amp; limits</h3>
+  <p>Load average: {{ load[0]|round(2) }} / {{ load[1]|round(2) }} / {{ load[2]|round(2) }} ({{ cores }} cores)</p>
+  <p>Memory: {% if mem %}{{ mem.available }} MB free of {{ mem.total }} MB{% else %}n/a{% endif %}</p>
+  <p>Workers: 1 ({{ worker_mode }}) · nice {{ nice }} · decode threads {{ threads }} · hwaccel {{ hwaccel }}</p>
+  <p>Max video length: {{ max_min }} min · Media storage: {{ storage_mb }} / {{ storage_limit }} MB</p>
+  <p>OBS player key set: {{ 'yes' if player_token_set else 'NO (player disabled)' }} · Kill API token set: {{ 'yes' if api_token_set else 'no' }}</p>
+</div>
+<div class="card"><h3>Cache</h3>
+  <form method="post" action="/admin/shield/rescan"><button class="txt">Re-scan all active</button></form><br>
+  <form method="post" action="/admin/shield/cache/clear" data-confirm="Clear all cached screening results? Everything is re-screened."><button class="txt">Clear screening cache</button></form>
+  <small>Results are reused only for identical content hash, engine version and profile settings.</small>
+</div>
+</div>
+
+<h2>Diagnostics</h2>
+<table class="t"><tr><th>Job</th><th>Sub</th><th>Status</th><th>Profile</th><th>Finished</th><th>Error</th></tr>
+{% for j in recent %}<tr><td>#{{ j.id }}</td><td>{{ j.submission_id }}</td><td>{{ labels[j.status][0] }} {{ labels[j.status][1] }}</td><td>{{ j.profile_id }}</td><td>{{ j.finished_at.strftime('%H:%M:%S') if j.finished_at else '' }}</td><td>{{ j.error }}</td></tr>{% endfor %}
+</table>
+<p><a href="/admin">&larr; Back to moderator</a></p>
+<script src="/static/admin.js"></script><script src="/static/shield.js"></script>
+{% endblock %}

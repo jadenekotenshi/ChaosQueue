@@ -247,8 +247,13 @@ def test_file_upload_roundtrip_and_traversal(c):
     assert r.status_code == 303
     tok = r.headers["location"].split("/s/")[1]
     s = d.SessionLocal(); sid = s.query(d.Submission).filter_by(edit_token=tok).one().id; s.close()
+    assert c.get(f"/admin/file/{sid}", follow_redirects=False).status_code == 303   # needs login
     mod(c)
-    assert c.get(f"/admin/file/{sid}").content == MP3
+    assert c.get(f"/admin/file/{sid}").status_code == 403                # screening not finished: fail closed
+    from app.chaosshield import jobs
+    s = d.SessionLocal(); jobs.process_pending(s); s.close()
+    # the fake "mp3" is not real media: screening refuses it and nothing is served (fail closed)
+    assert c.get(f"/admin/file/{sid}").status_code == 403
     assert not any(".." in f for f in os.listdir(os.environ["DATA_DIR"] + "/uploads"))
 
 

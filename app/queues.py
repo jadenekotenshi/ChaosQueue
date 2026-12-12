@@ -14,6 +14,7 @@ import random
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import config
 from .db import Submission, get_setting, set_setting, utcnow
 
 _RANK = {"super": 0, "skip": 1, "free": 2}
@@ -65,7 +66,17 @@ def start_next(db: Session) -> Submission | None:
     for cur in db.scalars(select(Submission).where(Submission.status == "playing")):
         cur.status, cur.played_at = "played", now
     items = _approved(db)
-    nxt = items[0] if items else None
+    nxt = None
+    if config.SHIELD_ENFORCE:
+        # ChaosShield: only start a song whose media is authorized (video or audio-only).
+        # Others stay in the queue, flagged, until safe media exists.
+        from .chaosshield import auth
+        for cand in items:
+            if auth.decide(db, cand, "broadcast").mode != "none":
+                nxt = cand
+                break
+    else:
+        nxt = items[0] if items else None
     if nxt:
         nxt.status, nxt.started_at = "playing", now
     db.commit()

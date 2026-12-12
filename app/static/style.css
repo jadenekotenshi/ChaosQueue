@@ -63,3 +63,17 @@ button.txt{background:#2a1340;color:#fff;border:1px solid var(--acc)}button.txt.
 .actions input[name=reason]{min-width:0;width:100%}
 
 .controls form{display:flex;flex-direction:column;align-items:center;gap:.2rem}.cap{color:var(--mut);font-size:.75rem}
+
+/* ---- ChaosShield (static: no animation, no flashing) ---- */
+.shield{margin-top:.5rem;padding:.4rem .6rem;border-radius:8px;border:1px solid #3a3552;background:#0f0818}
+.shield.ok{border-color:#2f9e74}.shield.bad{border-color:#d8506a}.shield.warn{border-color:#c9a227}.shield.wait{border-color:#6b6585}
+.shieldicon{height:20px;width:auto;vertical-align:middle;margin-right:.3rem}.shieldicon.big{height:34px}
+.sicon{display:inline-block;min-width:1.2em;text-align:center;font-weight:900}
+.shield.ok .sicon{color:var(--ok)}.shield.bad .sicon{color:var(--bad)}.shield.warn .sicon{color:#ffcc4d}
+.shield summary{cursor:pointer;color:var(--acc);margin-top:.2rem}.report{font-size:.9rem;padding:.4rem 0}.report ul{margin:.2rem 0 .4rem 1.2rem}
+code.inert{background:#0f0818;padding:.1rem .4rem;border-radius:4px;word-break:break-all;user-select:all}
+.protect{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border:2px solid #3b1a5a;border-radius:12px;padding:.6rem 1rem;margin:1rem 0;background:#150c20}
+.protect.ok{border-color:#2f9e74}.protect.locked{border-color:#c9a227}
+button.kill{background:#d8506a;color:#fff;font-size:1.3rem;padding:1rem 2rem;border:3px solid #fff}
+.panel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
+table.t{width:100%;border-collapse:collapse;font-size:.9rem}table.t td,table.t th{padding:.25rem .4rem;border-bottom:1px solid #2c2840;text-align:left}
