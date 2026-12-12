@@ -61,3 +61,7 @@ SHIELD_OBS_URL = os.environ.get("SHIELD_OBS_URL", "")                       # e.
 SHIELD_OBS_PASSWORD = os.environ.get("SHIELD_OBS_PASSWORD", "")
 SHIELD_OBS_COVER_SOURCE = os.environ.get("SHIELD_OBS_COVER_SOURCE", "ChaosShield Cover")
 SHIELD_OBS_STATE_URL = os.environ.get("SHIELD_OBS_STATE_URL", "http://127.0.0.1:8000")
+
+# Behind a Cloudflare Tunnel: take the visitor IP from CF-Connecting-IP (Cloudflare overwrites it, so a
+# visitor cannot forge it). Only enable when the app is reachable ONLY through the tunnel.
+TRUST_CF_CONNECTING_IP = os.environ.get("TRUST_CF_CONNECTING_IP", "0") == "1"

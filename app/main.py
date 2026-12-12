@@ -116,6 +116,10 @@ submit_limiter = RateLimiter(6, 10 * 60)
 
 
 def client_ip(request: Request) -> str:
+    if config.TRUST_CF_CONNECTING_IP:
+        cf = request.headers.get("cf-connecting-ip", "").strip()
+        if cf:
+            return cf[:64]
     return request.client.host if request.client else "unknown"
 
 

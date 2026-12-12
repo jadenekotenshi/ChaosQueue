@@ -4,7 +4,7 @@ os.environ.update(DATA_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD="correct horse bat
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app, login_limiter, submit_limiter
-from app import db as d, queues
+from app import config, db as d, queues
 
 H = {"origin": "http://localhost:8000"}
 MP3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\0" * 100
@@ -275,3 +275,15 @@ def test_overlay_data_popups_and_privacy(c):
     j = anon.get("/overlay/data").json()
     assert j["now"]["title"] == "Big Skip" and j["show"]["state"] == "open"
     assert anon.get("/overlay").status_code == 200
+
+
+def test_client_ip_uses_cloudflare_header_only_when_enabled(monkeypatch):
+    from starlette.requests import Request
+    from app import main
+    def req(h): return Request({"type": "http", "headers": [(k.encode(), v.encode()) for k, v in h.items()],
+                                "client": ("10.0.0.5", 1234)})
+    r = req({"cf-connecting-ip": "203.0.113.9"})
+    monkeypatch.setattr(config, "TRUST_CF_CONNECTING_IP", False)
+    assert main.client_ip(r) == "10.0.0.5"
+    monkeypatch.setattr(config, "TRUST_CF_CONNECTING_IP", True)
+    assert main.client_ip(r) == "203.0.113.9" and main.client_ip(req({})) == "10.0.0.5"

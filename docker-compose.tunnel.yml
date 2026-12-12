@@ -1,0 +1,17 @@
+# Home/Mac Studio hosting behind a Cloudflare Tunnel (no router ports opened).
+#   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
+# The app stays bound to 127.0.0.1:8000 (OBS and Stream Deck use localhost). The public reaches it only
+# through the outbound tunnel. See docs/DEPLOY_CLOUDFLARE_TUNNEL.md.
+services:
+  app:
+    environment:
+      TRUST_CF_CONNECTING_IP: "1"
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    env_file: .env.tunnel        # contains TUNNEL_TOKEN only; kept out of the app container
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    depends_on: [app]
