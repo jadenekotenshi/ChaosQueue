@@ -39,6 +39,10 @@ openssl pkey -in certs/chaosqueue.angel.xebec.ws.key -pubout | openssl sha256
 ```
 
 ## 4. App settings (`.env`)
+**Going public on the LAN means real payments:** the app refuses `PAYMENT_MODE=mock` (anyone could mark a
+submission paid) unless `BASE_URL` is localhost, so with an https `BASE_URL` you need `PAYMENT_MODE=stripe`,
+`STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`.
+
 ```
 BASE_URL=https://chaosqueue.angel.xebec.ws
 ADMIN_ALLOWED_NETS=172.16.10.0/24          # your LAN subnet (administrators may only act from here)
@@ -52,11 +56,17 @@ Using the Cloudflare Tunnel as well? Add `EXTRA_ORIGINS=https://queue.example.co
 ```
 docker compose up -d --build                       # app on 127.0.0.1:8000
 brew install caddy                                 # once
-CERT_DIR=$PWD/certs caddy run --config deploy/lan/Caddyfile
+CERT_DIR=$PWD/certs caddy run --config deploy/lan/Caddyfile     # in the foreground, to try it
 ```
-Caddy listens on 443 (and redirects 80 to 443). To keep it running across restarts, run it as a service
-(`brew services` with a Caddyfile copied to `$(brew --prefix)/etc/Caddyfile`, setting `CERT_DIR` to the
-absolute path in that file) or a launchd job.
+Caddy listens on 443 (and redirects 80 to 443).
+
+**Start automatically (installed on this Mac):** `deploy/lan/install-launchagent.sh` installs a per-user launchd
+agent (`com.chaosqueue.caddy`) that starts Caddy when you log in and restarts it if it dies. macOS blocks
+background processes from reading `~/Documents`, so the script copies the Caddyfile and the certificate/key to
+`~/.chaosqueue-caddy` (mode 700). **Re-run the script after renewing the certificate.** Logs:
+`~/Library/Logs/chaosqueue-caddy.log`. Remove it with `deploy/lan/install-launchagent.sh uninstall`.
+Because it is a login agent, the Mac must be logged in (enable automatic login or sign in before the show),
+the same as Docker Desktop.
 
 ## 6. Who can do what
 | | Moderator | Administrator |
