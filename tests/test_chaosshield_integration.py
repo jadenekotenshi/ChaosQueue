@@ -125,12 +125,13 @@ def test_corrupt_upload_fails_closed(c, clips):
     assert screening(sid).status in ("SCAN_FAILED", "UNSUPPORTED") and decision(sid, "preview").mode == "none"
 
 
-def test_links_cannot_be_screened_and_url_is_not_clickable(c):
+def test_links_cannot_be_screened_but_are_clickable_in_a_new_tab_for_moderators(c):
     r = c.post("/submit", data=dict(name="L", email="l@l.l", source_type="link", url="https://youtu.be/xyz",
                                     tier="free", agree="yes"), headers=H, follow_redirects=False)
     assert r.status_code == 303
     html = c.get("/admin").text
-    assert 'href="https://youtu.be/xyz"' not in html and "https://youtu.be/xyz" in html
+    assert ('<a class="extlink" href="https://youtu.be/xyz" target="_blank" '
+            'rel="noopener noreferrer nofollow">') in html
     s = d.SessionLocal(); sub = s.query(d.Submission).one(); dec = auth.decide(s, sub); s.close()
     assert dec.mode == "none" and dec.screening_status == "UNSUPPORTED"
 

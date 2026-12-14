@@ -8,7 +8,7 @@
     <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
     <small>#{{ s.id }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small><br>
     {% set sh = shield[s.id] %}
-    {% if s.source_type == 'link' %}<code class="inert">{{ s.url }}</code> <small>(not a link on purpose: link media cannot be screened)</small>
+    {% if s.source_type == 'link' %}{% if s.url.startswith(('http://', 'https://')) %}<a class="extlink" href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url }}</a>{% else %}<code class="inert">{{ s.url }}</code>{% endif %} <small>(opens in a new tab; links can't be screened by ChaosShield and may contain flashing video)</small>
     {% else %}<span class="fname">{{ s.original_filename }}</span>
       {% if sh.decision.audio %}<audio controls preload="none" src="/admin/file/{{ s.id }}"></audio>{% else %}<small>(audio preview unavailable)</small>{% endif %}{% endif %}
     <div class="shield {{ sh.cls }}">

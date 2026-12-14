@@ -87,3 +87,5 @@ header nav{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
 /* ---- shows ---- */
 .showbar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border:1px solid #3a3552;border-radius:12px;padding:.5rem 1rem;margin:1rem 0;background:#0f0818}
 .showname{margin:.2rem 0 1rem;font-size:1.3rem;font-weight:800;color:#d98bff}
+
+a.extlink{word-break:break-all}

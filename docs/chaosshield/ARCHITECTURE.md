@@ -20,7 +20,7 @@ design choice defaults to **video hidden**.
 
 | # | Pathway | Before | Now |
 |---|---|---|---|
-| 1 | Moderator clicks a submitted link | clickable | URL shown as inert text; links cannot be screened |
+| 1 | Moderator clicks a submitted link | clickable | **still clickable by design** (moderators must review links; opens in a new tab with `noopener noreferrer`). Links cannot be screened, so this path is NOT protected by ChaosShield; a photosensitive person should not click them |
 | 2 | `/admin/file/<id>` operator preview | served the upload | **audio only**, via `decide()`; the original video is never served |
 | 3 | Audio element in moderator page | any upload | only when authorized audio exists |
 | 4 | Queue advancement (Next track) | any head item | skips items with no authorized media (`SHIELD_ENFORCE`) |

@@ -10,6 +10,7 @@ published criteria.
 - HDR, BT.2020/wide-gamut, interlaced, multi-video-stream and > 20 minute videos are rejected, not analysed.
 - YouTube and other links cannot be screened (no compliant frame access). They are locked, and no
   audio-only fallback exists unless a file is supplied.
+- Submitted links are clickable in the moderator queue (opening in a new tab) and are **not screened**; anyone who clicks one is exposed to whatever the page contains. A photosensitive person should not click them.
 - Shows played in tools **outside** `/player` are not protected by ChaosShield.
 - Moderators cannot safely review video visually; no separate reviewer role exists yet.
 - OBS control is a cover-layer guard needing manual OBS setup; untested against real OBS. Scenes without
