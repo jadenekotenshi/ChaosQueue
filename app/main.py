@@ -20,9 +20,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config, db as dbmod, export, payments, queues
+from . import accounts, config, db as dbmod, export, payments, queues
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
-from .db import Submission, get_db, set_setting, utcnow
+from .db import Submission, get_db, get_setting, set_setting, utcnow
 
 log = logging.getLogger("chaosqueue")
 BASE = Path(__file__).parent
@@ -74,8 +74,22 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Non-local deployments need an https BASE_URL and a SECRET_KEY of 32+ chars")
     if config.ADMIN_PASSWORD and len(config.ADMIN_PASSWORD) < 12 and not local:
         raise RuntimeError("ADMIN_PASSWORD must be at least 12 characters")
-    if not config.ADMIN_PASSWORD:
-        log.warning("ADMIN_PASSWORD is not set: moderator login is disabled")
+    try:
+        accounts.validate_nets()
+    except ValueError as e:
+        raise RuntimeError(f"ADMIN_ALLOWED_NETS is invalid: {e}")
+    _db = dbmod.SessionLocal()
+    try:
+        if accounts.bootstrap(_db):
+            log.warning("Created initial administrator %r from ADMIN_PASSWORD; add users in /admin/users",
+                        config.ADMIN_USERNAME)
+        elif not _db.query(dbmod.User).count():
+            log.warning("No users exist and ADMIN_PASSWORD is not set: nobody can log in. "
+                        "Create one: python -m app.users_cli create <name> --role administrator")
+    finally:
+        _db.close()
+    if not config.ADMIN_ALLOWED_NETS:
+        log.warning("ADMIN_ALLOWED_NETS is empty: administrators can only log in from this machine (loopback)")
     yield
     if worker:
         worker["stop"] = True
@@ -133,7 +147,7 @@ async def security(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill"):
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
-        if origin != config.BASE_URL:
+        if origin != config.BASE_URL and origin not in config.EXTRA_ORIGINS:
             return Response("Cross-origin request rejected", status_code=403)
     if request.method == "POST" and request.url.path == "/submit":
         try:
@@ -158,9 +172,34 @@ app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
 
 # ---------------------------------------------------------------- helpers
-def require_mod(request: Request) -> None:
-    if not request.session.get("mod"):
-        raise HTTPException(status_code=303, headers={"Location": "/admin/login"})
+def _login_redirect() -> HTTPException:
+    return HTTPException(status_code=303, headers={"Location": "/login"})
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> dbmod.User:
+    """The logged-in, still-active user, re-read from the database on every request (so disabling an
+    account or changing its role takes effect immediately). Administrators are additionally refused
+    unless the request comes from the allowed network."""
+    uid = request.session.get("uid")
+    user = db.get(dbmod.User, uid) if uid else None
+    if user is None or not user.active:
+        request.session.clear()
+        raise _login_redirect()
+    if user.role == "administrator" and not accounts.admin_network_ok(client_ip(request), request.headers):
+        raise HTTPException(403, "Administrator accounts can only be used from the local network")
+    request.state.user = user
+    return user
+
+
+def require_mod(user: dbmod.User = Depends(current_user)) -> dbmod.User:
+    """Any signed-in moderator or administrator."""
+    return user
+
+
+def require_admin(user: dbmod.User = Depends(current_user)) -> dbmod.User:
+    if user.role != "administrator":
+        raise HTTPException(403, "Administrator only")
+    return user
 
 
 def get_sub(db: Session, sub_id: int) -> Submission:
@@ -499,35 +538,105 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
 
 
 # ---------------------------------------------------------------- admin
-@app.get("/admin/login")
+user_login_limiter = RateLimiter(5, 15 * 60)
+LOGIN_ERROR = "Invalid username or password, or that account can't sign in from this network."
+
+
+@app.get("/login")
 def login_page(request: Request):
     return templates.TemplateResponse(request, "login.html", {"error": None})
 
 
-@app.post("/admin/login")
-def login(request: Request, password: str = Form(...)):
-    login_limiter.check(client_ip(request))
-    ok = bool(config.ADMIN_PASSWORD) and hmac.compare_digest(
-        password.encode(), config.ADMIN_PASSWORD.encode()
-    )
-    if not ok:
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "Wrong password."}, status_code=401
-        )
-    request.session.clear()  # fresh session on privilege change
-    request.session["mod"] = True
+@app.get("/admin/login")
+def login_page_legacy():
+    return RedirectResponse("/login", status_code=303)
+
+
+@app.post("/login")
+def login(request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
+    ip = client_ip(request)
+    login_limiter.check(ip)                       # per visitor address
+    user_login_limiter.check(accounts.normalize(username)[:40])   # per account, against distributed guessing
+    user = accounts.authenticate(db, username, password)
+    if user is not None and user.role == "administrator" and not accounts.admin_network_ok(ip, request.headers):
+        log.warning("administrator login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare)",
+                    user.username, ip)
+        user = None                               # same response as a wrong password: reveals nothing
+    if user is None:
+        return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR}, status_code=401)
+    request.session.clear()                       # fresh session on privilege change
+    request.session["uid"] = user.id
+    user.last_login_at = utcnow()
+    db.commit()
     return RedirectResponse("/admin", status_code=303)
 
 
+@app.post("/logout")
 @app.post("/admin/logout")
 def logout(request: Request):
-    request.session.pop("mod", None)
+    request.session.clear()
     return RedirectResponse("/", status_code=303)
 
 
+# ---- user management (administrators only)
+@app.get("/admin/users")
+def users_page(request: Request, db: Session = Depends(get_db), me=Depends(require_admin), error: str = ""):
+    users = db.query(dbmod.User).order_by(dbmod.User.id).all()
+    return templates.TemplateResponse(request, "users.html", {"users": users, "me": me, "error": error,
+                                                              "min_pw": accounts.MIN_PASSWORD})
+
+
+def _users_back(err: str = "") -> RedirectResponse:
+    from urllib.parse import quote
+    return RedirectResponse("/admin/users" + (f"?error={quote(err)}" if err else ""), status_code=303)
+
+
+@app.post("/admin/users/create")
+def users_create(username: str = Form(...), password: str = Form(...), role: str = Form(...),
+                 db: Session = Depends(get_db), me=Depends(require_admin)):
+    try:
+        accounts.create_user(db, username, password, role)
+    except ValueError as e:
+        return _users_back(str(e))
+    return _users_back()
+
+
+@app.post("/admin/users/{uid}/update")
+def users_update(uid: int, action: str = Form(...), value: str = Form(""),
+                 db: Session = Depends(get_db), me=Depends(require_admin)):
+    u = db.get(dbmod.User, uid)
+    if u is None:
+        raise HTTPException(404)
+    was_admin = u.role == "administrator" and u.active
+    try:
+        if action == "password":
+            u.password_hash = accounts.hash_password(accounts.check_password(value))
+        elif action == "role":
+            if value not in accounts.ROLES:
+                raise ValueError("Unknown role.")
+            u.role = value
+        elif action == "disable":
+            u.active = 0
+        elif action == "enable":
+            u.active = 1
+        else:
+            raise HTTPException(400, "Unknown action")
+        if was_admin and not (u.role == "administrator" and u.active) and accounts.active_admins(db) <= 1:
+            db.rollback()
+            raise ValueError("There must be at least one active administrator.")
+        if u.id == me.id and not u.active:
+            db.rollback()
+            raise ValueError("You cannot disable your own account.")
+    except ValueError as e:
+        db.rollback()
+        return _users_back(str(e))
+    db.commit()
+    return _users_back()
+
+
 @app.get("/admin", dependencies=[Depends(require_mod)])
-def admin_home(request: Request, db: Session = Depends(get_db)):
-    ctx = {"pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
+def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
+    ctx = {"me": me, "is_admin": me.role == "administrator", "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
            "played": queues.recently_played(db), "show": queues.show_state(db),
@@ -604,15 +713,17 @@ SETTING_ACTIONS = {
 
 
 @app.post("/admin/settings", dependencies=[Depends(require_mod)])
-def change_settings(action: str = Form(...), db: Session = Depends(get_db)):
+def change_settings(action: str = Form(...), db: Session = Depends(get_db), user=Depends(require_mod)):
     if action not in SETTING_ACTIONS:
         raise HTTPException(400, "Unknown action")
     key, value = SETTING_ACTIONS[action]
+    if user.role != "administrator" and (action == "end" or get_setting(db, "queue_state") == "ended"):
+        raise HTTPException(403, "Only an administrator can end the show or reopen an ended show")
     set_setting(db, key, value)
     return back()
 
 
-@app.post("/admin/{sub_id}/refund", dependencies=[Depends(require_mod)])
+@app.post("/admin/{sub_id}/refund", dependencies=[Depends(require_admin)])
 def refund(sub_id: int, db: Session = Depends(get_db)):
     sub = get_sub(db, sub_id)
     if sub.payment_status != "paid" or sub.status != "rejected":
@@ -637,7 +748,7 @@ def get_file(sub_id: int, db: Session = Depends(get_db)):
     return FileResponse(d.audio_path, media_type=_media_type(d.audio_path), headers={"Cache-Control": "no-store"})
 
 
-@app.get("/admin/export.{fmt}", dependencies=[Depends(require_mod)])
+@app.get("/admin/export.{fmt}", dependencies=[Depends(require_admin)])
 def export_submissions(fmt: str, db: Session = Depends(get_db)):
     if fmt not in export.FORMATS:
         raise HTTPException(404)
@@ -731,7 +842,7 @@ def _obs_status(db: Session) -> dict:
 
 
 @app.get("/admin/shield", dependencies=[Depends(require_mod)])
-def shield_panel(request: Request, db: Session = Depends(get_db)):
+def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
     from sqlalchemy import select
     from .db import Screening
     running = db.scalars(select(Screening).where(Screening.status.in_(("ACQUIRING_MEDIA", "SCANNING")))).first()
@@ -739,7 +850,7 @@ def shield_panel(request: Request, db: Session = Depends(get_db)):
     recent = list(db.scalars(select(Screening).order_by(Screening.id.desc()).limit(15)))
     from .chaosshield import standards as S, ENGINE_VERSION
     return templates.TemplateResponse(request, "shield.html", {
-        "prot": shield_auth.protection_status(db), "running": running, "pending": pending, "recent": recent,
+        "me": me, "is_admin": me.role == "administrator", "prot": shield_auth.protection_status(db), "running": running, "pending": pending, "recent": recent,
         "profile": shield_jobs.current_profile(db), "profiles": S.PROFILES.values(),
         "engine_version": ENGINE_VERSION, "load": os.getloadavg(), "cores": os.cpu_count(),
         "mem": _mem_mb(), "storage_mb": _storage_mb(), "storage_limit": config.SHIELD_STORAGE_LIMIT_MB,
@@ -774,20 +885,20 @@ async def shield_kill_api(request: Request, db: Session = Depends(get_db)):
     return {"ok": True, "video": "hidden"}
 
 
-@app.post("/admin/shield/arm", dependencies=[Depends(require_mod)])
+@app.post("/admin/shield/arm", dependencies=[Depends(require_admin)])
 def shield_arm(db: Session = Depends(get_db)):
     set_setting(db, "shield_killed", "0")
     set_setting(db, "shield_armed", "1")
     return RedirectResponse("/admin/shield", status_code=303)
 
 
-@app.post("/admin/shield/disarm", dependencies=[Depends(require_mod)])
+@app.post("/admin/shield/disarm", dependencies=[Depends(require_admin)])
 def shield_disarm(db: Session = Depends(get_db)):
     set_setting(db, "shield_armed", "0")
     return RedirectResponse("/admin/shield", status_code=303)
 
 
-@app.post("/admin/shield/profile", dependencies=[Depends(require_mod)])
+@app.post("/admin/shield/profile", dependencies=[Depends(require_admin)])
 def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
     from .chaosshield import standards as S
     if profile not in S.PROFILES:
@@ -797,7 +908,7 @@ def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
     return RedirectResponse("/admin/shield", status_code=303)
 
 
-@app.post("/admin/shield/rescan", dependencies=[Depends(require_mod)])
+@app.post("/admin/shield/rescan", dependencies=[Depends(require_admin)])
 def shield_rescan(db: Session = Depends(get_db)):
     from sqlalchemy import select
     for sub in db.scalars(select(Submission).where(Submission.status.in_(shield_jobs.ACTIVE),
@@ -806,7 +917,7 @@ def shield_rescan(db: Session = Depends(get_db)):
     return RedirectResponse("/admin/shield", status_code=303)
 
 
-@app.post("/admin/shield/cache/clear", dependencies=[Depends(require_mod)])
+@app.post("/admin/shield/cache/clear", dependencies=[Depends(require_admin)])
 def shield_cache_clear(db: Session = Depends(get_db)):
     from .db import Screening
     db.query(Screening).filter(Screening.status.in_(("PASSED", "CAUTION", "BLOCKED", "AUDIO_ONLY",

@@ -1,0 +1,245 @@
+"""Accounts, roles, and the administrator-network rule."""
+import os, tempfile
+os.environ.update(DATA_DIR=os.environ.get("DATA_DIR") or tempfile.mkdtemp(), ADMIN_PASSWORD="correct horse battery",
+                  PAYMENT_MODE="mock", BASE_URL="http://localhost:8000", SECRET_KEY="x" * 40)
+import pytest
+from fastapi.testclient import TestClient
+from app import accounts, config, db as d
+from app.main import app, login_limiter, user_login_limiter, submit_limiter, LOGIN_ERROR
+
+H = {"origin": "http://localhost:8000"}
+PW = "correct horse battery"
+LAN = "192.168.1.20"
+PUBLIC = "203.0.113.9"
+CF = {"cf-connecting-ip": PUBLIC, "cf-ray": "abc-LHR"}
+
+
+@pytest.fixture(autouse=True)
+def setup(monkeypatch):
+    login_limiter.hits.clear(); user_login_limiter.hits.clear(); submit_limiter.hits.clear()
+    monkeypatch.setattr(config, "ADMIN_ALLOWED_NETS", ["192.168.1.0/24"])
+    monkeypatch.setattr(config, "EXTRA_ORIGINS", [])
+    with TestClient(app, base_url="http://localhost:8000"):          # startup: creates initial admin
+        s = d.SessionLocal()
+        s.query(d.User).filter(d.User.username != "admin").delete()
+        s.query(d.User).filter_by(username="admin").update({"active": 1, "role": "administrator"})
+        s.commit()
+        for name, role in (("mod1", "moderator"), ("adm2", "administrator")):
+            accounts.create_user(s, name, PW + "!", role)
+        s.close()
+    yield
+
+
+def client(ip):
+    return TestClient(app, base_url="http://localhost:8000", client=(ip, 51000))
+
+
+def login(c, user, password=None, headers=None):
+    password = password or (PW if user == "admin" else PW + "!")      # mod1/adm2 use PW + "!"
+    return c.post("/login", data={"username": user, "password": password}, headers={**H, **(headers or {})},
+                  follow_redirects=False)
+
+
+def ok_login(c, user, password=None, **kw):
+    r = login(c, user, password, **kw)
+    assert r.status_code == 303 and r.headers["location"] == "/admin", r.text[:200]
+
+
+# ------------------------------------------------------------- login button & form
+def test_public_pages_have_login_button_and_form_has_username():
+    c = client(PUBLIC)
+    assert 'href="/login"' in c.get("/queue").text and 'href="/login"' in c.get("/").text
+    html = c.get("/login").text
+    assert 'name="username"' in html and 'name="password"' in html
+    assert c.get("/admin/login", follow_redirects=False).headers["location"] == "/login"
+    assert c.get("/admin", follow_redirects=False).headers["location"] == "/login"
+
+
+def test_submission_needs_no_login():
+    assert client(PUBLIC).get("/").status_code == 200
+
+
+def test_logout_ends_session_and_header_switches():
+    c = client(LAN); ok_login(c, "mod1")
+    assert "Log out" in c.get("/queue").text
+    assert c.post("/logout", headers=H, follow_redirects=False).status_code == 303
+    assert c.get("/admin", follow_redirects=False).status_code == 303 and 'href="/login"' in c.get("/queue").text
+
+
+# ------------------------------------------------------------- moderators: anywhere
+def test_moderator_can_log_in_from_public_internet_and_via_cloudflare():
+    c = client(PUBLIC); ok_login(c, "mod1")
+    assert c.get("/admin").status_code == 200
+    c2 = client("172.18.0.4"); ok_login(c2, "mod1", headers=CF)       # through the tunnel
+    assert c2.get("/admin", headers=CF).status_code == 200
+
+
+# ------------------------------------------------------------- administrators: LAN only
+def test_administrator_refused_from_public_and_other_subnets_but_allowed_on_lan_and_loopback():
+    for ip in (PUBLIC, "192.168.2.5", "10.0.0.7", "2001:db8::1", "not-an-ip"):
+        user_login_limiter.hits.clear(); login_limiter.hits.clear()
+        assert login(client(ip), "adm2").status_code == 401, ip
+    for ip in (LAN, "192.168.1.255", "127.0.0.1", "::1", "::ffff:192.168.1.7"):
+        user_login_limiter.hits.clear(); login_limiter.hits.clear()
+        ok_login(client(ip), "adm2")
+
+
+def test_administrator_refused_when_request_carries_cloudflare_headers_even_from_a_lan_address():
+    assert login(client(LAN), "adm2", headers=CF).status_code == 401
+    c = client(LAN); ok_login(c, "adm2")
+    assert c.get("/admin", headers={"cf-ray": "x"}).status_code == 403          # existing session too
+
+
+def test_administrator_session_stolen_to_another_network_is_refused():
+    lan = client(LAN); ok_login(lan, "adm2")
+    thief = client(PUBLIC); thief.cookies.update(lan.cookies)
+    assert thief.get("/admin").status_code == 403
+    assert thief.get("/admin/users").status_code == 403
+    assert lan.get("/admin").status_code == 200
+
+
+def test_login_errors_do_not_reveal_which_part_failed():
+    a = login(client(LAN), "adm2", "wrong password!!").text
+    b = login(client(LAN), "nobody", PW).text
+    c = login(client(PUBLIC), "adm2", PW + "!").text                 # right password, wrong network
+    import html
+    for t in (a, b, c):
+        assert LOGIN_ERROR in html.unescape(t)
+    assert len(a) == len(b) == len(c)
+
+
+def test_no_allowed_nets_means_loopback_only(monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_ALLOWED_NETS", [])
+    assert login(client(LAN), "adm2").status_code == 401
+    ok_login(client("127.0.0.1"), "adm2")
+
+
+# ------------------------------------------------------------- permissions
+def test_moderator_permissions():
+    c = client(PUBLIC); ok_login(c, "mod1", password=PW + "!")
+    html = c.get("/admin").text
+    assert "/admin/export.csv" not in html and "/admin/users" not in html
+    assert c.get("/admin/shield").status_code == 200
+    for method, url, data in (("get", "/admin/users", None), ("get", "/admin/export.csv", None),
+                              ("get", "/admin/export.xlsx", None), ("post", "/admin/1/refund", {}),
+                              ("post", "/admin/shield/arm", {}), ("post", "/admin/shield/profile", {"profile": "standard"}),
+                              ("post", "/admin/shield/rescan", {}), ("post", "/admin/shield/cache/clear", {}),
+                              ("post", "/admin/users/create", {"username": "zed12", "password": PW, "role": "moderator"}),
+                              ("post", "/admin/settings", {"action": "end"})):
+        r = c.get(url) if method == "get" else c.post(url, data=data, headers=H)
+        assert r.status_code == 403, (url, r.status_code)
+    assert c.post("/admin/settings", data={"action": "close"}, headers=H, follow_redirects=False).status_code == 303
+    assert c.post("/admin/settings", data={"action": "paid_only_on"}, headers=H, follow_redirects=False).status_code == 303
+    assert c.post("/admin/shield/kill", headers=H, follow_redirects=False).status_code == 303   # safety stop for all
+    assert c.post("/admin/next", headers=H, follow_redirects=False).status_code == 303
+
+
+def test_moderator_cannot_reopen_an_ended_show_but_administrator_can():
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
+    assert a.post("/admin/settings", data={"action": "end"}, headers=H, follow_redirects=False).status_code == 303
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+    assert m.post("/admin/settings", data={"action": "open"}, headers=H).status_code == 403
+    assert a.post("/admin/settings", data={"action": "open"}, headers=H, follow_redirects=False).status_code == 303
+
+
+def test_administrator_sees_admin_controls_and_exports():
+    c = client(LAN); ok_login(c, "adm2", password=PW + "!")
+    html = c.get("/admin").text
+    assert "/admin/export.csv" in html and "/admin/users" in html
+    assert c.get("/admin/export.csv").status_code == 200
+
+
+# ------------------------------------------------------------- user management
+def test_admin_creates_user_who_can_then_log_in():
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
+    r = a.post("/admin/users/create", data={"username": "Carol", "password": "carol-secret-123", "role": "moderator"},
+               headers=H, follow_redirects=False)
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    ok_login(client(PUBLIC), "carol", "carol-secret-123")           # usernames are case-insensitive
+
+
+def test_user_creation_validation():
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
+    for data, msg in (({"username": "x", "password": "long enough password", "role": "moderator"}, "Usernames"),
+                      ({"username": "dave", "password": "short", "role": "moderator"}, "at least"),
+                      ({"username": "mod1", "password": "long enough password", "role": "moderator"}, "taken"),
+                      ({"username": "erin", "password": "long enough password", "role": "root"}, "role")):
+        r = a.post("/admin/users/create", data=data, headers=H, follow_redirects=True)
+        assert msg.lower() in r.text.lower(), (data, r.text[:200])
+
+
+def test_disabled_user_is_logged_out_immediately_and_cannot_log_in():
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+    assert m.get("/admin").status_code == 200
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
+    s = d.SessionLocal(); uid = s.query(d.User).filter_by(username="mod1").one().id; s.close()
+    assert a.post(f"/admin/users/{uid}/update", data={"action": "disable"}, headers=H, follow_redirects=False).status_code == 303
+    assert m.get("/admin", follow_redirects=False).status_code == 303
+    assert login(client(PUBLIC), "mod1", PW + "!").status_code == 401
+
+
+def test_demotion_and_password_reset_take_effect():
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
+    s = d.SessionLocal(); uid = s.query(d.User).filter_by(username="mod1").one().id; s.close()
+    a.post(f"/admin/users/{uid}/update", data={"action": "password", "value": "brand-new-password-1"}, headers=H)
+    assert login(client(PUBLIC), "mod1", PW + "!").status_code == 401
+    ok_login(client(PUBLIC), "mod1", "brand-new-password-1")
+    a.post(f"/admin/users/{uid}/update", data={"action": "role", "value": "administrator"}, headers=H)
+    assert login(client(PUBLIC), "mod1", "brand-new-password-1").status_code == 401     # now an admin: LAN only
+    ok_login(client(LAN), "mod1", "brand-new-password-1")
+
+
+def test_cannot_remove_the_last_administrator_or_disable_yourself():
+    s = d.SessionLocal(); s.query(d.User).filter_by(username="admin").update({"active": 0}); s.commit()
+    adm = s.query(d.User).filter_by(username="adm2").one().id; s.close()
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
+    for action, value in (("disable", ""), ("role", "moderator")):
+        r = a.post(f"/admin/users/{adm}/update", data={"action": action, "value": value}, headers=H, follow_redirects=True)
+        assert "at least one active administrator" in r.text
+    s = d.SessionLocal(); u = s.get(d.User, adm); assert u.active and u.role == "administrator"; s.close()
+
+
+# ------------------------------------------------------------- hardening
+def test_per_account_rate_limit_across_different_addresses():
+    codes = [login(client(f"198.51.100.{i}"), "mod1", "wrong password!!").status_code for i in range(1, 8)]
+    assert codes[:5] == [401] * 5 and 429 in codes[5:]
+
+
+def test_per_address_rate_limit():
+    codes = [login(client(PUBLIC), f"user{i}", "wrong password!!").status_code for i in range(8)]
+    assert 429 in codes
+
+
+def test_login_requires_same_origin_and_extra_origins_are_honoured(monkeypatch):
+    c = client(PUBLIC)
+    other = {"origin": "https://chaosqueue.lan"}
+    assert c.post("/login", data={"username": "mod1", "password": PW}, headers=other).status_code == 403
+    monkeypatch.setattr(config, "EXTRA_ORIGINS", ["https://chaosqueue.lan"])
+    assert c.post("/login", data={"username": "mod1", "password": PW + "!"}, headers=other,
+                  follow_redirects=False).status_code == 303
+
+
+def test_password_hashing():
+    h1, h2 = accounts.hash_password("a long passphrase!"), accounts.hash_password("a long passphrase!")
+    assert h1 != h2 and h1.startswith("scrypt$") and "passphrase" not in h1
+    assert accounts.verify_password("a long passphrase!", h1) and not accounts.verify_password("nope", h1)
+    assert not accounts.verify_password("x", "garbage") and not accounts.verify_password("x", "")
+
+
+def test_bootstrap_creates_initial_admin_once():
+    s = d.SessionLocal(); s.query(d.User).delete(); s.commit()
+    assert accounts.bootstrap(s) is True and accounts.bootstrap(s) is False
+    u = s.query(d.User).one(); assert u.username == "admin" and u.role == "administrator"
+    s.close()
+
+
+def test_invalid_admin_network_config_is_rejected(monkeypatch):
+    monkeypatch.setattr(config, "ADMIN_ALLOWED_NETS", ["not-a-network"])
+    with pytest.raises(ValueError):
+        accounts.validate_nets()
+
+
+def test_session_cookie_holds_only_user_id_not_role():
+    c = client(LAN); ok_login(c, "adm2", password=PW + "!")
+    s = d.SessionLocal(); s.query(d.User).filter_by(username="adm2").update({"role": "moderator"}); s.commit(); s.close()
+    assert c.get("/admin/users").status_code == 403                 # role is re-read every request

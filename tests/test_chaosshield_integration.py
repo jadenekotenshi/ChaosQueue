@@ -6,7 +6,7 @@ os.environ.update(DATA_DIR=os.environ.get("DATA_DIR") or tempfile.mkdtemp(), ADM
 import pytest
 from fastapi.testclient import TestClient
 from app import config, db as d, queues
-from app.main import app, login_limiter, submit_limiter
+from app.main import app, login_limiter, user_login_limiter, submit_limiter
 from app.chaosshield import auth, jobs, scan
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
@@ -36,13 +36,13 @@ def clips(tmp_path_factory):
 
 @pytest.fixture()
 def c(monkeypatch):
-    login_limiter.hits.clear(); submit_limiter.hits.clear()
+    login_limiter.hits.clear(); user_login_limiter.hits.clear(); submit_limiter.hits.clear()
     monkeypatch.setattr(config, "SHIELD_ENFORCE", True)
-    with TestClient(app, base_url="http://localhost:8000") as c:
+    with TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50000)) as c:
         s = d.SessionLocal()
         for m in (d.Submission, d.Setting, d.Screening): s.query(m).delete()
         s.commit(); s.close()
-        c.post("/admin/login", data={"password": "correct horse battery"}, headers=H)
+        c.post("/login", data={"username": "admin", "password": "correct horse battery"}, headers=H)
         yield c
 
 
@@ -216,7 +216,7 @@ def test_engine_offline_hides_video(c, clips, monkeypatch):
 
 def test_app_restart_disarms(c, clips, monkeypatch):
     s = d.SessionLocal(); d.set_setting(s, "shield_armed", "1"); s.close()
-    with TestClient(app, base_url="http://localhost:8000"):
+    with TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50000)):
         pass                                                           # lifespan startup runs again
     s = d.SessionLocal(); assert d.get_setting(s, "shield_armed") == "0"; s.close()
 
@@ -228,7 +228,7 @@ def test_authorization_error_fails_closed(c, clips, monkeypatch):
 
 
 def test_player_and_kill_api_require_credentials(c, clips):
-    anon = TestClient(app, base_url="http://localhost:8000")
+    anon = TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
     assert anon.get("/shield/player/state").status_code == 403
     assert anon.get("/shield/player/state?key=wrong").status_code == 403
     assert anon.get("/player").status_code == 403
@@ -255,7 +255,7 @@ def test_concurrent_requests_after_kill_all_denied(c, clips, monkeypatch):
     url = c.get(f"/shield/player/state?key={KEY}").json()["media_url"]
     c.post("/admin/shield/kill", headers=H)
     with ThreadPoolExecutor(16) as ex:
-        codes = list(ex.map(lambda _: TestClient(app, base_url="http://localhost:8000").get(url).status_code, range(24)))
+        codes = list(ex.map(lambda _: TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50000)).get(url).status_code, range(24)))
     assert set(codes) == {403}
 
 

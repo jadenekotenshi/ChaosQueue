@@ -12,7 +12,8 @@
 
 <div class="controls">
   <form method="post" action="/admin/shield/kill"><button class="kill" title="Hide submitted video now (Ctrl+Shift+K)">KILL VIDEO</button></form>
-  {% if prot.armed %}
+  {% if not is_admin %}<small>Arming video and changing screening settings are administrator-only.</small>
+  {% elif prot.armed %}
   <form method="post" action="/admin/shield/disarm"><button class="txt">Disarm video</button></form>
   {% else %}
   <form method="post" action="/admin/shield/arm" data-confirm="Arm video playback? Only screened-and-passed video will be shown."><button class="txt">{{ 'Restore / arm video' if prot.killed else 'Arm video' }}</button></form>
@@ -28,10 +29,10 @@
   <p>Pending jobs: {{ pending|length }}{% for j in pending[:8] %}<br><small>#{{ j.id }} submission {{ j.submission_id }}</small>{% endfor %}</p>
 </div>
 <div class="card"><h3>Screening profile</h3>
-  <form method="post" action="/admin/shield/profile">
+  {% if is_admin %}<form method="post" action="/admin/shield/profile">
     {% for pr in profiles %}<label class="inline"><input type="radio" name="profile" value="{{ pr.id }}" {{ 'checked' if pr.id == profile.id }}> {{ pr.label }}{{ ' (default)' if pr.id == 'enhanced' }}</label>{% endfor %}
     <button class="txt" style="margin-top:.5rem">Apply (re-scans anything screened under another profile)</button>
-  </form>
+  </form>{% else %}<p>{{ profile.label }}</p>{% endif %}
   <small>Standard uses criteria from ITU-R BT.1702-3 and WCAG 2.2. Enhanced Protection adds conservative <em>heuristics</em> that are not part of any standard (lower flash count, smaller areas, smaller luminance steps, fewer stripe pairs). Neither guarantees safety.</small>
 </div>
 <div class="card"><h3>Resources &amp; limits</h3>
@@ -51,8 +52,8 @@
   {% endif %}
 </div>
 <div class="card"><h3>Cache</h3>
-  <form method="post" action="/admin/shield/rescan"><button class="txt">Re-scan all active</button></form><br>
-  <form method="post" action="/admin/shield/cache/clear" data-confirm="Clear all cached screening results? Everything is re-screened."><button class="txt">Clear screening cache</button></form>
+  {% if is_admin %}<form method="post" action="/admin/shield/rescan"><button class="txt">Re-scan all active</button></form><br>
+  <form method="post" action="/admin/shield/cache/clear" data-confirm="Clear all cached screening results? Everything is re-screened."><button class="txt">Clear screening cache</button></form>{% endif %}
   <small>Results are reused only for identical content hash, engine version and profile settings.</small>
 </div>
 </div>

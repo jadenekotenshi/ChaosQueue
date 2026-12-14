@@ -1,6 +1,12 @@
 {% extends "base.html" %}
+{% block title %}Log in · {{ config.SHOW_NAME }}{% endblock %}
 {% block body %}
-<h1>Moderator login</h1>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
-<form method="post" class="card"><label>Password <input type="password" name="password" required autofocus></label><button class="imgbtn"><img src="/static/img/open_chaosqueue.png" alt="Log in"></button></form>
+<h1>Log in</h1>
+<p><small>For moderators and administrators. You don't need an account to submit a song.</small></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/login" class="card">
+  <label>Username <input name="username" autocomplete="username" required autofocus maxlength="40"></label>
+  <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+  <button class="imgbtn"><img src="/static/img/open_chaosqueue.png" alt="Log in"></button>
+</form>
 {% endblock %}

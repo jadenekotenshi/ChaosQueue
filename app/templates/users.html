@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Users · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1>Users</h1>
+<p><small>Moderators can review and approve submissions, play the next song and close or open the queue; they can sign in from anywhere. Administrators can also manage users, export data, refund, end the show and change ChaosShield settings, and can <strong>only sign in from the local network</strong>.</small></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<table class="t">
+<tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
+{% for u in users %}
+<tr>
+  <td>{{ u.username }}{% if u.id == me.id %} <small>(you)</small>{% endif %}</td>
+  <td>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
+      <input type="hidden" name="action" value="role">
+      <select name="value" aria-label="Role for {{ u.username }}">
+        <option value="moderator" {{ 'selected' if u.role == 'moderator' }}>moderator</option>
+        <option value="administrator" {{ 'selected' if u.role == 'administrator' }}>administrator</option>
+      </select><button class="txt">Set</button>
+    </form>
+  </td>
+  <td>{{ 'active' if u.active else 'disabled' }}</td>
+  <td>{{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else 'never' }}</td>
+  <td>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
+      <input type="hidden" name="action" value="{{ 'disable' if u.active else 'enable' }}">
+      <button class="txt">{{ 'Disable' if u.active else 'Enable' }}</button>
+    </form>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
+      <input type="hidden" name="action" value="password">
+      <input type="password" name="value" placeholder="New password" minlength="{{ min_pw }}" autocomplete="new-password" aria-label="New password for {{ u.username }}" required>
+      <button class="txt">Reset password</button>
+    </form>
+  </td>
+</tr>
+{% endfor %}
+</table>
+
+<h2>Add a user</h2>
+<form method="post" action="/admin/users/create" class="card">
+  <label>Username <input name="username" required maxlength="40" autocomplete="off"></label>
+  <label>Password (at least {{ min_pw }} characters) <input type="password" name="password" minlength="{{ min_pw }}" required autocomplete="new-password"></label>
+  <label>Role <select name="role"><option value="moderator">moderator</option><option value="administrator">administrator</option></select></label>
+  <button class="txt">Create user</button>
+</form>
+<p><a href="/admin">&larr; Back to moderator</a></p>
+{% endblock %}

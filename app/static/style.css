@@ -77,3 +77,9 @@ code.inert{background:#0f0818;padding:.1rem .4rem;border-radius:4px;word-break:b
 button.kill{background:#d8506a;color:#fff;font-size:1.3rem;padding:1rem 2rem;border:3px solid #fff}
 .panel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
 table.t{width:100%;border-collapse:collapse;font-size:.9rem}table.t td,table.t th{padding:.25rem .4rem;border-bottom:1px solid #2c2840;text-align:left}
+
+/* ---- accounts ---- */
+a.pill,button.pill{display:inline-block;background:#150c20;color:#ececf3;border:2px solid #7a2fc0;border-radius:999px;padding:.35rem .9rem;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+a.pill:hover,button.pill:hover{background:#2a1245}
+.inline-form{display:inline}
+header nav{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}

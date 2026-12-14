@@ -21,8 +21,15 @@ CURRENCY = os.environ.get("CURRENCY", "usd")
 MAX_UPLOAD_MB = _int("MAX_UPLOAD_MB", 200)
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac"}
 
-# Moderator login (single shared password; set a strong one in production)
+# Accounts live in the database. If no user exists yet and ADMIN_PASSWORD is set, an initial
+# administrator (ADMIN_USERNAME) is created from it once at startup; manage users in /admin/users.
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
+# Administrator logins and admin actions are only accepted from these networks (CIDR, comma separated)
+# plus loopback. Moderators have no network restriction (they may come in through Cloudflare).
+ADMIN_ALLOWED_NETS = [n.strip() for n in os.environ.get("ADMIN_ALLOWED_NETS", "").split(",") if n.strip()]
+# Extra https origins that may POST (e.g. both https://chaosqueue.lan and the public Cloudflare hostname)
+EXTRA_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("EXTRA_ORIGINS", "").split(",") if o.strip()]
 SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
 # "stripe" for real payments, "mock" for a fake pay page (development only)

@@ -3,7 +3,7 @@ os.environ.update(DATA_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD="correct horse bat
                   PAYMENT_MODE="mock", BASE_URL="http://localhost:8000", SECRET_KEY="x" * 40)
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app, login_limiter, submit_limiter
+from app.main import app, login_limiter, user_login_limiter, submit_limiter
 from app import config, db as d, queues
 
 H = {"origin": "http://localhost:8000"}
@@ -13,15 +13,15 @@ MP3B = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\1" * 100
 
 @pytest.fixture()
 def c():
-    login_limiter.hits.clear(); submit_limiter.hits.clear()
-    with TestClient(app, base_url="http://localhost:8000") as c:
+    login_limiter.hits.clear(); user_login_limiter.hits.clear(); submit_limiter.hits.clear()
+    with TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50000)) as c:
         s = d.SessionLocal()
         s.query(d.Submission).delete(); s.query(d.Setting).delete(); s.commit(); s.close()
         yield c
 
 
 def mod(c):
-    assert c.post("/admin/login", data={"password": "correct horse battery"}, headers=H,
+    assert c.post("/login", data={"username": "admin", "password": "correct horse battery"}, headers=H,
                   follow_redirects=False).status_code == 303
 
 
@@ -70,7 +70,7 @@ def test_admin_requires_login(c):
 
 
 def test_login_rate_limit(c):
-    codes = [c.post("/admin/login", data={"password": "no"}, headers=H).status_code for _ in range(7)]
+    codes = [c.post("/login", data={"username": "admin", "password": "no"}, headers=H).status_code for _ in range(7)]
     assert codes[:5] == [401] * 5 and codes[5] == 429
 
 
@@ -202,7 +202,7 @@ def test_edit_replaces_file_and_cannot_edit_after_played(c):
                files={"audio": ("a.mp3", io.BytesIO(MP3), "audio/mpeg")}, follow_redirects=False)
     tok = r.headers["location"].split("/s/")[1]
     s = d.SessionLocal(); sid = s.query(d.Submission).filter_by(edit_token=tok).one().id; old = row(sid).file_name; s.close()
-    up = os.path.join(os.environ["DATA_DIR"], "uploads")
+    up = os.path.join(str(config.DATA_DIR), "uploads")
     assert old in os.listdir(up)
     # keep the file when none uploaded
     c.post(f"/s/{tok}/edit", data=dict(title="k", source_type="file", agree="yes"), headers=H)
@@ -254,7 +254,7 @@ def test_file_upload_roundtrip_and_traversal(c):
     s = d.SessionLocal(); jobs.process_pending(s); s.close()
     # the fake "mp3" is not real media: screening refuses it and nothing is served (fail closed)
     assert c.get(f"/admin/file/{sid}").status_code == 403
-    assert not any(".." in f for f in os.listdir(os.environ["DATA_DIR"] + "/uploads"))
+    assert not any(".." in f for f in os.listdir(str(config.DATA_DIR) + "/uploads"))
 
 
 # ------------------------------------------------------------ overlay
@@ -265,7 +265,7 @@ def test_overlay_data_popups_and_privacy(c):
     mod(c)
     assert "Hidden pending" not in c.get("/overlay/data").text
     approve(c, sup); approve(c, free)
-    anon = TestClient(app, base_url="http://localhost:8000")
+    anon = TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50000))
     j = anon.get("/overlay/data").json()
     assert j["now"] is None                                  # nothing started yet
     assert [x["title"] for x in j["next"]] == ["Big Skip", "Plain"]
