@@ -101,7 +101,7 @@
     <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>
   {% endif %}
   <div class="status">
-    {{ setting('order_random' if show.free_order != 'random' else 'order_fifo', 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: randomize', show.free_order == 'random') }}
+    {{ setting('order_random' if show.free_order != 'random' else 'order_fifo', 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: switch to randomize', show.free_order == 'random') }}
     <form method="post" action="/admin/shuffle"><button class="txt" title="Re-roll the random order">Reshuffle free queue</button></form>
     <small>{{ 'Paid-only is ON: free submissions are blocked.' if show.paid_only else '' }}</small>
   </div>
