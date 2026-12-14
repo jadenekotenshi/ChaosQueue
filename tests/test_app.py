@@ -287,3 +287,9 @@ def test_client_ip_uses_cloudflare_header_only_when_enabled(monkeypatch):
     assert main.client_ip(r) == "10.0.0.5"
     monkeypatch.setattr(config, "TRUST_CF_CONNECTING_IP", True)
     assert main.client_ip(r) == "203.0.113.9" and main.client_ip(req({})) == "10.0.0.5"
+
+
+def test_mock_payments_are_never_offered_through_cloudflare(c):
+    r = c.get("/mock-pay/1", headers={"cf-ray": "x"})
+    assert r.status_code == 404
+    assert c.post("/mock-pay/1", headers={**H, "cf-connecting-ip": "203.0.113.9"}).status_code == 404

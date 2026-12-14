@@ -34,6 +34,9 @@ SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
 # "stripe" for real payments, "mock" for a fake pay page (development only)
 PAYMENT_MODE = os.environ.get("PAYMENT_MODE", "mock")
+# Fake payments are normally refused unless BASE_URL is localhost. This explicit opt-in allows them on a
+# private LAN for testing only (requests that came through Cloudflare are still refused). Never use in production.
+ALLOW_MOCK_PAYMENTS = os.environ.get("ALLOW_MOCK_PAYMENTS", "0") == "1"
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 

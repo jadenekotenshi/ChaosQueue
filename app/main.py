@@ -65,7 +65,10 @@ async def lifespan(app: FastAPI):
     local = urlparse(config.BASE_URL).hostname in ("localhost", "127.0.0.1", "::1")
     if config.PAYMENT_MODE not in ("mock", "stripe"):
         raise RuntimeError("PAYMENT_MODE must be 'mock' or 'stripe'")
-    if config.PAYMENT_MODE == "mock" and not local:
+    if config.PAYMENT_MODE == "mock" and not local and config.ALLOW_MOCK_PAYMENTS:
+        log.warning("*** FAKE PAYMENTS ARE ENABLED (ALLOW_MOCK_PAYMENTS=1): anyone on this network can mark a "
+                    "submission as paid. Testing only; switch to PAYMENT_MODE=stripe before real use. ***")
+    elif config.PAYMENT_MODE == "mock" and not local:
         raise RuntimeError("PAYMENT_MODE=mock lets anyone mark a submission paid; "
                            "it is only allowed when BASE_URL is localhost")
     if config.PAYMENT_MODE == "stripe" and not config.STRIPE_WEBHOOK_SECRET:
@@ -502,8 +505,15 @@ def overlay(request: Request):
 
 
 # ---------------------------------------------------------------- payments
+def _mock_pay_guard(request: Request) -> None:
+    """Fake payments are never available to the public internet, whatever the configuration."""
+    if any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS):
+        raise HTTPException(404)
+
+
 @app.get("/mock-pay/{sub_id}")
 def mock_pay_page(sub_id: int, request: Request, db: Session = Depends(get_db)):
+    _mock_pay_guard(request)
     if config.PAYMENT_MODE != "mock":
         raise HTTPException(404)
     return templates.TemplateResponse(
@@ -512,7 +522,8 @@ def mock_pay_page(sub_id: int, request: Request, db: Session = Depends(get_db)):
 
 
 @app.post("/mock-pay/{sub_id}")
-def mock_pay(sub_id: int, db: Session = Depends(get_db)):
+def mock_pay(sub_id: int, request: Request, db: Session = Depends(get_db)):
+    _mock_pay_guard(request)
     if config.PAYMENT_MODE != "mock":
         raise HTTPException(404)
     sub = get_sub(db, sub_id)
