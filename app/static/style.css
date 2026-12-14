@@ -89,3 +89,10 @@ header nav{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
 .showname{margin:.2rem 0 1rem;font-size:1.3rem;font-weight:800;color:#d98bff}
 
 a.extlink{word-break:break-all}
+
+/* ---- flashing lights warning (static, never animated) ---- */
+.warnbox{background:#ffcc4d;color:#1a1200;border:3px solid #1a1200;border-radius:10px;padding:.5rem .8rem;margin:.4rem 0;font-weight:700}
+.warnbox.big{font-size:1.25rem;padding:.9rem 1.1rem;margin:.8rem 0}
+.badge.warn{background:#ffcc4d;color:#1a1200;font-weight:800}
+.warnform{display:block;margin-top:.3rem}.approve-form{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+button.warnbtn{background:#ffcc4d;color:#1a1200;font-weight:800}

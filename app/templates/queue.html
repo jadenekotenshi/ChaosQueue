@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% macro rows(items) %}
-  {% for s in items %}<li><span class="badge {{ s.tier }}">{{ s.tier_label }}</span> <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %} <small>from {{ s.submitter_name }}</small></li>
+  {% for s in items %}<li><span class="badge {{ s.tier }}">{{ s.tier_label }}</span>{% if s.warning %} <span class="badge warn">⚠ Flashing lights</span>{% endif %} <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %} <small>from {{ s.submitter_name }}</small></li>
   {% else %}<li class="empty">Nothing here yet.</li>{% endfor %}
 {% endmacro %}
 {% block body %}

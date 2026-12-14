@@ -42,3 +42,7 @@ li .by{color:#9a95ad;font-size:19px}
 #popup-head{font-size:34px;font-weight:900;color:#fff;text-shadow:0 0 12px rgba(194,77,255,.9)}
 #popup-song{font-size:26px;color:#e3d2f5;margin-top:4px}
 @media (prefers-reduced-motion:reduce){#popup{transition:none}.fade{animation:none}}
+
+/* flashing-lights warning: static, high contrast, never animated */
+#warn{background:#ffcc4d;color:#1a1200;font-weight:900;font-size:22px;padding:8px 14px;border-radius:10px;margin:8px 0;text-align:center}
+.tag.warn{background:#ffcc4d}

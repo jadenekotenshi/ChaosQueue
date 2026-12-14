@@ -43,6 +43,7 @@ function render(d) {
     txt.textContent = it.title + (it.artist ? ' — ' + it.artist : '');
     const by = document.createElement('span'); by.className = 'by'; by.textContent = it.by;
     li.append(pos, txt);
+    if (it.warning) { const wt = document.createElement('span'); wt.className = 'tag warn'; wt.textContent = '⚠'; li.append(wt); }
     const t = tag(it); if (t) li.append(t);
     li.append(by);
     ol.append(li);
@@ -52,6 +53,10 @@ function render(d) {
     const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Nobody else in line';
     ol.append(li);
   }
+  const w = $('warn');
+  const wmsg = now && now.warning ? '⚠ FLASHING LIGHTS WARNING'
+             : (d.next[0] && d.next[0].warning ? '⚠ FLASHING LIGHTS WARNING: NEXT SONG' : '');
+  w.textContent = wmsg; w.hidden = !wmsg;
   const st = $('status');
   const msg = d.show.state === 'closed' ? 'QUEUE CLOSED'
             : d.show.state === 'ended' ? 'SHOW HAS ENDED'

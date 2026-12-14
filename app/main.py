@@ -450,6 +450,7 @@ async def edit_submit(
     sub.source_type, sub.url, sub.file_name, sub.original_filename = source_type, url, f_name, f_orig
     # Any edit goes back through moderation (and out of the queue if it was approved)
     sub.status, sub.approved_at, sub.moderator_note = "pending", None, ""
+    sub.warning, sub.warning_note = 0, ""
     sub.edit_count += 1
     sub.updated_at = utcnow()
     sub.terms_accepted_at, sub.terms_version = utcnow(), config.TERMS_VERSION
@@ -474,7 +475,7 @@ def public_queue(request: Request, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------- OBS overlay
 def _public(s: Submission) -> dict:
     return {"id": s.id, "title": s.title or "Untitled", "artist": s.artist,
-            "by": s.submitter_name, "tier": s.tier, "tier_label": s.tier_label}
+            "by": s.submitter_name, "tier": s.tier, "tier_label": s.tier_label, "warning": bool(s.warning)}
 
 
 POPUP_WINDOW_S = 20
@@ -673,7 +674,8 @@ def back() -> RedirectResponse:
 
 
 @app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
-def approve(sub_id: int, db: Session = Depends(get_db)):
+def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db)):
+    """warn=1 approves WITH a flashing-lights warning shown to the operator (and on the public queue/overlay)."""
     sub = get_sub(db, sub_id)
     if sub.status != "pending":
         raise HTTPException(409, "Not awaiting moderation")
@@ -682,6 +684,24 @@ def approve(sub_id: int, db: Session = Depends(get_db)):
     sub.status = "approved"
     sub.approved_at = utcnow()
     sub.shuffle_key = random.random()
+    if warn == "1":
+        sub.warning, sub.warning_note = 1, " ".join(warning_note.split())[:200]
+    db.commit()
+    return back()
+
+
+@app.post("/admin/{sub_id}/warning", dependencies=[Depends(require_mod)])
+def set_warning(sub_id: int, action: str = Form(...), warning_note: str = Form(""), db: Session = Depends(get_db)):
+    """Add, update or clear the flashing-lights warning on a submission that is still in the current show."""
+    sub = get_sub(db, sub_id)
+    if sub.show_id != shows.current_id(db) or sub.status not in ("pending", "approved", "playing"):
+        raise HTTPException(409, "This submission can't be changed")
+    if action == "set":
+        sub.warning, sub.warning_note = 1, " ".join(warning_note.split())[:200]
+    elif action == "clear":
+        sub.warning, sub.warning_note = 0, ""
+    else:
+        raise HTTPException(400, "Unknown action")
     db.commit()
     return back()
 

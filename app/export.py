@@ -9,7 +9,7 @@ from .db import Show, Submission
 HEADERS = [
     "Show", "ID", "Submitted (UTC)", "Name", "Email", "Title", "Artist", "Note",
     "Type", "Link / File", "Tier", "Price", "Payment", "Status",
-    "Moderator note", "Edits", "Terms accepted (UTC)", "Terms version",
+    "Moderator note", "Flashing warning", "Warning note", "Edits", "Terms accepted (UTC)", "Terms version",
     "Approved (UTC)", "Started (UTC)", "Played (UTC)",
 ]
 
@@ -28,7 +28,7 @@ def _rows(db: Session, show_id: int | None = None) -> list[list]:
             s.submitter_name, s.submitter_email, s.title, s.artist, s.note,
             s.source_type, s.source, s.tier_label,
             f"{s.price_cents / 100:.2f}", s.payment_status, s.status,
-            s.moderator_note, s.edit_count,
+            s.moderator_note, "YES" if s.warning else "", s.warning_note, s.edit_count,
             s.terms_accepted_at.strftime("%Y-%m-%d %H:%M:%S") if s.terms_accepted_at else "",
             s.terms_version,
             s.approved_at.strftime("%Y-%m-%d %H:%M:%S") if s.approved_at else "",

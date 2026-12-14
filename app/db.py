@@ -21,6 +21,8 @@ class Submission(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     show_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    warning: Mapped[int] = mapped_column(Integer, default=0)            # moderator flagged: flashing lights
+    warning_note: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     submitter_name: Mapped[str] = mapped_column(String(120))
     submitter_email: Mapped[str] = mapped_column(String(254), default="")
@@ -146,7 +148,7 @@ _NEW_COLUMNS = {
     "edit_token": "VARCHAR(64) DEFAULT ''", "edit_count": "INTEGER DEFAULT 0",
     "updated_at": "DATETIME", "terms_accepted_at": "DATETIME",
     "terms_version": "VARCHAR(20) DEFAULT ''", "started_at": "DATETIME",
-    "shuffle_key": "FLOAT DEFAULT 0.5", "show_id": "INTEGER DEFAULT 0",
+    "shuffle_key": "FLOAT DEFAULT 0.5", "show_id": "INTEGER DEFAULT 0", "warning": "INTEGER DEFAULT 0", "warning_note": "VARCHAR(200) DEFAULT ''",
 }
 
 
