@@ -124,7 +124,7 @@ def test_full_flow_ordering_and_exports(c):
     assert [x.tier for x in queues.paid_queue(s)] == ["super", "skip"]
     assert [x.id for x in queues.upcoming(s)] == [sup, skip_id, free]
     s.close()
-    for fmt, magic in (("csv", b"\xef\xbb\xbfID"), ("xlsx", b"PK"), ("ods", b"PK")):
+    for fmt, magic in (("csv", b"\xef\xbb\xbfShow,ID"), ("xlsx", b"PK"), ("ods", b"PK")):
         r = c.get(f"/admin/export.{fmt}")
         assert r.status_code == 200 and r.content.startswith(magic), fmt
 

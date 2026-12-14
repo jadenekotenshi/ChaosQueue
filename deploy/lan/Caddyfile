@@ -1,0 +1,24 @@
+# HTTPS front end for ChaosQueue on the local network, using a certificate signed by your own CA.
+# Run Caddy NATIVELY on the Mac (not in Docker): Docker Desktop hides visitors' real addresses from
+# containers, and ChaosQueue's administrator subnet rule needs them.
+#
+#   CERT_DIR=$PWD/certs caddy run --config deploy/lan/Caddyfile
+#
+# The app container is published only on 127.0.0.1:8000, so this proxy is the only way in from the LAN.
+chaosqueue.xebec.ws {
+	tls {$CERT_DIR}/chaosqueue.xebec.ws.crt {$CERT_DIR}/chaosqueue.xebec.ws.key
+
+	encode zstd gzip
+	request_body {
+		max_size 210MB
+	}
+	header Strict-Transport-Security "max-age=86400"
+
+	# OBS and the kill-switch shortcut run on this Mac and use http://127.0.0.1:8000 directly,
+	# so these endpoints are not served to the network at all.
+	@internal path /player /player/* /shield/*
+	respond @internal 404
+
+	# Caddy sets X-Forwarded-For / X-Forwarded-Proto itself and replaces any value the visitor sends.
+	reverse_proxy 127.0.0.1:8000
+}

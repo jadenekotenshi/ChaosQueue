@@ -20,6 +20,7 @@ class Submission(Base):
     __tablename__ = "submissions"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    show_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     submitter_name: Mapped[str] = mapped_column(String(120))
     submitter_email: Mapped[str] = mapped_column(String(254), default="")
@@ -95,6 +96,16 @@ class Screening(Base):
             return {}
 
 
+class Show(Base):
+    """One show (a night's queue). Exactly one show is current (ended_at IS NULL); the others are saved."""
+    __tablename__ = "shows"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    settings_json: Mapped[str] = mapped_column(Text, default="")     # queue state saved when the show is archived
+
+
 class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -135,7 +146,7 @@ _NEW_COLUMNS = {
     "edit_token": "VARCHAR(64) DEFAULT ''", "edit_count": "INTEGER DEFAULT 0",
     "updated_at": "DATETIME", "terms_accepted_at": "DATETIME",
     "terms_version": "VARCHAR(20) DEFAULT ''", "started_at": "DATETIME",
-    "shuffle_key": "FLOAT DEFAULT 0.5",
+    "shuffle_key": "FLOAT DEFAULT 0.5", "show_id": "INTEGER DEFAULT 0",
 }
 
 

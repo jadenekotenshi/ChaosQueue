@@ -13,6 +13,7 @@
   <p>Status: <strong>{{ {'pending':'Awaiting moderation','needs_edit':'Changes requested','approved':'Approved – in the queue','playing':'Playing now!','rejected':'Not accepted','played':'Played'}[sub.status] }}</strong></p>
   {% if sub.status == 'needs_edit' %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ sub.moderator_note }}</div>
   {% elif sub.status == 'rejected' and sub.moderator_note %}<p>Note: {{ sub.moderator_note }}</p>{% endif %}
+  {% if old_show %}<p class="notice">This song was submitted to an earlier show, which has ended, so it can no longer be edited. Feel free to submit it again for the current show.</p>{% endif %}
   {% if can_edit %}<p><a href="/s/{{ sub.edit_token }}/edit" class="btn">{{ 'Fix and resubmit' if sub.status == 'needs_edit' else 'Edit this submission' }}</a></p>{% endif %}
   <p><small>Bookmark this page &mdash; this private link is the only way to come back and edit your submission.</small></p>
 </div>

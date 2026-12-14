@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Shows · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1>Shows</h1>
+<p><small>Each show has its own queue. Starting a new show saves the current one; recalling a saved show makes it current again (the current show is saved in its place) with its queue and settings as you left them.</small></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/admin/shows/new" class="card" data-confirm="Start a new show? The current queue is saved.">
+  <label>New show name <input name="name" value="" placeholder="{{ default_name }}" maxlength="120"></label>
+  <button class="txt">New show</button>
+</form>
+<table class="t">
+<tr><th>Show</th><th>Started</th><th>Ended</th><th>Submissions</th><th>Left in queue</th><th>Actions</th></tr>
+{% for r in rows %}
+<tr>
+  <td><a href="/admin/shows/{{ r.show.id }}">{{ r.show.name }}</a>{% if r.current %} <strong>(current)</strong>{% endif %}
+    <form method="post" action="/admin/shows/{{ r.show.id }}/rename" class="inline-form">
+      <input name="name" value="{{ r.show.name }}" maxlength="120" aria-label="Rename {{ r.show.name }}"><button class="txt">Rename</button></form></td>
+  <td>{{ r.show.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+  <td>{{ r.show.ended_at.strftime('%Y-%m-%d %H:%M') if r.show.ended_at else '' }}</td>
+  <td>{{ r.total }}</td>
+  <td>{{ (r.counts.get('pending', 0) + r.counts.get('approved', 0) + r.counts.get('needs_edit', 0)) }}</td>
+  <td>
+    {% if not r.current %}<form method="post" action="/admin/shows/{{ r.show.id }}/recall" class="inline-form"
+        data-confirm="Recall this show? The current show is saved and this one becomes current."><button class="txt">Recall</button></form>{% endif %}
+    <a href="/admin/export.csv?show={{ r.show.id }}">CSV</a> · <a href="/admin/export.xlsx?show={{ r.show.id }}">XLSX</a> · <a href="/admin/export.ods?show={{ r.show.id }}">ODS</a>
+  </td>
+</tr>
+{% endfor %}
+</table>
+<p><a href="/admin">&larr; Back to moderator</a></p>
+<script src="/static/admin.js"></script>
+{% endblock %}

@@ -4,3 +4,6 @@ data
 __pycache__
 .pytest_cache
 .env.tunnel
+certs/
+*.key
+*.csr

@@ -67,8 +67,10 @@ def enqueue(db: Session, sub: Submission, force: bool = False) -> Screening | No
 def ensure_current(db: Session) -> int:
     """Queue screening for any active submission whose result is missing or stale."""
     n = 0
+    from .. import shows
     for sub in db.scalars(select(Submission).where(Submission.status.in_(ACTIVE),
-                                                   Submission.source_type == "file")):
+                                                   Submission.source_type == "file",
+                                                   Submission.show_id == shows.current_id(db))):
         cur = current_screening(db, sub)
         if cur is None or (cur.status in scan.FINAL and not is_current(db, cur)):
             enqueue(db, sub, force=True)
@@ -80,6 +82,9 @@ def _priority(db: Session, sub: Submission | None) -> int:
     from .. import queues
     if sub is None:
         return -1
+    from .. import shows
+    if sub.show_id != shows.current_id(db):
+        return 0                       # a saved show: scan only when nothing else waits
     if sub.status == "playing":
         return 3000
     if sub.status == "approved":

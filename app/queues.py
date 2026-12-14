@@ -14,25 +14,29 @@ import random
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import config
+from . import config, shows
 from .db import Submission, get_setting, set_setting, utcnow
 
 _RANK = {"super": 0, "skip": 1, "free": 2}
 
 
+def _here(db: Session):
+    return Submission.show_id == shows.current_id(db)
+
+
 def moderation_queue(db: Session) -> list[Submission]:
-    q = select(Submission).where(Submission.status == "pending").order_by(
+    q = select(Submission).where(Submission.status == "pending", _here(db)).order_by(
         Submission.created_at, Submission.id)
     return list(db.scalars(q))
 
 
 def awaiting_edit(db: Session) -> list[Submission]:
-    q = select(Submission).where(Submission.status == "needs_edit").order_by(Submission.id)
+    q = select(Submission).where(Submission.status == "needs_edit", _here(db)).order_by(Submission.id)
     return list(db.scalars(q))
 
 
 def _approved(db: Session) -> list[Submission]:
-    q = select(Submission).where(Submission.status == "approved")
+    q = select(Submission).where(Submission.status == "approved", _here(db))
     randomized = get_setting(db, "free_order") == "random"
 
     def key(s: Submission):
@@ -56,14 +60,14 @@ def upcoming(db: Session) -> list[Submission]:
 
 
 def now_playing(db: Session) -> Submission | None:
-    q = select(Submission).where(Submission.status == "playing").order_by(Submission.started_at.desc())
+    q = select(Submission).where(Submission.status == "playing", _here(db)).order_by(Submission.started_at.desc())
     return db.scalars(q).first()
 
 
 def start_next(db: Session) -> Submission | None:
     """Finish the current song (if any) and start the head of the queue."""
     now = utcnow()
-    for cur in db.scalars(select(Submission).where(Submission.status == "playing")):
+    for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
         cur.status, cur.played_at = "played", now
     items = _approved(db)
     nxt = None
@@ -84,13 +88,13 @@ def start_next(db: Session) -> Submission | None:
 
 
 def reshuffle(db: Session) -> None:
-    for s in db.scalars(select(Submission).where(Submission.status == "approved", Submission.tier == "free")):
+    for s in db.scalars(select(Submission).where(Submission.status == "approved", Submission.tier == "free", _here(db))):
         s.shuffle_key = random.random()
     db.commit()
 
 
 def recently_played(db: Session, limit: int = 10) -> list[Submission]:
-    q = (select(Submission).where(Submission.status == "played")
+    q = (select(Submission).where(Submission.status == "played", _here(db))
          .order_by(Submission.played_at.desc()).limit(limit))
     return list(db.scalars(q))
 

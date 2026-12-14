@@ -13,7 +13,8 @@ time to time; the ideas below stay the same.
 cp .env.example .env
 ```
 Set in `.env`:
-- `BASE_URL=https://queue.example.com`  (must be https; the app refuses to start in production otherwise)
+- `BASE_URL=https://queue.example.com`  (must be https; the app refuses to start in production otherwise).
+  If you also serve the LAN name, set `EXTRA_ORIGINS=https://chaosqueue.xebec.ws` so both can POST.
 - `SECRET_KEY`, `ADMIN_PASSWORD` (long random values), `PAYMENT_MODE=stripe` with Stripe keys when ready
 - `SHIELD_PLAYER_TOKEN`, `SHIELD_API_TOKEN` (long random values)
 - `MAX_UPLOAD_MB=95`. **Cloudflare's Free and Pro plans cap request bodies at 100 MB**, so larger uploads
@@ -49,7 +50,12 @@ create a rule, action **Block**:
 Then in OBS use `http://127.0.0.1:8000/player?key=...`, and the kill shortcut becomes
 `curl -X POST -H "Authorization: Bearer $SHIELD_API_TOKEN" http://127.0.0.1:8000/shield/kill`.
 
-**b) Put moderators behind Cloudflare Access (extra login layer in front of the app's own).**
+**b) Moderators sign in over the internet; administrators cannot.** Moderator accounts work through the tunnel.
+Administrator accounts are refused by the app for any request that came through Cloudflare, so users, exports,
+refunds, shows and ChaosShield settings stay LAN-only (see `docs/DEPLOY_LAN_HTTPS.md`). As belt and braces, also add
+a WAF **Block** rule for `/admin/users`, `/admin/export` and `/admin/shows`.
+
+**Optional: put moderators behind Cloudflare Access (extra login layer in front of the app's own).**
 Zero Trust -> Access -> Applications -> Add -> **Self-hosted**: hostname `queue.example.com`,
 path `admin`, policy **Allow** only the moderators' emails. Leave `/`, `/submit`, `/s/*`, `/queue`,
 `/overlay*` and **`/stripe/webhook` public** (Stripe cannot log in to Access).

@@ -1,0 +1,104 @@
+"""Multiple shows. Each show has its own queue; archived shows are kept and can be recalled.
+
+Invariant: exactly one Show has ended_at NULL, and that is the current show. The queue controls
+(open/closed/ended, paid-only, free order) belong to a show: they are saved with it when it is
+archived and restored when it is recalled."""
+import json
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from . import config
+from .db import Show, Submission, get_setting, set_setting, utcnow
+
+SETTING_KEYS = ("queue_state", "paid_only", "free_order")
+FRESH = {"queue_state": "open", "paid_only": "0", "free_order": "fifo"}
+
+
+def default_name() -> str:
+    return f"{config.SHOW_NAME} {utcnow():%Y-%m-%d}"
+
+
+def current(db: Session) -> Show:
+    live = list(db.scalars(select(Show).where(Show.ended_at.is_(None)).order_by(Show.id.desc())))
+    if live:
+        for extra in live[1:]:               # repair a broken invariant: keep only the newest as current
+            extra.ended_at = utcnow()
+        if len(live) > 1:
+            db.commit()
+        return live[0]
+    show = db.scalars(select(Show).order_by(Show.id.desc())).first()
+    if show is None:
+        show = Show(name=default_name())
+        db.add(show)
+    else:
+        show.ended_at = None
+    db.commit()
+    return show
+
+
+def current_id(db: Session) -> int:
+    return current(db).id
+
+
+def ensure(db: Session) -> Show:
+    """Startup: make sure a current show exists and adopt submissions that predate shows."""
+    show = current(db)
+    db.execute(text("UPDATE submissions SET show_id=:i WHERE show_id IS NULL OR show_id=0"), {"i": show.id})
+    db.commit()
+    return show
+
+
+def _archive(db: Session, show: Show) -> None:
+    now = utcnow()
+    for s in db.scalars(select(Submission).where(Submission.show_id == show.id, Submission.status == "playing")):
+        s.status, s.played_at = "played", now          # whatever was on air has finished
+    show.settings_json = json.dumps({k: get_setting(db, k) for k in SETTING_KEYS})
+    show.ended_at = now
+
+
+def _apply_settings(db: Session, values: dict) -> None:
+    for k in SETTING_KEYS:
+        set_setting(db, k, values.get(k, FRESH[k]))
+
+
+def new_show(db: Session, name: str) -> Show:
+    name = " ".join((name or "").split())[:120] or default_name()
+    _archive(db, current(db))
+    show = Show(name=name)
+    db.add(show)
+    db.commit()
+    _apply_settings(db, FRESH)
+    return show
+
+
+def recall(db: Session, show_id: int) -> Show:
+    target = db.get(Show, show_id)
+    if target is None:
+        raise ValueError("No such show")
+    cur = current(db)
+    if target.id == cur.id:
+        return cur
+    _archive(db, cur)
+    target.ended_at = None
+    db.commit()
+    try:
+        saved = json.loads(target.settings_json or "{}")
+    except ValueError:
+        saved = {}
+    _apply_settings(db, saved)
+    return target
+
+
+def summaries(db: Session) -> list[dict]:
+    """Every show with simple counts, newest first."""
+    from sqlalchemy import func
+    counts: dict = {}
+    for sid, status, n in db.execute(select(Submission.show_id, Submission.status, func.count())
+                                     .group_by(Submission.show_id, Submission.status)):
+        counts.setdefault(sid, {})[status] = n
+    out = []
+    for sh in db.scalars(select(Show).order_by(Show.id.desc())):
+        c = counts.get(sh.id, {})
+        out.append({"show": sh, "current": sh.ended_at is None, "total": sum(c.values()), "counts": c})
+    return out

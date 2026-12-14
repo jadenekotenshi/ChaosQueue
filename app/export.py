@@ -4,21 +4,26 @@ import io
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .db import Submission
+from .db import Show, Submission
 
 HEADERS = [
-    "ID", "Submitted (UTC)", "Name", "Email", "Title", "Artist", "Note",
+    "Show", "ID", "Submitted (UTC)", "Name", "Email", "Title", "Artist", "Note",
     "Type", "Link / File", "Tier", "Price", "Payment", "Status",
     "Moderator note", "Edits", "Terms accepted (UTC)", "Terms version",
     "Approved (UTC)", "Started (UTC)", "Played (UTC)",
 ]
 
 
-def _rows(db: Session) -> list[list]:
+def _rows(db: Session, show_id: int | None = None) -> list[list]:
+    """show_id=None exports every show."""
+    names = {sh.id: sh.name for sh in db.scalars(select(Show))}
+    q = select(Submission).order_by(Submission.id)
+    if show_id is not None:
+        q = q.where(Submission.show_id == show_id)
     out = []
-    for s in db.scalars(select(Submission).order_by(Submission.id)):
+    for s in db.scalars(q):
         out.append([
-            s.id,
+            names.get(s.show_id, ""), s.id,
             s.created_at.strftime("%Y-%m-%d %H:%M:%S"),
             s.submitter_name, s.submitter_email, s.title, s.artist, s.note,
             s.source_type, s.source, s.tier_label,
@@ -40,23 +45,23 @@ def _safe(v):
     return v
 
 
-def to_csv(db: Session) -> bytes:
+def to_csv(db: Session, show_id: int | None = None) -> bytes:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(HEADERS)
-    for r in _rows(db):
+    for r in _rows(db, show_id):
         w.writerow([_safe(v) for v in r])
     return buf.getvalue().encode("utf-8-sig")  # BOM so Excel reads UTF-8
 
 
-def to_xlsx(db: Session) -> bytes:
+def to_xlsx(db: Session, show_id: int | None = None) -> bytes:
     from openpyxl import Workbook
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Submissions"
     ws.append(HEADERS)
-    for r in _rows(db):
+    for r in _rows(db, show_id):
         ws.append([_safe(v) for v in r])
     ws.freeze_panes = "A2"
     buf = io.BytesIO()
@@ -64,7 +69,7 @@ def to_xlsx(db: Session) -> bytes:
     return buf.getvalue()
 
 
-def to_ods(db: Session) -> bytes:
+def to_ods(db: Session, show_id: int | None = None) -> bytes:
     from odf.opendocument import OpenDocumentSpreadsheet
     from odf.table import Table, TableCell, TableRow
     from odf.text import P
@@ -85,7 +90,7 @@ def to_ods(db: Session) -> bytes:
         table.addElement(tr)
 
     add_row(HEADERS)
-    for r in _rows(db):
+    for r in _rows(db, show_id):
         add_row(r)
     buf = io.BytesIO()
     doc.write(buf)

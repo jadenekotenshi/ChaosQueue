@@ -47,3 +47,10 @@ shown. **Video playback is disabled by default** (`SHIELD_VIDEO_PLAYBACK_ENABLED
 sign-off; screened video plays audio-only. Not a medical device; no guarantee of safety.
 See [docs/chaosshield/](docs/chaosshield/): ARCHITECTURE, OPERATOR_GUIDE, INSTALL_APPLE_SILICON,
 TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
+
+## Accounts, shows and hosting
+- **Accounts:** moderators and administrators sign in with a username and password (Log in button, top right).
+  Administrators are limited to the local network. Submitting needs no account.
+- **Shows:** administrators can start a **New show** (saves the current queue) and recall saved shows.
+- **Hosting guides:** [LAN with HTTPS from your own CA](docs/DEPLOY_LAN_HTTPS.md),
+  [Cloudflare Tunnel](docs/DEPLOY_CLOUDFLARE_TUNNEL.md).

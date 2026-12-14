@@ -20,7 +20,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, config, db as dbmod, export, payments, queues
+from . import accounts, config, db as dbmod, export, payments, queues, shows
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
 
@@ -80,6 +80,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(f"ADMIN_ALLOWED_NETS is invalid: {e}")
     _db = dbmod.SessionLocal()
     try:
+        shows.ensure(_db)
         if accounts.bootstrap(_db):
             log.warning("Created initial administrator %r from ADMIN_PASSWORD; add users in /admin/users",
                         config.ADMIN_USERNAME)
@@ -368,6 +369,7 @@ async def submit(
         payment_status="pending" if price else "none",
         terms_accepted_at=utcnow(),
         terms_version=config.TERMS_VERSION,
+        show_id=shows.current_id(db),
     )
     db.add(sub)
     db.flush()
@@ -391,6 +393,11 @@ async def submit(
 EDITABLE = ("pending", "needs_edit", "approved")
 
 
+def can_edit(db: Session, sub: Submission) -> bool:
+    return (sub.status in EDITABLE and queues.show_state(db)["state"] != "ended"
+            and sub.show_id == shows.current_id(db))
+
+
 def get_by_token(db: Session, token: str) -> Submission:
     from sqlalchemy import select
     sub = db.scalars(select(Submission).where(Submission.edit_token == token)).first()
@@ -404,13 +411,14 @@ def my_submission(token: str, request: Request, db: Session = Depends(get_db)):
     sub = get_by_token(db, token)
     return templates.TemplateResponse(
         request, "submitted.html",
-        {"sub": sub, "can_edit": sub.status in EDITABLE and queues.show_state(db)["state"] != "ended"})
+        {"sub": sub, "can_edit": can_edit(db, sub),
+         "old_show": sub.show_id != shows.current_id(db)})
 
 
 @app.get("/s/{token}/edit")
 def edit_page(token: str, request: Request, db: Session = Depends(get_db)):
     sub = get_by_token(db, token)
-    if sub.status not in EDITABLE or queues.show_state(db)["state"] == "ended":
+    if not can_edit(db, sub):
         raise HTTPException(409, "This submission can no longer be edited.")
     return templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": None})
 
@@ -424,7 +432,7 @@ async def edit_submit(
 ):
     submit_limiter.check(client_ip(request))
     sub = get_by_token(db, token)
-    if sub.status not in EDITABLE or queues.show_state(db)["state"] == "ended":
+    if not can_edit(db, sub):
         raise HTTPException(409, "This submission can no longer be edited.")
     stored = original = ""
     old_file = sub.file_name
@@ -456,7 +464,7 @@ def public_queue(request: Request, db: Session = Depends(get_db)):
         request, "queue.html",
         {"now": queues.now_playing(db), "paid": queues.paid_queue(db),
          "free": queues.free_queue(db), "played": queues.recently_played(db),
-         "show": queues.show_state(db)},
+         "show": queues.show_state(db), "show_name": shows.current(db).name},
     )
 
 
@@ -636,7 +644,7 @@ def users_update(uid: int, action: str = Form(...), value: str = Form(""),
 
 @app.get("/admin", dependencies=[Depends(require_mod)])
 def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
-    ctx = {"me": me, "is_admin": me.role == "administrator", "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
+    ctx = {"me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
            "played": queues.recently_played(db), "show": queues.show_state(db),
@@ -749,15 +757,71 @@ def get_file(sub_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/admin/export.{fmt}", dependencies=[Depends(require_admin)])
-def export_submissions(fmt: str, db: Session = Depends(get_db)):
+def export_submissions(fmt: str, show: str = "", db: Session = Depends(get_db)):
+    """?show=all exports every show; ?show=<id> a saved show; default is the current show."""
     if fmt not in export.FORMATS:
         raise HTTPException(404)
+    if show == "all":
+        show_id, tag = None, "all-shows"
+    else:
+        show_id = int(show) if show.isdigit() else shows.current_id(db)
+        sh = db.get(dbmod.Show, show_id)
+        if sh is None:
+            raise HTTPException(404, "No such show")
+        tag = "".join(ch if ch.isalnum() else "-" for ch in sh.name).strip("-")[:40] or f"show-{sh.id}"
     fn, mime = export.FORMATS[fmt]
     stamp = utcnow().strftime("%Y%m%d-%H%M%S")
     return Response(
-        fn(db), media_type=mime,
-        headers={"Content-Disposition": f'attachment; filename="submissions-{stamp}.{fmt}"'},
+        fn(db, show_id), media_type=mime,
+        headers={"Content-Disposition": f'attachment; filename="submissions-{tag}-{stamp}.{fmt}"'},
     )
+
+
+# ---- shows (administrators only)
+@app.get("/admin/shows")
+def shows_page(request: Request, db: Session = Depends(get_db), me=Depends(require_admin), error: str = ""):
+    return templates.TemplateResponse(request, "shows.html", {
+        "rows": shows.summaries(db), "error": error, "me": me, "is_admin": True,
+        "default_name": shows.default_name()})
+
+
+@app.post("/admin/shows/new")
+def shows_new(name: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
+    shows.new_show(db, name)
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/shows/{show_id}/recall")
+def shows_recall(show_id: int, db: Session = Depends(get_db), me=Depends(require_admin)):
+    try:
+        shows.recall(db, show_id)
+    except ValueError:
+        raise HTTPException(404, "No such show")
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/shows/{show_id}/rename")
+def shows_rename(show_id: int, name: str = Form(...), db: Session = Depends(get_db), me=Depends(require_admin)):
+    sh = db.get(dbmod.Show, show_id)
+    if sh is None:
+        raise HTTPException(404)
+    clean = " ".join(name.split())[:120]
+    if clean:
+        sh.name = clean
+        db.commit()
+    return RedirectResponse("/admin/shows", status_code=303)
+
+
+@app.get("/admin/shows/{show_id}")
+def show_detail(show_id: int, request: Request, db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Read-only view of any show's submissions (current or saved)."""
+    from sqlalchemy import select
+    sh = db.get(dbmod.Show, show_id)
+    if sh is None:
+        raise HTTPException(404)
+    subs = list(db.scalars(select(Submission).where(Submission.show_id == show_id).order_by(Submission.id)))
+    return templates.TemplateResponse(request, "show_detail.html", {
+        "sh": sh, "subs": subs, "current": sh.ended_at is None, "me": me, "is_admin": True})
 
 
 # ================================================================ ChaosShield
@@ -912,7 +976,8 @@ def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
 def shield_rescan(db: Session = Depends(get_db)):
     from sqlalchemy import select
     for sub in db.scalars(select(Submission).where(Submission.status.in_(shield_jobs.ACTIVE),
-                                                   Submission.source_type == "file")):
+                                                   Submission.source_type == "file",
+                                                   Submission.show_id == shows.current_id(db))):
         shield_jobs.enqueue(db, sub, force=True)
     return RedirectResponse("/admin/shield", status_code=303)
 
