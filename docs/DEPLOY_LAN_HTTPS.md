@@ -1,6 +1,6 @@
 # ChaosQueue on the local network over HTTPS (certificate from your own CA)
 
-Visitors on the LAN browse to `https://chaosqueue.xebec.ws`. A native **Caddy** on the Mac terminates TLS
+Visitors on the LAN browse to `https://chaosqueue.angel.xebec.ws`. A native **Caddy** on the Mac terminates TLS
 with a certificate your CA signs and forwards to the app container (published only on `127.0.0.1:8000`).
 
 **Why Caddy runs natively, not in Docker:** Docker Desktop for Mac hides the visitor's real address from
@@ -10,17 +10,17 @@ the app's port.
 
 ## 1. Name and address
 - Give the Mac a **DHCP reservation** on the firewall, and add a DNS override (e.g. Unbound host override on
-  pfSense/OPNsense) so `chaosqueue.xebec.ws` resolves to the Mac's LAN address.
+  pfSense/OPNsense) so `chaosqueue.angel.xebec.ws` resolves to the Mac's LAN address.
 - Install the **CA certificate** (`certs/ca.pem`) as trusted on every device that will browse to the site
   (Keychain Access -> System -> Always Trust on macOS; Windows: Trusted Root Certification Authorities;
   phones: install the profile/certificate). Otherwise browsers show a warning.
 
 ## 2. Key and CSR (done on this Mac; the private key never leaves it)
 ```
-scripts/make-csr.sh chaosqueue.xebec.ws 172.16.10.138     # hostname, then any extra names/IPs people will use
+scripts/make-csr.sh chaosqueue.angel.xebec.ws 172.16.10.138     # hostname, then any extra names/IPs people will use
 ```
-This writes `certs/chaosqueue.xebec.ws.key` (private, mode 600, git-ignored) and
-`certs/chaosqueue.xebec.ws.csr`. Send **only the .csr** to the CA. It asks for an ECDSA P-256 server
+This writes `certs/chaosqueue.angel.xebec.ws.key` (private, mode 600, git-ignored) and
+`certs/chaosqueue.angel.xebec.ws.csr`. Send **only the .csr** to the CA. It asks for an ECDSA P-256 server
 certificate with Subject Alternative Names, key usage `digitalSignature` and extended key usage `serverAuth`.
 (The IP SAN is only needed if people browse by IP; drop it if the address might change.)
 
@@ -29,18 +29,18 @@ certificate**, a lifetime of about 1 year, and make sure the **SANs are kept**. 
 without a SAN matching the hostname they reject the certificate.
 
 ## 3. Install the signed certificate
-Save the signed certificate as `certs/chaosqueue.xebec.ws.crt` (PEM), then check it before using it:
+Save the signed certificate as `certs/chaosqueue.angel.xebec.ws.crt` (PEM), then check it before using it:
 ```
-openssl verify -CAfile certs/ca.pem certs/chaosqueue.xebec.ws.crt
-openssl x509 -in certs/chaosqueue.xebec.ws.crt -noout -subject -ext subjectAltName,extendedKeyUsage -dates
+openssl verify -CAfile certs/ca.pem certs/chaosqueue.angel.xebec.ws.crt
+openssl x509 -in certs/chaosqueue.angel.xebec.ws.crt -noout -subject -ext subjectAltName,extendedKeyUsage -dates
 # the key and certificate must match (the two lines must be identical):
-openssl x509 -in certs/chaosqueue.xebec.ws.crt -noout -pubkey | openssl sha256
-openssl pkey -in certs/chaosqueue.xebec.ws.key -pubout | openssl sha256
+openssl x509 -in certs/chaosqueue.angel.xebec.ws.crt -noout -pubkey | openssl sha256
+openssl pkey -in certs/chaosqueue.angel.xebec.ws.key -pubout | openssl sha256
 ```
 
 ## 4. App settings (`.env`)
 ```
-BASE_URL=https://chaosqueue.xebec.ws
+BASE_URL=https://chaosqueue.angel.xebec.ws
 ADMIN_ALLOWED_NETS=172.16.10.0/24          # your LAN subnet (administrators may only act from here)
 SECRET_KEY=...                             # 32+ random characters
 ADMIN_USERNAME=admin
@@ -66,7 +66,7 @@ absolute path in that file) or a launchd job.
 | Users, exports, refunds, end/reopen show, new/recall show, ChaosShield settings | no | yes |
 
 Submitting a song never needs an account. On the Mac itself, administrators should also use
-`https://chaosqueue.xebec.ws` (the plain `http://localhost:8000` address is seen by the app as Docker's
+`https://chaosqueue.angel.xebec.ws` (the plain `http://localhost:8000` address is seen by the app as Docker's
 gateway address, not as this machine).
 
 ## 7. Renewal and safety

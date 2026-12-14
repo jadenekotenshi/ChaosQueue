@@ -2,7 +2,7 @@
 # Create a private key and a certificate signing request (CSR) for the ChaosQueue web front end.
 # The private key is created here, on this machine, and never leaves it; only the .csr goes to the CA.
 #
-#   scripts/make-csr.sh chaosqueue.xebec.ws [more-hostnames-or-IPs ...]
+#   scripts/make-csr.sh chaosqueue.angel.xebec.ws [more-hostnames-or-IPs ...]
 #
 # Every name or IP people will type in the browser must be listed (they become Subject Alternative Names).
 set -eu

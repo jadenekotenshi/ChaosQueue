@@ -5,8 +5,8 @@
 #   CERT_DIR=$PWD/certs caddy run --config deploy/lan/Caddyfile
 #
 # The app container is published only on 127.0.0.1:8000, so this proxy is the only way in from the LAN.
-chaosqueue.xebec.ws {
-	tls {$CERT_DIR}/chaosqueue.xebec.ws.crt {$CERT_DIR}/chaosqueue.xebec.ws.key
+chaosqueue.angel.xebec.ws {
+	tls {$CERT_DIR}/chaosqueue.angel.xebec.ws.crt {$CERT_DIR}/chaosqueue.angel.xebec.ws.key
 
 	encode zstd gzip
 	request_body {

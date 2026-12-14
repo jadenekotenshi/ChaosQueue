@@ -14,7 +14,7 @@ cp .env.example .env
 ```
 Set in `.env`:
 - `BASE_URL=https://queue.example.com`  (must be https; the app refuses to start in production otherwise).
-  If you also serve the LAN name, set `EXTRA_ORIGINS=https://chaosqueue.xebec.ws` so both can POST.
+  If you also serve the LAN name, set `EXTRA_ORIGINS=https://chaosqueue.angel.xebec.ws` so both can POST.
 - `SECRET_KEY`, `ADMIN_PASSWORD` (long random values), `PAYMENT_MODE=stripe` with Stripe keys when ready
 - `SHIELD_PLAYER_TOKEN`, `SHIELD_API_TOKEN` (long random values)
 - `MAX_UPLOAD_MB=95`. **Cloudflare's Free and Pro plans cap request bodies at 100 MB**, so larger uploads
