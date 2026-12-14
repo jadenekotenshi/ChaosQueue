@@ -8,15 +8,15 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="/">{{ config.SHOW_NAME }}</a>
+  <a class="brand logo" href="/" title="{{ config.SHOW_NAME }}"><img src="/static/img/logo.png" alt="{{ config.SHOW_NAME }}"></a>
   <nav>
     <a class="imgbtn" href="/"><img src="/static/img/submit_a_song.png" alt="Submit a song"></a>
     <a class="imgbtn" href="/queue"><img src="/static/img/view_queue.png" alt="View queue"></a>
     {% if request.session.get('uid') %}
     <a class="imgbtn" href="/home"><img src="/static/img/chaoscontrol.png" alt="ChaosControl"></a>
-    <form method="post" action="/logout" class="inline-form"><button class="pill">Log out</button></form>
+    <form method="post" action="/logout" class="inline-form"><button class="imgbtn" title="Log out"><img src="/static/img/log_out.png" alt="Log out"></button></form>
     {% else %}
-    <a class="pill" href="/login">Log in</a>
+    <a class="imgbtn" href="/login" title="Log in"><img src="/static/img/log_in.png" alt="Log in"></a>
     {% endif %}
   </nav>
 </header>

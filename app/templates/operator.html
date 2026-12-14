@@ -16,7 +16,7 @@
 <div class="bar">
   <h1>Operator console</h1>
   <small>Signed in as {{ me.username }} ({{ me.role }})</small>
-  <form method="post" action="/logout" class="inline-form"><button class="link">Log out</button></form>
+  <form method="post" action="/logout" class="inline-form"><button class="imgbtn small" title="Log out"><img src="/static/img/log_out.png" alt="Log out"></button></form>
   {% if is_admin %}<a class="pill" href="/admin">Moderation</a> <a class="pill" href="/admin/shows">All shows</a>{% endif %}
   <a class="pill" href="/admin/shield">ChaosShield</a>
 </div>
