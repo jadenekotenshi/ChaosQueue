@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 from . import config
 from .db import User, utcnow
 
-ROLES = ("moderator", "administrator")
+ROLES = ("moderator", "operator", "administrator")
+# moderator: review/approve/reject submissions, from anywhere.
+# operator: runs the queue (next track, open/close, paid-only, order, end/new show). Local network only.
+# administrator: everything (includes operator and moderator abilities). Local network only.
+MOD_ROLES = ("moderator", "administrator")
+OPERATE_ROLES = ("operator", "administrator")
+LOCAL_ONLY_ROLES = ("operator", "administrator")
 MIN_PASSWORD = 12
 _USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,38}[a-z0-9]$")
 _N, _R, _P = 2 ** 15, 8, 1

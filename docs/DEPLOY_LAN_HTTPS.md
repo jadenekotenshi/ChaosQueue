@@ -69,13 +69,19 @@ Because it is a login agent, the Mac must be logged in (enable automatic login o
 the same as Docker Desktop.
 
 ## 6. Who can do what
-| | Moderator | Administrator |
-|---|---|---|
-| Sign in from | anywhere (LAN, or the public internet via Cloudflare) | **loopback or `ADMIN_ALLOWED_NETS` only; never through Cloudflare** |
-| Moderate, play next, open/close queue, paid-only, shuffle, Kill Video | yes | yes |
-| Users, exports, refunds, end/reopen show, new/recall show, ChaosShield settings | no | yes |
+| | Moderator | Operator | Administrator |
+|---|---|---|---|
+| Sign in from | anywhere (LAN, or the public internet via Cloudflare) | **loopback or `ADMIN_ALLOWED_NETS` only; never through Cloudflare** | **loopback or `ADMIN_ALLOWED_NETS` only; never through Cloudflare** |
+| Console | `/admin` (moderation) | `/operator` (run the queue) | both |
+| Review, approve, approve with warning, reject, send back, see submitted links | yes | no | yes |
+| Next track, open/close queue, paid-only, free order and reshuffle, end show, new show | no | yes | yes |
+| Kill Video and the ChaosShield status page | yes | yes | yes |
+| Users, exports, refunds, recall shows, ChaosShield settings | no | no | yes |
 
-Submitting a song never needs an account. On the Mac itself, administrators should also use
+An administrator includes everything a moderator and an operator can do. The operator console never shows
+submitted links or moderator notes, so whoever runs the queue is not tempted to open an unscreened link.
+
+Submitting a song never needs an account. On the Mac itself, operators and administrators should also use
 `https://chaosqueue.angel.xebec.ws` (the plain `http://localhost:8000` address is seen by the app as Docker's
 gateway address, not as this machine).
 

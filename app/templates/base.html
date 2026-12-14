@@ -13,7 +13,7 @@
     <a class="imgbtn" href="/"><img src="/static/img/submit_a_song.png" alt="Submit a song"></a>
     <a class="imgbtn" href="/queue"><img src="/static/img/view_queue.png" alt="View queue"></a>
     {% if request.session.get('uid') %}
-    <a class="pill" href="/admin">ChaosControl</a>
+    <a class="pill" href="/home">ChaosControl</a>
     <form method="post" action="/logout" class="inline-form"><button class="pill">Log out</button></form>
     {% else %}
     <a class="pill" href="/login">Log in</a>

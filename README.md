@@ -17,7 +17,7 @@ Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is 
 4. `docker compose -f docker-compose.prod.yml up -d --build`
 5. Back up the `chaosqueue-data` volume (SQLite DB + uploads).
 
-## Show controls (moderator page)
+## Show controls (operator console, `/operator`)
 - **Close queue / Open** — temporarily stop (or resume) all new submissions.
 - **Paid only** — block free submissions; Skip and Priority Skip stay open.
 - **End show** — closes submissions and edits (asks to confirm). Open reopens.
@@ -49,8 +49,10 @@ See [docs/chaosshield/](docs/chaosshield/): ARCHITECTURE, OPERATOR_GUIDE, INSTAL
 TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
 
 ## Accounts, shows and hosting
-- **Accounts:** moderators and administrators sign in with a username and password (Log in button, top right).
-  Administrators are limited to the local network. Submitting needs no account.
+- **Accounts:** moderators, operators and administrators sign in with a username and password (Log in button, top right).
+  Moderators moderate submissions and can sign in from anywhere. Operators run the queue (`/operator`: next track,
+  open/close, paid-only, order, end/new show) and administrators do everything; both are limited to the local
+  network. Kill Video is open to every account. Submitting needs no account.
 - **Shows:** administrators can start a **New show** (saves the current queue) and recall saved shows.
 - **Hosting guides:** [LAN with HTTPS from your own CA](docs/DEPLOY_LAN_HTTPS.md),
   [Cloudflare Tunnel](docs/DEPLOY_CLOUDFLARE_TUNNEL.md).

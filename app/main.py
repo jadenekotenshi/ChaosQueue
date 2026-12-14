@@ -189,14 +189,28 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> dbmod.User:
     if user is None or not user.active:
         request.session.clear()
         raise _login_redirect()
-    if user.role == "administrator" and not accounts.admin_network_ok(client_ip(request), request.headers):
-        raise HTTPException(403, "Administrator accounts can only be used from the local network")
+    if user.role in accounts.LOCAL_ONLY_ROLES and not accounts.admin_network_ok(client_ip(request), request.headers):
+        raise HTTPException(403, "Operator and administrator accounts can only be used from the local network")
     request.state.user = user
     return user
 
 
+def require_user(user: dbmod.User = Depends(current_user)) -> dbmod.User:
+    """Any signed-in account (used for the safety stop and read-only status)."""
+    return user
+
+
 def require_mod(user: dbmod.User = Depends(current_user)) -> dbmod.User:
-    """Any signed-in moderator or administrator."""
+    """Moderating submissions: moderators and administrators."""
+    if user.role not in accounts.MOD_ROLES:
+        raise HTTPException(403, "Moderators only")
+    return user
+
+
+def require_operator(user: dbmod.User = Depends(current_user)) -> dbmod.User:
+    """Running the queue: operators and administrators."""
+    if user.role not in accounts.OPERATE_ROLES:
+        raise HTTPException(403, "Operators only")
     return user
 
 
@@ -578,8 +592,8 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     login_limiter.check(ip)                       # per visitor address
     user_login_limiter.check(accounts.normalize(username)[:40])   # per account, against distributed guessing
     user = accounts.authenticate(db, username, password)
-    if user is not None and user.role == "administrator" and not accounts.admin_network_ok(ip, request.headers):
-        log.warning("administrator login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare)",
+    if user is not None and user.role in accounts.LOCAL_ONLY_ROLES and not accounts.admin_network_ok(ip, request.headers):
+        log.warning("%s login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare)", user.role,
                     user.username, ip)
         user = None                               # same response as a wrong password: reveals nothing
     if user is None:
@@ -588,7 +602,13 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     request.session["uid"] = user.id
     user.last_login_at = utcnow()
     db.commit()
-    return RedirectResponse("/admin", status_code=303)
+    return RedirectResponse("/home", status_code=303)
+
+
+@app.get("/home")
+def home(user=Depends(require_user)):
+    """Send each account to its own console: operators to the operator console, everyone else to moderation."""
+    return RedirectResponse("/operator" if user.role == "operator" else "/admin", status_code=303)
 
 
 @app.post("/logout")
@@ -656,7 +676,8 @@ def users_update(uid: int, action: str = Form(...), value: str = Form(""),
 
 @app.get("/admin", dependencies=[Depends(require_mod)])
 def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
-    ctx = {"me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
+    ctx = {"me": me, "is_admin": me.role == "administrator", "can_operate": me.role in accounts.OPERATE_ROLES,
+           "cur_show": shows.current(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
            "played": queues.recently_played(db), "show": queues.show_state(db),
@@ -671,6 +692,21 @@ def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(requi
 
 def back() -> RedirectResponse:
     return RedirectResponse("/admin", status_code=303)
+
+
+@app.get("/operator")
+def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator)):
+    """Run the show: now playing, next track, queue controls and the safety stop. No links or moderator notes."""
+    paid, free = queues.paid_queue(db), queues.free_queue(db)
+    now = queues.now_playing(db)
+    upnext = (queues.upcoming(db) or [None])[0]
+    pending = queues.moderation_queue(db)
+    rows = shield_rows(db, paid + free + ([now] if now else []))
+    return templates.TemplateResponse(request, "operator.html", {
+        "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
+        "show": queues.show_state(db), "now": now, "upnext": upnext, "paid": paid, "free": free,
+        "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
+        "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
 
 
 @app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
@@ -731,16 +767,16 @@ def reject(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
     return back()
 
 
-@app.post("/admin/next", dependencies=[Depends(require_mod)])
+@app.post("/admin/next", dependencies=[Depends(require_operator)])
 def next_track(db: Session = Depends(get_db)):
     queues.start_next(db)
-    return back()
+    return RedirectResponse("/operator", status_code=303)
 
 
-@app.post("/admin/shuffle", dependencies=[Depends(require_mod)])
+@app.post("/admin/shuffle", dependencies=[Depends(require_operator)])
 def shuffle(db: Session = Depends(get_db)):
     queues.reshuffle(db)
-    return back()
+    return RedirectResponse("/operator", status_code=303)
 
 
 SETTING_ACTIONS = {
@@ -751,15 +787,13 @@ SETTING_ACTIONS = {
 }
 
 
-@app.post("/admin/settings", dependencies=[Depends(require_mod)])
-def change_settings(action: str = Form(...), db: Session = Depends(get_db), user=Depends(require_mod)):
+@app.post("/admin/settings", dependencies=[Depends(require_operator)])
+def change_settings(action: str = Form(...), db: Session = Depends(get_db)):
     if action not in SETTING_ACTIONS:
         raise HTTPException(400, "Unknown action")
     key, value = SETTING_ACTIONS[action]
-    if user.role != "administrator" and (action == "end" or get_setting(db, "queue_state") == "ended"):
-        raise HTTPException(403, "Only an administrator can end the show or reopen an ended show")
     set_setting(db, key, value)
-    return back()
+    return RedirectResponse("/operator", status_code=303)
 
 
 @app.post("/admin/{sub_id}/refund", dependencies=[Depends(require_admin)])
@@ -817,9 +851,9 @@ def shows_page(request: Request, db: Session = Depends(get_db), me=Depends(requi
 
 
 @app.post("/admin/shows/new")
-def shows_new(name: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
+def shows_new(name: str = Form(""), db: Session = Depends(get_db), me=Depends(require_operator)):
     shows.new_show(db, name)
-    return RedirectResponse("/admin", status_code=303)
+    return RedirectResponse("/operator", status_code=303)
 
 
 @app.post("/admin/shows/{show_id}/recall")
@@ -936,8 +970,8 @@ def _obs_status(db: Session) -> dict:
     return dict(st, configured=True, fresh=fresh, url=config.SHIELD_OBS_URL, cover=config.SHIELD_OBS_COVER_SOURCE)
 
 
-@app.get("/admin/shield", dependencies=[Depends(require_mod)])
-def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
+@app.get("/admin/shield", dependencies=[Depends(require_user)])
+def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(require_user)):
     from sqlalchemy import select
     from .db import Screening
     running = db.scalars(select(Screening).where(Screening.status.in_(("ACQUIRING_MEDIA", "SCANNING")))).first()
@@ -962,10 +996,11 @@ def _kill(db: Session) -> None:
     set_setting(db, "shield_armed", "0")
 
 
-@app.post("/admin/shield/kill", dependencies=[Depends(require_mod)])
-def shield_kill(db: Session = Depends(get_db)):
+@app.post("/admin/shield/kill", dependencies=[Depends(require_user)])
+def shield_kill(back_to: str = Form(""), db: Session = Depends(get_db)):
+    """Emergency Kill Video: any signed-in account may use it (it only ever makes things safer)."""
     _kill(db)
-    return RedirectResponse("/admin/shield", status_code=303)
+    return RedirectResponse(back_to if back_to in ("/operator", "/admin") else "/admin/shield", status_code=303)
 
 
 @app.post("/shield/kill")

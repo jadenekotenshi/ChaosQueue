@@ -2,7 +2,7 @@
 {% block title %}Users · {{ config.SHOW_NAME }}{% endblock %}
 {% block body %}
 <h1>Users</h1>
-<p><small>Moderators can review and approve submissions, play the next song and close or open the queue; they can sign in from anywhere. Administrators can also manage users, export data, refund, end the show and change ChaosShield settings, and can <strong>only sign in from the local network</strong>.</small></p>
+<p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links. <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Operators and administrators can <strong>only sign in from the local network</strong>.</small></p>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <table class="t">
 <tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
@@ -14,6 +14,7 @@
       <input type="hidden" name="action" value="role">
       <select name="value" aria-label="Role for {{ u.username }}">
         <option value="moderator" {{ 'selected' if u.role == 'moderator' }}>moderator</option>
+        <option value="operator" {{ 'selected' if u.role == 'operator' }}>operator</option>
         <option value="administrator" {{ 'selected' if u.role == 'administrator' }}>administrator</option>
       </select><button class="txt">Set</button>
     </form>
@@ -39,7 +40,7 @@
 <form method="post" action="/admin/users/create" class="card">
   <label>Username <input name="username" required maxlength="40" autocomplete="off"></label>
   <label>Password (at least {{ min_pw }} characters) <input type="password" name="password" minlength="{{ min_pw }}" required autocomplete="new-password"></label>
-  <label>Role <select name="role"><option value="moderator">moderator</option><option value="administrator">administrator</option></select></label>
+  <label>Role <select name="role"><option value="moderator">moderator</option><option value="operator">operator</option><option value="administrator">administrator</option></select></label>
   <button class="txt">Create user</button>
 </form>
 <p><a href="/admin">&larr; Back to moderator</a></p>

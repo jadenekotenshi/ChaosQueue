@@ -42,7 +42,7 @@ def login(c, user, password=None, headers=None):
 
 def ok_login(c, user, password=None, **kw):
     r = login(c, user, password, **kw)
-    assert r.status_code == 303 and r.headers["location"] == "/admin", r.text[:200]
+    assert r.status_code == 303 and r.headers["location"] == "/home", r.text[:200]
 
 
 # ------------------------------------------------------------- login button & form
@@ -118,28 +118,98 @@ def test_no_allowed_nets_means_loopback_only(monkeypatch):
 def test_moderator_permissions():
     c = client(PUBLIC); ok_login(c, "mod1", password=PW + "!")
     html = c.get("/admin").text
-    assert "/admin/export.csv" not in html and "/admin/users" not in html
-    assert c.get("/admin/shield").status_code == 200
+    assert "/admin/export.csv" not in html and "/admin/users" not in html and "/admin/next" not in html
+    assert c.get("/admin/shield").status_code == 200                    # status + Kill Video are for everyone
     for method, url, data in (("get", "/admin/users", None), ("get", "/admin/export.csv", None),
                               ("get", "/admin/export.xlsx", None), ("post", "/admin/1/refund", {}),
                               ("post", "/admin/shield/arm", {}), ("post", "/admin/shield/profile", {"profile": "standard"}),
                               ("post", "/admin/shield/rescan", {}), ("post", "/admin/shield/cache/clear", {}),
                               ("post", "/admin/users/create", {"username": "zed12", "password": PW, "role": "moderator"}),
-                              ("post", "/admin/settings", {"action": "end"})):
+                              ("get", "/operator", None),                                     # the queue is the operator's
+                              ("post", "/admin/settings", {"action": "end"}),
+                              ("post", "/admin/settings", {"action": "close"}),
+                              ("post", "/admin/settings", {"action": "paid_only_on"}),
+                              ("post", "/admin/next", {}), ("post", "/admin/shuffle", {}),
+                              ("post", "/admin/shows/new", {"name": "x"})):
         r = c.get(url) if method == "get" else c.post(url, data=data, headers=H)
         assert r.status_code == 403, (url, r.status_code)
-    assert c.post("/admin/settings", data={"action": "close"}, headers=H, follow_redirects=False).status_code == 303
-    assert c.post("/admin/settings", data={"action": "paid_only_on"}, headers=H, follow_redirects=False).status_code == 303
     assert c.post("/admin/shield/kill", headers=H, follow_redirects=False).status_code == 303   # safety stop for all
-    assert c.post("/admin/next", headers=H, follow_redirects=False).status_code == 303
+    assert c.get("/home", follow_redirects=False).headers["location"] == "/admin"
 
 
-def test_moderator_cannot_reopen_an_ended_show_but_administrator_can():
-    a = client(LAN); ok_login(a, "adm2", password=PW + "!")
-    assert a.post("/admin/settings", data={"action": "end"}, headers=H, follow_redirects=False).status_code == 303
-    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
-    assert m.post("/admin/settings", data={"action": "open"}, headers=H).status_code == 403
+def op_login(ip=LAN):
+    c = client(ip); ok_login(c, "op1"); return c
+
+
+@pytest.fixture()
+def operator_user():
+    s = d.SessionLocal()
+    if not s.query(d.User).filter_by(username="op1").first():
+        accounts.create_user(s, "op1", PW + "!", "operator")
+    s.close()
+
+
+def test_operator_runs_the_queue_from_the_local_network(operator_user):
+    o = op_login()
+    assert o.get("/home", follow_redirects=False).headers["location"] == "/operator"
+    html = o.get("/operator").text
+    assert "Operator console" in html and "/admin/next" in html and "KILL VIDEO" in html
+    for action in ("close", "open", "paid_only_on", "paid_only_off", "order_random", "order_fifo", "end", "open"):
+        assert o.post("/admin/settings", data={"action": action}, headers=H, follow_redirects=False).status_code == 303
+    assert o.post("/admin/next", headers=H, follow_redirects=False).status_code == 303
+    assert o.post("/admin/shuffle", headers=H, follow_redirects=False).status_code == 303
+    assert o.post("/admin/shows/new", data={"name": "Op night"}, headers=H, follow_redirects=False).headers["location"] == "/operator"
+    assert o.get("/admin/shield").status_code == 200
+    assert o.post("/admin/shield/kill", data={"back_to": "/operator"}, headers=H,
+                  follow_redirects=False).headers["location"] == "/operator"
+
+
+def test_operator_cannot_moderate_or_administer_and_never_sees_links(operator_user):
+    o = op_login()
+    s = d.SessionLocal(); s.add(d.Submission(submitter_name="Zed", title="Linked", source_type="link",
+        url="https://example.com/secret-link", tier="free", status="approved", price_cents=0,
+        payment_status="none", show_id=__import__("app.shows", fromlist=["x"]).current_id(s))); s.commit(); s.close()
+    html = o.get("/operator").text
+    assert "Linked" in html and "https://example.com/secret-link" not in html and "<a class=\"extlink\"" not in html
+    for method, url in (("get", "/admin"), ("get", "/admin/file/1"), ("post", "/admin/1/approve"),
+                        ("post", "/admin/1/reject"), ("post", "/admin/1/send-back"), ("post", "/admin/1/warning"),
+                        ("get", "/admin/users"), ("get", "/admin/export.csv"), ("get", "/admin/shows"),
+                        ("post", "/admin/1/refund"), ("post", "/admin/shield/arm"), ("post", "/admin/shows/1/recall")):
+        r = o.get(url) if method == "get" else o.post(url, data={"action": "set"}, headers=H)
+        assert r.status_code == 403, (url, r.status_code)
+
+
+def test_operator_is_local_only_like_an_administrator(operator_user):
+    for ip in (PUBLIC, "192.168.2.5", "2001:db8::1"):
+        user_login_limiter.hits.clear(); login_limiter.hits.clear()
+        assert login(client(ip), "op1").status_code == 401, ip
+    assert login(client(LAN), "op1", headers=CF).status_code == 401          # via Cloudflare, even from a LAN address
+    o = op_login()
+    thief = client(PUBLIC); thief.cookies.update(o.cookies)
+    assert thief.get("/operator").status_code == 403 and thief.post("/admin/next", headers=H).status_code == 403
+    assert o.get("/operator", headers={"cf-ray": "x"}).status_code == 403
+    assert o.get("/operator").status_code == 200
+
+
+def test_administrator_includes_operator_and_moderator_abilities():
+    a = client(LAN); ok_login(a, "adm2")
+    assert a.get("/operator").status_code == 200 and a.get("/admin").status_code == 200
+    assert 'href="/operator"' in a.get("/admin").text and 'href="/admin"' in a.get("/operator").text
+    assert a.post("/admin/next", headers=H, follow_redirects=False).status_code == 303
+    assert a.post("/admin/settings", data={"action": "close"}, headers=H, follow_redirects=False).status_code == 303
     assert a.post("/admin/settings", data={"action": "open"}, headers=H, follow_redirects=False).status_code == 303
+    assert a.get("/home", follow_redirects=False).headers["location"] == "/admin"
+
+
+def test_operator_role_can_be_assigned_in_the_users_page():
+    a = client(LAN); ok_login(a, "adm2")
+    assert 'value="operator"' in a.get("/admin/users").text
+    r = a.post("/admin/users/create", data={"username": "newop", "password": "operator password 1", "role": "operator"},
+               headers=H, follow_redirects=False)
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    s = d.SessionLocal(); assert s.query(d.User).filter_by(username="newop").one().role == "operator"; s.close()
+    ok_login(client(LAN), "newop", "operator password 1")
+    assert login(client(PUBLIC), "newop", "operator password 1").status_code == 401
 
 
 def test_administrator_sees_admin_controls_and_exports():

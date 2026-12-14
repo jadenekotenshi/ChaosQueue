@@ -65,18 +65,18 @@ def test_note_is_optional_truncated_and_escaped(c):
 def test_operator_sees_warning_on_now_playing_and_next_up_with_confirmation(c):
     a, _ = submit(c, "alpha"); b, _ = submit(c, "bravo")
     approve(c, a, warn="1", warning_note="red strobe"); approve(c, b)
-    html = c.get("/admin").text
+    html = c.get("/operator").text
     assert "NEXT UP HAS A FLASHING LIGHTS WARNING" in html and "red strobe" in html
     assert 'data-confirm="The next song has a FLASHING LIGHTS WARNING' in html
     c.post("/admin/next", headers=H)                                       # alpha goes on air
-    html = c.get("/admin").text
+    html = c.get("/operator").text
     assert "FLASHING LIGHTS WARNING: this song is on now" in html and "Look away" in html
     assert "NEXT UP HAS A FLASHING" not in html and "FLASHING LIGHTS WARNING. Are you ready" not in html
 
 
 def test_no_confirmation_when_next_song_has_no_warning(c):
     a, _ = submit(c, "alpha"); approve(c, a)
-    assert "data-confirm=\"The next song has a FLASHING" not in c.get("/admin").text
+    assert "data-confirm=\"The next song has a FLASHING" not in c.get("/operator").text
 
 
 def test_public_queue_and_overlay_show_the_warning_without_the_note(c):

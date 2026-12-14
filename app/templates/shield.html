@@ -62,6 +62,6 @@
 <table class="t"><tr><th>Job</th><th>Sub</th><th>Status</th><th>Profile</th><th>Finished</th><th>Error</th></tr>
 {% for j in recent %}<tr><td>#{{ j.id }}</td><td>{{ j.submission_id }}</td><td>{{ labels[j.status][0] }} {{ labels[j.status][1] }}</td><td>{{ j.profile_id }}</td><td>{{ j.finished_at.strftime('%H:%M:%S') if j.finished_at else '' }}</td><td>{{ j.error }}</td></tr>{% endfor %}
 </table>
-<p><a href="/admin">&larr; Back to moderator</a></p>
+<p><a href="/home">&larr; Back</a></p>
 <script src="/static/admin.js"></script><script src="/static/shield.js"></script>
 {% endblock %}

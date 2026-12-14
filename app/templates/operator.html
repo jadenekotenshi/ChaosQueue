@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Operator · {{ config.SHOW_NAME }}{% endblock %}
+{% macro row(s) %}
+<li class="row"><div>
+  <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
+  {% if s.warning %}<span class="badge warn">⚠ Flashing lights</span>{% endif %}
+  <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
+  <small>from {{ s.submitter_name }}</small>
+  {% set sh = shield[s.id] %}
+  {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if enforce and sh.decision.mode == 'none' %} · <strong>can't be played yet (no safe media)</strong>{% endif %}</small>
+  {% else %}<small>· web link{% if enforce %} · <strong>can't be started from here (links aren't screened)</strong>{% endif %}</small>{% endif %}
+  {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
+</div></li>
+{% endmacro %}
+{% block body %}
+<div class="bar">
+  <h1>Operator console</h1>
+  <small>Signed in as {{ me.username }} ({{ me.role }})</small>
+  <form method="post" action="/logout" class="inline-form"><button class="link">Log out</button></form>
+  {% if is_admin %}<a class="pill" href="/admin">Moderation</a> <a class="pill" href="/admin/shows">All shows</a>{% endif %}
+  <a class="pill" href="/admin/shield">ChaosShield</a>
+</div>
+
+<div class="showbar">
+  <strong>Current show:</strong> {{ cur_show.name }}
+  <form method="post" action="/admin/shows/new" class="inline-form"
+        data-confirm="Start a new show? The current show's queue is saved and the new show starts with an empty queue.">
+    <input name="name" placeholder="New show name (optional)" maxlength="120" aria-label="New show name">
+    <button class="txt">New show</button></form>
+</div>
+
+<div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
+  <img class="shieldicon big" src="/static/img/shield.svg" alt="">
+  <strong>ChaosShield:</strong>
+  {% if prot.video_ready %}video playback ARMED{% else %}video playback LOCKED (audio-only){% endif %}
+  <small>· Engine {{ 'online' if prot.engine_online else 'OFFLINE' }}{% if prot.killed %} · Kill Video active{% endif %}</small>
+  <form method="post" action="/admin/shield/kill" class="inline-form"><input type="hidden" name="back_to" value="/operator">
+    <button class="kill" title="Hide submitted video now (Ctrl+Shift+K)">KILL VIDEO</button></form>
+</div>
+
+<h2>Now playing</h2>
+{% if now and now.warning %}<div class="warnbox big" role="alert"><strong>⚠ FLASHING LIGHTS WARNING: this song is on now.</strong>{% if now.warning_note %} {{ now.warning_note }}{% endif %} Look away, close your eyes or put on your shades.</div>{% endif %}
+<ul class="list">
+{% if now %}{{ row(now) }}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
+</ul>
+{% if upnext and upnext.warning %}<div class="warnbox big" role="alert"><strong>⚠ NEXT UP HAS A FLASHING LIGHTS WARNING:</strong> {{ upnext.title or 'Untitled' }}{% if upnext.warning_note %} — {{ upnext.warning_note }}{% endif %}</div>{% endif %}
+<form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track" style="height:80px"></button></form>
+<p><small>{{ pending_count }} submission{{ '' if pending_count == 1 else 's' }} waiting for a moderator.</small></p>
+
+<div class="controls">
+  <div class="status">
+    <span class="pill {{ show.state }}">Queue: {{ show.state|upper }}</span>
+    <span class="pill">{{ 'Paid submissions only' if show.paid_only else 'Free + paid submissions' }}</span>
+    <span class="pill">Free order: {{ 'random' if show.free_order == 'random' else 'first come' }}</span>
+  </div>
+  {% if show.state != 'open' %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="open">
+    <button class="imgbtn" title="Open the queue for submissions"><img src="/static/img/open_chaosqueue.png" alt="Open queue"></button></form>
+  {% endif %}
+  {% if show.state == 'open' %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="close">
+    <button class="imgbtn" title="Temporarily close the queue to new submissions"><img src="/static/img/hold.png" alt="Close queue temporarily"></button><small class="cap">Close queue</small></form>
+  {% endif %}
+  {% if show.paid_only %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="paid_only_off">
+    <button class="imgbtn" title="Allow free submissions again"><img src="/static/img/pause.png" alt="Free submissions paused — click to allow free again"></button><small class="cap">Allow free again</small></form>
+  {% else %}
+  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="paid_only_on">
+    <button class="imgbtn" title="Lock to paid submissions only"><img src="/static/img/pause.png" alt="Lock to paid submissions only"></button><small class="cap">Paid only</small></form>
+  {% endif %}
+  {% if show.state != 'ended' %}
+  <form method="post" action="/admin/settings" data-confirm="End the show? New submissions and edits will stop."><input type="hidden" name="action" value="end">
+    <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>
+  {% endif %}
+  <div class="status">
+    <form method="post" action="/admin/settings"><input type="hidden" name="action" value="{{ 'order_fifo' if show.free_order == 'random' else 'order_random' }}">
+      <button class="txt {{ 'on' if show.free_order == 'random' }}">{{ 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: switch to randomize' }}</button></form>
+    <form method="post" action="/admin/shuffle"><button class="txt" title="Re-roll the random order">Reshuffle free queue</button></form>
+    <small>{{ 'Paid-only is ON: free submissions are blocked.' if show.paid_only else '' }}</small>
+  </div>
+</div>
+
+<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
+<ol class="list">{% for s in paid %}{{ row(s) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
+<ol class="list">{% for s in free %}{{ row(s) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<script src="/static/admin.js"></script>
+<script src="/static/shield.js"></script>
+<script src="/static/operator.js"></script>
+{% endblock %}
