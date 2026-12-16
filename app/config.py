@@ -38,7 +38,8 @@ ADMIN_ALLOWED_NETS = [n.strip() for n in os.environ.get("ADMIN_ALLOWED_NETS", ""
 EXTRA_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("EXTRA_ORIGINS", "").split(",") if o.strip()]
 SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
-# "stripe" for real payments, "mock" for a fake pay page (development only)
+# "stripe" for real payments, "mock" for a fake pay page (development only), "off" for FREE-ONLY: Skip and
+# Priority Skip are not offered and no payment keys are needed.
 PAYMENT_MODE = os.environ.get("PAYMENT_MODE", "mock")
 # Fake payments are normally refused unless BASE_URL is localhost. This explicit opt-in allows them on a
 # private LAN for testing only (requests that came through Cloudflare are still refused). Never use in production.
@@ -51,6 +52,13 @@ TIERS = {
     "skip": {"label": "Skip", "price": SKIP_PRICE_CENTS, "rank": 1},
     "super": {"label": "Super Skip", "price": SUPER_SKIP_PRICE_CENTS, "rank": 0},
 }
+
+
+
+def available_tiers() -> dict:
+    """The queue options on offer: only the free one in free-only mode (PAYMENT_MODE=off)."""
+    return {k: v for k, v in TIERS.items() if k == "free"} if PAYMENT_MODE == "off" else TIERS
+
 
 TERMS_VERSION = "2026-12-12"
 

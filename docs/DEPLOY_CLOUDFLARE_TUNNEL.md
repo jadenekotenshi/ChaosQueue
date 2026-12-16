@@ -8,6 +8,18 @@ time to time; the ideas below stay the same.
 - A domain whose DNS is on Cloudflare (free plan is fine). Example below: `queue.example.com`.
 - Docker Desktop (or OrbStack/Colima) on the Mac Studio, this repo, and a Stripe account (live keys later).
 
+### This deployment: `queue.angelwreck.com`, free-only at first
+- **DNS must be on Cloudflare.** A tunnel's public hostname has to live in a zone in your Cloudflare account.
+  `angelwreck.com` is currently served by GoDaddy nameservers (`*.domaincontrol.com`), so using it means moving
+  the whole zone's DNS to Cloudflare. That affects everything on the domain (website, email MX/SPF/DKIM/DMARC,
+  other subdomains): in Cloudflare, add the site, check that **every** existing record was imported, then change
+  the nameservers at GoDaddy. Do it at a quiet time, and keep the old records handy to roll back. If you would
+  rather not move `angelwreck.com`, use a hostname under a domain that is already on Cloudflare instead.
+- **Free-only launch:** set `PAYMENT_MODE=off`. Only the free queue is offered, no Stripe keys are needed, and
+  the fake-payment mode is not used. Switch to `stripe` (with keys) when ready; nothing else changes.
+- **Both addresses keep working:** `BASE_URL=https://queue.angelwreck.com` and
+  `EXTRA_ORIGINS=https://chaosqueue.angel.xebec.ws` (the LAN name served by Caddy with your own CA).
+
 ## 1. Prepare the app
 ```
 cp .env.example .env
@@ -63,7 +75,7 @@ path `admin`, policy **Allow** only the moderators' emails. Leave `/`, `/submit`
 **c) Add a rate-limit rule** on `/submit` and `/admin/login` (WAF -> Rate limiting rules) as a second layer;
 the app already limits these per visitor IP, using the real visitor IP from `CF-Connecting-IP`.
 
-## 5. Stripe (when you go live)
+## 5. Stripe (when you go live; skip for a free-only launch with `PAYMENT_MODE=off`)
 Webhook endpoint: `https://queue.example.com/stripe/webhook`, event `checkout.session.completed`;
 put the signing secret in `STRIPE_WEBHOOK_SECRET`. Test with Stripe test keys first.
 

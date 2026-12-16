@@ -8,9 +8,9 @@
 <p class="showname">{{ show_name }}</p>
 {% if show.state != 'open' %}<div class="notice">{{ 'The queue is closed for the moment.' if show.state == 'closed' else 'The show has ended. Thanks for joining!' }}</div>{% endif %}
 {% if now %}<h2>Now playing</h2><ul class="list">{{ rows([now]) }}</ul>{% endif %}
-<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"></h2>
-<ol class="list">{{ rows(paid) }}</ol>
-<h2>Free queue</h2><ol class="list">{{ rows(free) }}</ol>
+{% if config.PAYMENT_MODE != 'off' %}<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"></h2>
+<ol class="list">{{ rows(paid) }}</ol>{% endif %}
+<h2>{{ 'Up next' if config.PAYMENT_MODE == 'off' else 'Free queue' }}</h2><ol class="list">{{ rows(free) }}</ol>
 <h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — recently played"></h2>
 <ul class="list">{{ rows(played) }}</ul>
 {% endblock %}

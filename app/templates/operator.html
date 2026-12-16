@@ -50,7 +50,7 @@
 <div class="controls" id="controls">
   <div class="status">
     <span class="pill {{ show.state }}">Queue: {{ show.state|upper }}</span>
-    <span class="pill">{{ 'Queue full: no new submissions' if show.total_full else ('Free queue full: paid only' if (show.free_full and not show.paid_only_manual) else ('Paid submissions only' if show.paid_only else 'Free + paid submissions')) }}</span>
+    <span class="pill">{{ 'Queue full: no new submissions' if show.total_full else ('Free submissions only (paid options off)' if not show.payments_enabled else ('Free queue full: paid only' if (show.free_full and not show.paid_only_manual) else ('Paid submissions only' if show.paid_only else 'Free + paid submissions'))) }}</span>
     <span class="pill">Free order: {{ 'random' if show.free_order == 'random' else 'first come' }}</span>
   </div>
   {% if show.state != 'open' %}
@@ -61,6 +61,7 @@
   <form method="post" action="/admin/settings"><input type="hidden" name="action" value="close">
     <button class="imgbtn" title="Temporarily close the queue to new submissions"><img src="/static/img/hold.png" alt="Close queue temporarily"></button><small class="cap">Close queue</small></form>
   {% endif %}
+  {% if show.payments_enabled %}
   {# Two-state toggle: the picture shows the CURRENT state; the caption says what a click does #}
   {% set auto_full = show.free_full and not show.paid_only_manual %}
   <form method="post" action="/admin/settings" class="toggle-form"><input type="hidden" name="action" value="{{ 'paid_only_off' if show.paid_only_manual else 'paid_only_on' }}">
@@ -68,6 +69,7 @@
       {% if show.paid_only %}<img src="/static/img/closed_to_paid.png" alt="Closed to free: paid submissions only.">
       {% else %}<img src="/static/img/open_to_free.png" alt="Open to free submissions. Click to switch to paid only.">{% endif %}
     </button><small class="cap">{{ 'Click: allow free again' if show.paid_only_manual else ('Free queue full: paid only for now. Click: keep paid only' if auto_full else 'Click: switch to paid only') }}</small></form>
+  {% else %}<small class="cap">Free-only mode: Skip and Priority Skip are off (PAYMENT_MODE=off).</small>{% endif %}
   {% if show.state != 'ended' %}
   <form method="post" action="/admin/settings" data-confirm="End the show? New submissions and edits will stop."><input type="hidden" name="action" value="end">
     <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>

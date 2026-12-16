@@ -64,8 +64,10 @@ async def lifespan(app: FastAPI):
         _db.close()
     worker = _start_worker()
     local = urlparse(config.BASE_URL).hostname in ("localhost", "127.0.0.1", "::1")
-    if config.PAYMENT_MODE not in ("mock", "stripe"):
-        raise RuntimeError("PAYMENT_MODE must be 'mock' or 'stripe'")
+    if config.PAYMENT_MODE not in ("mock", "stripe", "off"):
+        raise RuntimeError("PAYMENT_MODE must be 'mock', 'stripe' or 'off' (free-only)")
+    if config.PAYMENT_MODE == "off":
+        log.info("Free-only mode (PAYMENT_MODE=off): Skip and Priority Skip are not offered.")
     if config.PAYMENT_MODE == "mock" and not local and config.ALLOW_MOCK_PAYMENTS:
         log.warning("*** FAKE PAYMENTS ARE ENABLED (ALLOW_MOCK_PAYMENTS=1): anyone on this network can mark a "
                     "submission as paid. Testing only; switch to PAYMENT_MODE=stripe before real use. ***")
@@ -337,7 +339,8 @@ def remove_file(name: str) -> None:
 def _submit_page(request, db, error=None, form=None, status=200):
     return templates.TemplateResponse(
         request, "submit.html",
-        {"error": error, "form": form or {}, "show": queues.show_state(db)}, status_code=status)
+        {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": config.available_tiers()},
+        status_code=status)
 
 
 @app.get("/")
@@ -379,6 +382,8 @@ async def submit(
             raise ValueError("Submissions are closed right now.")
         if tier not in config.TIERS:
             raise ValueError("Please choose a queue option.")
+        if tier not in config.available_tiers():
+            raise ValueError("Skip and Priority Skip are not available yet. Please choose the free queue.")
         if show["total_full"]:
             raise ValueError("The queue is full right now, so no new songs are being accepted. "
                              "Please try again after a few songs have played.")

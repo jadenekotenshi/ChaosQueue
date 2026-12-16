@@ -439,3 +439,62 @@ def test_env_defaults_and_operator_only(c, monkeypatch):
         assert queues.limits(s) == (7, 9)                              # an anonymous visitor changed nothing
     finally:
         s.close()
+
+
+# ------------------------------------------------------------- free-only mode (PAYMENT_MODE=off)
+def test_free_only_mode_offers_only_the_free_queue(c, monkeypatch):
+    from app import config as cfg
+    monkeypatch.setattr(cfg, "PAYMENT_MODE", "off")
+    html = c.get("/").text
+    assert 'value="free"' in html and 'value="skip"' not in html and 'value="super"' not in html
+    assert "skip.png" not in html and "Email <small>(optional)</small>" in html
+    assert "non-refundable" not in html
+    r = sub(c, tier="skip", title="wants to skip")                       # a hand-made request for a paid tier
+    assert r.status_code == 400 and "not available yet" in r.text
+    s = d.SessionLocal(); assert s.query(d.Submission).count() == 0; s.close()   # nothing stored, nothing to pay
+    ok = sub(c, tier="free", email="")
+    assert ok.status_code == 303 and "/mock-pay/" not in ok.headers["location"]
+
+
+def test_free_only_mode_full_free_queue_is_just_a_full_queue(c, monkeypatch):
+    from app import config as cfg, queues
+    monkeypatch.setattr(cfg, "PAYMENT_MODE", "off")
+    mod(c)
+    set_limits(c, free_max="1")
+    assert sub(c, title="one").status_code == 303
+    r = sub(c, title="two")
+    assert r.status_code == 400 and "queue is full" in r.text and "Skip and Priority Skip are still open" not in r.text
+    s = d.SessionLocal()
+    try:
+        st = queues.show_state(s)
+        assert st["total_full"] and not st["paid_only"] and not st["payments_enabled"]
+    finally:
+        s.close()
+    assert "QUEUE FULL" in open("app/static/overlay.js").read()
+    # the manual paid-only switch cannot lock everyone out when there is nothing to pay for
+    c.post("/admin/settings", data={"action": "paid_only_on"}, headers=H)
+    set_limits(c, free_max="0")
+    assert sub(c, title="three").status_code == 303
+
+
+def test_free_only_mode_hides_paid_controls_and_paid_queue(c, monkeypatch):
+    from app import config as cfg
+    monkeypatch.setattr(cfg, "PAYMENT_MODE", "off")
+    mod(c)
+    op = c.get("/operator").text
+    assert "Free-only mode" in op and "closed_to_paid.png" not in op and "open_to_free.png" not in op
+    assert "Free submissions only (paid options off)" in op
+    assert "ChaosPass" not in c.get("/queue").text and "Up next" in c.get("/queue").text
+
+
+def test_free_only_mode_needs_no_payment_keys_on_a_public_host(monkeypatch):
+    from app import config as cfg
+    monkeypatch.setattr(cfg, "PAYMENT_MODE", "off")
+    monkeypatch.setattr(cfg, "BASE_URL", "https://queue.example.test")
+    monkeypatch.setattr(cfg, "STRIPE_SECRET_KEY", ""); monkeypatch.setattr(cfg, "STRIPE_WEBHOOK_SECRET", "")
+    with TestClient(app, base_url="https://queue.example.test") as cl:       # startup checks pass
+        assert cl.get("/queue").status_code == 200
+    monkeypatch.setattr(cfg, "PAYMENT_MODE", "mock"); monkeypatch.setattr(cfg, "ALLOW_MOCK_PAYMENTS", False)
+    with pytest.raises(RuntimeError):                                        # fake payments are still refused there
+        with TestClient(app, base_url="https://queue.example.test"):
+            pass

@@ -127,7 +127,13 @@ def show_state(db: Session) -> dict:
     free_full = free_max > 0 and free_used >= free_max
     total_full = total_max > 0 and total_used >= total_max
     manual = get_setting(db, "paid_only") == "1"
+    payments = config.PAYMENT_MODE != "off"
+    if not payments:
+        # Free-only: there is no paid option to fall back to, so a full free queue is simply a full queue,
+        # and paid-only mode does not exist.
+        total_full, free_full, manual = total_full or free_full, False, False
     return {
+        "payments_enabled": payments,
         "state": get_setting(db, "queue_state"),       # open | closed | ended
         # effective: the operator's paid-only switch OR the free queue being full (reopens by itself as songs play)
         "paid_only": manual or free_full,
