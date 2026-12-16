@@ -166,7 +166,7 @@ async def security(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if config.BASE_URL.startswith("https://"):
-        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        resp.headers["Strict-Transport-Security"] = f"max-age={config.HSTS_MAX_AGE}"
     if request.url.path.startswith("/admin"):
         resp.headers["Cache-Control"] = "no-store"
     return resp

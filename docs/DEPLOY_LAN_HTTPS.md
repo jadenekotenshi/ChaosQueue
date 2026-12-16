@@ -88,5 +88,7 @@ gateway address, not as this machine).
 ## 7. Renewal and safety
 - Put the certificate's expiry date in your calendar; re-run `scripts/make-csr.sh` (it refuses to overwrite
   an existing key, so move the old key aside first) or re-sign the same CSR, then restart Caddy.
-- HSTS is set to one day so a mistake can't lock browsers out for long; raise it once things are stable.
+- HSTS is sent by the app alone (Caddy adds none, so there is a single header). The default is one year; while a
+  certificate or hostname is still being sorted out, put `HSTS_MAX_AGE=86400` in `.env` so a mistake can't lock
+  browsers out for long, and remove it once things are stable.
 - Keep `certs/*.key` out of backups that leave the machine, and never commit it (it is git-ignored).

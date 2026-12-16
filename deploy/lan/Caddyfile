@@ -12,7 +12,7 @@ chaosqueue.angel.xebec.ws {
 	request_body {
 		max_size 210MB
 	}
-	header Strict-Transport-Security "max-age=86400"
+	# HSTS is sent by the app only (HSTS_MAX_AGE in .env); a second header here would be a duplicate.
 
 	# OBS and the kill-switch shortcut run on this Mac and use http://127.0.0.1:8000 directly,
 	# so these endpoints are not served to the network at all.

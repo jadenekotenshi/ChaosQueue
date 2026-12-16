@@ -293,3 +293,17 @@ def test_mock_payments_are_never_offered_through_cloudflare(c):
     r = c.get("/mock-pay/1", headers={"cf-ray": "x"})
     assert r.status_code == 404
     assert c.post("/mock-pay/1", headers={**H, "cf-connecting-ip": "203.0.113.9"}).status_code == 404
+
+
+def test_hsts_is_sent_once_by_the_app_and_never_by_the_proxy_configs(monkeypatch):
+    import pathlib
+    from app import config as cfg
+    root = pathlib.Path(__file__).resolve().parent.parent
+    for f in ("Caddyfile", "deploy/lan/Caddyfile"):
+        lines = [l for l in (root / f).read_text().splitlines() if not l.lstrip().startswith("#")]
+        assert not any("strict-transport-security" in l.lower() for l in lines), f   # one source only
+    with TestClient(app, base_url="http://localhost:8000") as c:        # start-up checks run with the local URL
+        assert "strict-transport-security" not in c.get("/queue").headers
+        monkeypatch.setattr(cfg, "BASE_URL", "https://example.test")
+        monkeypatch.setattr(cfg, "HSTS_MAX_AGE", 86400)
+        assert c.get("/queue").headers.get_list("strict-transport-security") == ["max-age=86400"]

@@ -75,3 +75,6 @@ SHIELD_OBS_STATE_URL = os.environ.get("SHIELD_OBS_STATE_URL", "http://127.0.0.1:
 # Behind a Cloudflare Tunnel: take the visitor IP from CF-Connecting-IP (Cloudflare overwrites it, so a
 # visitor cannot forge it). Only enable when the app is reachable ONLY through the tunnel.
 TRUST_CF_CONNECTING_IP = os.environ.get("TRUST_CF_CONNECTING_IP", "0") == "1"
+# Strict-Transport-Security max-age in seconds (sent only when BASE_URL is https). Use a short value such as
+# 86400 while a certificate or hostname is still being shaken out, then leave the default.
+HSTS_MAX_AGE = max(0, int(os.environ.get("HSTS_MAX_AGE", "31536000")))
