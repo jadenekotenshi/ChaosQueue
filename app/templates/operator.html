@@ -61,13 +61,12 @@
   <form method="post" action="/admin/settings"><input type="hidden" name="action" value="close">
     <button class="imgbtn" title="Temporarily close the queue to new submissions"><img src="/static/img/hold.png" alt="Close queue temporarily"></button><small class="cap">Close queue</small></form>
   {% endif %}
-  {% if show.paid_only %}
-  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="paid_only_off">
-    <button class="imgbtn" title="Allow free submissions again"><img src="/static/img/pause.png" alt="Free submissions paused — click to allow free again"></button><small class="cap">Allow free again</small></form>
-  {% else %}
-  <form method="post" action="/admin/settings"><input type="hidden" name="action" value="paid_only_on">
-    <button class="imgbtn" title="Lock to paid submissions only"><img src="/static/img/pause.png" alt="Lock to paid submissions only"></button><small class="cap">Paid only</small></form>
-  {% endif %}
+  {# Two-state toggle: the picture shows the CURRENT state; the caption says what a click does #}
+  <form method="post" action="/admin/settings" class="toggle-form"><input type="hidden" name="action" value="{{ 'paid_only_off' if show.paid_only else 'paid_only_on' }}">
+    <button class="imgbtn toggle" aria-pressed="{{ 'true' if show.paid_only else 'false' }}" title="{{ 'Free submissions are blocked. Click to allow free submissions again.' if show.paid_only else 'Free and paid submissions are open. Click to switch to paid submissions only.' }}">
+      {% if show.paid_only %}<img src="/static/img/closed_to_paid.png" alt="Closed to free: paid submissions only. Click to allow free again.">
+      {% else %}<img src="/static/img/open_to_free.png" alt="Open to free submissions. Click to switch to paid only.">{% endif %}
+    </button><small class="cap">{{ 'Click: allow free again' if show.paid_only else 'Click: switch to paid only' }}</small></form>
   {% if show.state != 'ended' %}
   <form method="post" action="/admin/settings" data-confirm="End the show? New submissions and edits will stop."><input type="hidden" name="action" value="end">
     <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>

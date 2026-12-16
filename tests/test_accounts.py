@@ -393,3 +393,17 @@ def test_test_alert_is_operator_only():
     c = client(LAN); ok_login(c, "mod1")
     assert c.post("/operator/test-alert", data={"tier": "skip"}, headers=H, follow_redirects=False).status_code == 403
     assert client(PUBLIC).post("/operator/test-alert", data={"tier": "skip"}, headers=H, follow_redirects=False).status_code in (303, 401, 403)
+
+
+def test_paid_only_is_one_two_state_image_button(operator_user):
+    o = op_login()
+    o.post("/admin/settings", data={"action": "paid_only_off"}, headers=H)
+    off = o.get("/operator").text
+    assert "open_to_free.png" in off and "closed_to_paid.png" not in off
+    assert 'value="paid_only_on"' in off and 'aria-pressed="false"' in off and "Click: switch to paid only" in off
+    o.post("/admin/settings", data={"action": "paid_only_on"}, headers=H)
+    on = o.get("/operator").text
+    assert "closed_to_paid.png" in on and "open_to_free.png" not in on
+    assert 'value="paid_only_off"' in on and 'aria-pressed="true"' in on and "Click: allow free again" in on
+    assert on.count("/static/img/pause.png") == 0                    # the old pause art is no longer used here
+    o.post("/admin/settings", data={"action": "paid_only_off"}, headers=H)
