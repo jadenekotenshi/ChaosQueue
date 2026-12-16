@@ -43,7 +43,7 @@ class Submission(Base):
     stripe_payment_intent: Mapped[str] = mapped_column(String(200), default="")
 
     # pending (moderation) | needs_edit (sent back to submitter) | approved
-    # | playing | played | rejected
+    # | playing | played | rejected | removed
     status: Mapped[str] = mapped_column(String(10), default="pending")
     moderator_note: Mapped[str] = mapped_column(Text, default="")
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

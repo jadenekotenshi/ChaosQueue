@@ -806,9 +806,10 @@ def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(requi
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
            "played": queues.recently_played(db), "show": queues.show_state(db),
            "refunds": db.query(Submission).filter(
-               Submission.status == "rejected", Submission.payment_status == "paid").all()}
+               Submission.status == "rejected", Submission.payment_status == "paid").all(),
+           "removed": queues.removed_recent(db)}
     subs = (ctx["pending"] + ctx["awaiting"] + ctx["paid"] + ctx["free"] + ctx["played"]
-            + [x for x in (ctx["now"],) if x] + ctx["refunds"])
+            + [x for x in (ctx["now"],) if x] + ctx["refunds"] + ctx["removed"])
     ctx["shield"] = shield_rows(db, subs)
     ctx["prot"] = shield_auth.protection_status(db)
     return templates.TemplateResponse(request, "admin.html", ctx)
@@ -895,6 +896,45 @@ def reject(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
     sub.moderator_note = reason.strip()[:1000]
     db.commit()
     return back()
+
+
+REMOVABLE = ("pending", "approved", "needs_edit")           # not the song on air (use Next) and not played ones
+REMOVED_DEFAULT_NOTE = "Removed from the queue at the submitter's request."
+
+
+def _staff_back(back_to: str, msg: str = "") -> RedirectResponse:
+    dest = back_to if back_to in ("/operator", "/admin") else "/admin"
+    return RedirectResponse(dest + (f"?msg={quote(msg)}" if msg and dest == "/operator" else ""), status_code=303)
+
+
+@app.post("/admin/{sub_id}/remove")
+def remove_from_queue(sub_id: int, reason: str = Form(""), back_to: str = Form(""),
+                      db: Session = Depends(get_db), me=Depends(require_user)):
+    """Take a song out of the queue so the slot goes to someone else (the submitter asked to be removed, can't be
+    there, etc.). The record is kept (status "removed", with the note) and can be put back; this is not a rejection."""
+    sub = get_sub(db, sub_id)
+    if sub.status not in REMOVABLE or sub.show_id != shows.current_id(db):
+        if back_to == "/operator":
+            return _staff_back(back_to, "That song can't be removed (it is on air, already played, or not in this show).")
+        raise HTTPException(409, "That submission can't be removed")
+    sub.status, sub.approved_at = "removed", None
+    sub.moderator_note = " ".join(reason.split())[:1000] or REMOVED_DEFAULT_NOTE
+    sub.updated_at = utcnow()
+    db.commit()
+    log.info("%s removed submission %s from the queue", me.username, sub.id)
+    return _staff_back(back_to)
+
+
+@app.post("/admin/{sub_id}/restore")
+def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_user)):
+    """Undo a removal: the song goes back to moderation (a moderator approves it again)."""
+    sub = get_sub(db, sub_id)
+    if sub.status != "removed" or sub.show_id != shows.current_id(db):
+        raise HTTPException(409, "That submission was not removed")
+    sub.status, sub.moderator_note, sub.updated_at = "pending", "", utcnow()
+    db.commit()
+    log.info("%s put submission %s back for moderation", me.username, sub.id)
+    return _staff_back(back_to)
 
 
 @app.post("/admin/next", dependencies=[Depends(require_operator)])
@@ -1035,8 +1075,8 @@ def change_settings(action: str = Form(...), db: Session = Depends(get_db)):
 @app.post("/admin/{sub_id}/refund", dependencies=[Depends(require_admin)])
 def refund(sub_id: int, db: Session = Depends(get_db)):
     sub = get_sub(db, sub_id)
-    if sub.payment_status != "paid" or sub.status != "rejected":
-        raise HTTPException(409, "Only paid, rejected submissions can be refunded")
+    if sub.payment_status != "paid" or sub.status not in ("rejected", "removed"):
+        raise HTTPException(409, "Only paid, rejected or removed submissions can be refunded")
     try:
         payments.refund(sub)
     except Exception as e:

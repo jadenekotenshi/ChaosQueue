@@ -93,3 +93,12 @@ new **version** (kept in a history, with who saved it); each submission records 
 and tick the box again. **Reset** returns to the default wording and keeps the custom one in the history. The text is
 always HTML-escaped: `## Heading`, `- list items`, `**bold**`, `[links](https://...)` and `{show_name}` are the only
 formatting. Have the wording reviewed by someone qualified.
+
+## Removing a song from the queue
+Anyone signed in (moderator, operator, administrator) can **Remove** a queued song, for example when the submitter
+asks to be removed: a **Remove** button on each entry of the operator console, and on approved and sent-back songs on
+the moderator page (with an optional reason). The slot is freed immediately for someone else. It is not a rejection:
+the record is kept with status "removed" and the note (default: "Removed from the queue at the submitter's request"),
+the submitter's status page says so, and it appears in the exports. The moderator page lists recent removals with
+**Put back for moderation**; administrators can refund a removed paid song there. The song on air and played songs
+cannot be removed (use Next track).

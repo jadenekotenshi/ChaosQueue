@@ -785,3 +785,115 @@ def test_terms_editor_validation_preview_unchanged_and_reset(tclean):
     assert "Already%20using%20the%20default" in r.headers["location"]
     hist = a.get("/admin/terms").text
     assert "Custom." in hist and "I confirm that I created" in hist                           # both stay in the history
+
+
+# ------------------------------------------------- removing a song from the queue (even after moderation)
+def _mod():
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!"); return m
+
+
+def _note(sid):
+    s = d.SessionLocal(); v = s.get(d.Submission, sid).moderator_note; s.close(); return v
+
+
+def test_operator_removes_an_approved_song_and_it_leaves_every_list(operator_user, qclean):
+    o = op_login()
+    a, b = _song("alpha", minutes=1), _song("bravo", minutes=2)
+    assert f'action="/admin/{a}/remove"' in o.get("/operator").text
+    r = o.post(f"/admin/{a}/remove", data={"back_to": "/operator"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/operator"
+    assert _status(a) == "removed" and _status(b) == "approved"
+    assert "removed from the queue at the submitter" in _note(a).lower()
+    assert "alpha" not in o.get("/operator").text and "bravo" in o.get("/operator").text
+    anon = client(PUBLIC)
+    assert "alpha" not in anon.get("/queue").text
+    assert "alpha" not in str(anon.get("/overlay/data").json())
+    s = d.SessionLocal(); sub = s.get(d.Submission, a); assert sub.title == "alpha"; s.close()           # the record is kept
+
+
+def test_removing_a_song_frees_its_slot_for_someone_else(operator_user, qclean):
+    from app import queues
+    o = op_login(); c = client(PUBLIC)
+    o.post("/admin/limits", data={"free_max": "1", "max_queue": "0"}, headers=H)
+    a = _song("alpha", minutes=1)
+    s = d.SessionLocal(); assert queues.show_state(s)["free_full"]; s.close()
+    assert _form_post(c, title="blocked").status_code == 400                                         # the queue is full
+    o.post(f"/admin/{a}/remove", data={"back_to": "/operator"}, headers=H)
+    s = d.SessionLocal(); assert not queues.show_state(s)["free_full"]; s.close()
+    assert _form_post(c, title="their turn").status_code == 303                                      # the slot is free again
+    o.post("/admin/limits", data={"free_max": "0", "max_queue": "0"}, headers=H)
+
+
+def test_only_queued_songs_can_be_removed(operator_user, qclean):
+    o = op_login()
+    playing, played, rejected, other_show = _song("on air", status="playing"), _song("done", status="played"), _song("no", status="rejected"), _song("x", show_id=9999)
+    for sid in (playing, played, rejected, other_show):
+        before = _status(sid)
+        r = o.post(f"/admin/{sid}/remove", data={"back_to": "/operator"}, headers=H, follow_redirects=False)
+        assert r.status_code == 303 and "msg=" in r.headers["location"] and _status(sid) == before
+    r = o.post(f"/admin/{playing}/remove", headers=H, follow_redirects=False)                          # not from the operator page
+    assert r.status_code == 409 and _status(playing) == "playing"
+    assert o.post("/admin/424242/remove", headers=H).status_code == 404
+    r = o.post(f"/admin/{playing}/remove", data={"back_to": "/operator"}, headers=H)                     # followed: lands on the console
+    assert r.status_code == 200 and "That song can&#39;t be removed" in r.text and 'role="alert"' in r.text
+
+
+def test_moderator_removes_with_a_reason_and_puts_it_back(operator_user, qclean):
+    m = _mod()
+    a, sent_back = _song("alpha", minutes=1), _song("fix me", status="needs_edit")
+    html = m.get("/admin").text
+    assert f'formaction="/admin/{a}/remove"' in html and f'formaction="/admin/{sent_back}/remove"' in html
+    m.post(f"/admin/{a}/remove", data={"reason": "  Can't make it   tonight "}, headers=H)
+    assert _status(a) == "removed" and _note(a) == "Can't make it tonight"
+    m.post(f"/admin/{sent_back}/remove", headers=H); assert _status(sent_back) == "removed"
+    html = m.get("/admin").text
+    assert "Removed from the queue (2)" in html and "Removal note: Can&#39;t make it tonight" in html
+    assert f'action="/admin/{a}/restore"' in html
+    r = m.post(f"/admin/{a}/restore", headers=H, follow_redirects=False)
+    assert r.status_code == 303 and _status(a) == "pending" and _note(a) == ""                           # back to moderation
+    assert m.post(f"/admin/{a}/restore", headers=H).status_code == 409                                  # only removed songs
+    m.post(f"/admin/{a}/approve", headers=H); assert _status(a) == "approved"
+
+
+def test_remove_needs_a_login_and_ignores_open_redirects(operator_user, qclean):
+    a = _song("alpha", minutes=1)
+    r = client(PUBLIC).post(f"/admin/{a}/remove", headers=H, follow_redirects=False)
+    assert r.status_code in (303, 401, 403) and (r.status_code != 303 or "/login" in r.headers["location"]) and _status(a) == "approved"
+    r = client(PUBLIC).post(f"/admin/{a}/restore", headers=H, follow_redirects=False)
+    assert r.status_code in (303, 401, 403) and (r.status_code != 303 or "/login" in r.headers["location"])
+    o = op_login()
+    r = o.post(f"/admin/{a}/remove", data={"back_to": "https://evil.example/"}, headers=H, follow_redirects=False)
+    assert r.headers["location"] == "/admin"                                                           # only our own pages
+
+
+def test_submitter_sees_the_song_was_removed_and_cannot_edit_it(operator_user, qclean):
+    a = _song("alpha", minutes=1)
+    o = op_login(); o.post(f"/admin/{a}/remove", data={"reason": "Asked to be removed"}, headers=H)
+    s = d.SessionLocal(); tok = s.get(d.Submission, a).edit_token; s.close()
+    c = client(PUBLIC)
+    page = c.get(f"/s/{tok}")
+    assert page.status_code == 200 and "Removed from the queue" in page.text and "Asked to be removed" in page.text
+    assert f"/s/{tok}/edit" not in page.text and 'href="/"' in page.text
+    assert c.get(f"/s/{tok}/edit").status_code == 409
+    r = c.post(f"/s/{tok}/edit", data=dict(title="sneak back", source_type="link", url="https://example.com/z", agree="yes"), headers=H)
+    assert r.status_code == 409 and _status(a) == "removed"
+
+
+def test_paid_removed_song_can_be_refunded_by_an_administrator_only(operator_user, qclean):
+    a = _song("paid one", tier="skip", minutes=1)
+    s = d.SessionLocal(); sub = s.get(d.Submission, a); sub.price_cents, sub.payment_status = 700, "paid"; s.commit(); s.close()
+    o = op_login(); o.post(f"/admin/{a}/remove", data={"back_to": "/operator"}, headers=H)
+    m = _mod()
+    assert "Refund $7.00" not in m.get("/admin").text and m.post(f"/admin/{a}/refund", headers=H).status_code == 403
+    adm = _admin()
+    assert "Refund $7.00" in adm.get("/admin").text
+    assert adm.post(f"/admin/{a}/refund", headers=H, follow_redirects=False).status_code == 303
+    s = d.SessionLocal(); assert s.get(d.Submission, a).payment_status == "refunded"; s.close()
+
+
+def test_removed_status_appears_in_the_export(operator_user, qclean):
+    a = _song("alpha", minutes=1)
+    op_login().post(f"/admin/{a}/remove", data={"reason": "gone"}, headers=H)
+    csv = _admin().get("/admin/export.csv").text
+    row = [ln for ln in csv.splitlines() if "alpha" in ln][0]
+    assert "removed" in row and "gone" in row

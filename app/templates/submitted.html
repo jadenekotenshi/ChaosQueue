@@ -10,9 +10,10 @@
     {% elif sub.payment_status == 'refunded' %}<p>Your payment was refunded.</p>
     {% else %}<p class="error">Payment not completed yet. If you paid just now, refresh in a moment.</p>{% endif %}
   {% endif %}
-  <p>Status: <strong>{{ {'pending':'Awaiting moderation','needs_edit':'Changes requested','approved':'Approved – in the queue','playing':'Playing now!','rejected':'Not accepted','played':'Played'}[sub.status] }}</strong></p>
+  <p>Status: <strong>{{ {'pending':'Awaiting moderation','needs_edit':'Changes requested','approved':'Approved – in the queue','playing':'Playing now!','rejected':'Not accepted','removed':'Removed from the queue','played':'Played'}[sub.status] }}</strong></p>
   {% if sub.status == 'needs_edit' %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ sub.moderator_note }}</div>
-  {% elif sub.status == 'rejected' and sub.moderator_note %}<p>Note: {{ sub.moderator_note }}</p>{% endif %}
+  {% elif sub.status == 'rejected' and sub.moderator_note %}<p>Note: {{ sub.moderator_note }}</p>
+  {% elif sub.status == 'removed' %}<p>This song was taken out of the queue{% if sub.moderator_note %}: {{ sub.moderator_note }}{% endif %} If that was a mistake, please contact the hosts. You are welcome to <a href="/">submit again</a>.</p>{% endif %}
   {% if old_show %}<p class="notice">This song was submitted to an earlier show, which has ended, so it can no longer be edited. Feel free to submit it again for the current show.</p>{% endif %}
   {% if can_edit %}<p><a href="/s/{{ sub.edit_token }}/edit" class="btn">{{ 'Fix and resubmit' if sub.status == 'needs_edit' else 'Edit this submission' }}</a></p>{% endif %}
   <p><small>Bookmark this page &mdash; this private link is the only way to come back and edit your submission.</small></p>

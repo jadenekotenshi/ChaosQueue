@@ -17,7 +17,12 @@
   {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if blocked %} · <strong>can't be played yet (no safe media)</strong>{% endif %}</small>
   {% else %}<small>· web link{% if blocked %} · <strong>can't be started (link playback is off)</strong>{% elif enforce %} · opens in a new tab, not screened by ChaosShield{% endif %}</small>{% endif %}
   {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
-</div></li>
+</div>
+{% if play %}<form method="post" action="/admin/{{ s.id }}/remove" class="rmform"
+    data-confirm="Remove &ldquo;{{ s.title or 'Untitled' }}&rdquo; from the queue? Their slot is freed for someone else.">
+  <input type="hidden" name="back_to" value="/operator">
+  <button class="txt rmbtn" title="Remove from the queue, e.g. the submitter asked to be removed. A moderator can put it back.">Remove</button></form>{% endif %}
+</li>
 {% endmacro %}
 {% block body %}
 <div class="bar">

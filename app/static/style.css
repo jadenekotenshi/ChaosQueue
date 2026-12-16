@@ -129,3 +129,8 @@ button.rowbtn:hover,button.rowbtn:focus-visible{background:#2a1245;border-color:
 form.termsedit textarea{width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9rem;line-height:1.4}
 form.termsedit label{display:block;margin-bottom:.8rem}
 details.card summary{cursor:pointer}
+
+/* remove-from-queue buttons */
+form.rmform{margin:0;align-self:center;flex:none}
+button.rmbtn{background:#3a1020;color:#fff;border:1px solid #c0394f}
+button.rmbtn:hover,button.rmbtn:focus-visible{background:#5a1830;outline:none}

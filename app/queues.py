@@ -1,6 +1,6 @@
 """Queue logic.
 
-Statuses: pending -> approved -> playing -> played (or needs_edit / rejected).
+Statuses: pending -> approved -> playing -> played (or needs_edit / rejected / removed).
 
 Play order of approved submissions:
   1. Super skips (oldest approval first)  -- head of the paid queue
@@ -154,6 +154,12 @@ def reshuffle(db: Session) -> None:
     for s in db.scalars(select(Submission).where(Submission.status == "approved", Submission.tier == "free", _here(db))):
         s.shuffle_key = random.random()
     db.commit()
+
+
+def removed_recent(db: Session, limit: int = 20) -> list[Submission]:
+    """Songs taken out of the queue (e.g. the submitter asked to be removed), newest first, so they can be put back."""
+    q = select(Submission).where(Submission.status == "removed", _here(db)).order_by(Submission.id.desc()).limit(limit)
+    return list(db.scalars(q))
 
 
 def recently_played(db: Session, limit: int = 10) -> list[Submission]:
