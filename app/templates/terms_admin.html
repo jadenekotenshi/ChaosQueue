@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Terms · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<div class="bar"><h1>Terms &amp; Conditions</h1>
+  <a class="pill" href="/admin">Moderation</a> <a class="pill" href="/operator">Operator</a>
+  <a class="pill" href="/terms" target="_blank" rel="noopener">View public page</a></div>
+<p><small>Current version: <strong>{{ cur.version }}</strong>{{ ' (default wording)' if cur.is_default }}. Every save creates a new version, and each
+  submission records the version its submitter agreed to. Anyone who has the form open when you save has to read it again and tick the box again.
+  Have the wording reviewed by someone qualified before relying on it.</small></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if msg %}<p class="notice" role="status">{{ msg }}</p>{% endif %}
+
+<form method="post" action="/admin/terms" class="termsedit">
+  <label><strong>Checkbox sentence</strong> <small>(shown next to the tick box on the submission and edit forms; max {{ max_cb }} characters)</small>
+    <textarea name="checkbox_text" rows="4" maxlength="{{ max_cb }}" required>{{ checkbox }}</textarea></label>
+  <label><strong>Terms &amp; Conditions page</strong> <small>(the page the sentence links to; max {{ max_page }} characters)</small>
+    <textarea name="page_text" rows="26" maxlength="{{ max_page }}" required>{{ page }}</textarea></label>
+  <p><small><strong>Formatting:</strong> <code>## Heading</code> on its own line, <code>- item</code> lines for a bulleted list, <code>**bold**</code>,
+    <code>[link text](https://example.com)</code> or <code>[Terms](/terms)</code> for links (open in a new tab), a blank line between paragraphs, and
+    <code>{show_name}</code> for the show's name. Anything else is shown exactly as typed; HTML is not interpreted.</small></p>
+  <button class="txt" name="action" value="save">Save as a new version</button>
+  <button class="txt" name="action" value="preview" formnovalidate>Preview (not saved)</button>
+</form>
+<form method="post" action="/admin/terms" class="inline-form" data-confirm="Go back to the built-in default wording? Your current wording stays in the history.">
+  <input type="hidden" name="action" value="reset"><button class="txt">Reset to the default wording</button></form>
+
+{% if preview %}
+<h2>Preview (not saved)</h2>
+<div class="card"><label class="agree"><input type="checkbox" disabled> <span>{{ render_inline(checkbox, show_name) }}</span></label></div>
+<div class="card prose">{{ render_page(page, show_name) }}</div>
+{% endif %}
+
+<h2>History</h2>
+{% for r in history %}
+<details class="card"><summary><strong>{{ r.version }}</strong> &middot; saved {{ r.created_at.strftime('%Y-%m-%d %H:%M') }} UTC by {{ r.created_by or 'unknown' }}{{ ' · current' if loop.first }}</summary>
+  <p><label class="agree"><input type="checkbox" disabled> <span>{{ render_inline(r.checkbox_text, show_name) }}</span></label></p>
+  <div class="prose">{{ render_page(r.page_text, show_name) }}</div></details>
+{% else %}<p><small>No custom version saved yet: the built-in default wording is in use.</small></p>{% endfor %}
+<script src="/static/admin.js"></script>
+{% endblock %}

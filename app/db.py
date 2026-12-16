@@ -68,6 +68,18 @@ class Submission(Base):
         return config.TIERS[self.tier]["label"]
 
 
+class TermsRevision(Base):
+    """One saved wording of the terms (checkbox sentence + /terms page). The newest row is the current wording."""
+    __tablename__ = "terms_revisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version: Mapped[str] = mapped_column(String(20))
+    checkbox_text: Mapped[str] = mapped_column(Text, default="")
+    page_text: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+
+
 class Screening(Base):
     """One ChaosShield screening job / result. Kept separate from the submission's
     queue position, payment and moderation status."""

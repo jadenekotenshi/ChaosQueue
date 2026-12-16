@@ -81,7 +81,7 @@
     <span class="pill {{ show.state }}">Queue: {{ show.state|upper }}</span>
     <span class="pill">{{ 'Queue full: no new submissions' if show.total_full else ('Free submissions only (paid options off)' if not show.payments_enabled else ('Free queue full: paid only' if (show.free_full and not show.paid_only_manual) else ('Paid submissions only' if show.paid_only else 'Free + paid submissions'))) }}</span>
     <span class="pill">Free order: {{ 'random' if show.free_order == 'random' else 'first come' }}</span>
-    {% if is_admin %}<a class="pill" href="/admin/users">Users &amp; permissions</a>{% endif %}
+    {% if is_admin %}<a class="pill" href="/admin/users">Users &amp; permissions</a> <a class="pill" href="/admin/terms">Terms</a>{% endif %}
     {% if can_operate %}<a class="pill" href="/operator">Operator console (run the queue)</a>{% else %}<small>Queue controls are on the operator console.</small>{% endif %}
   </div>
 </div>

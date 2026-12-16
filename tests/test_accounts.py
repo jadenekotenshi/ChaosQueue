@@ -663,3 +663,125 @@ def test_transport_uses_the_button_artwork_and_the_site_has_a_favicon(operator_u
     r = anon.get("/favicon.ico")                                     # browsers ask for this exact path
     assert r.status_code == 200 and r.headers["content-type"] == "image/x-icon" and r.content[:4] == b"\x00\x00\x01\x00"
     assert 'rel="icon" href="/favicon.ico"' in anon.get("/").text and "apple-touch-icon" in anon.get("/queue").text
+
+
+# ------------------------------------------------- configurable terms & conditions
+@pytest.fixture()
+def tclean(monkeypatch):
+    def wipe():
+        s = d.SessionLocal(); s.query(d.TermsRevision).delete(); s.query(d.Submission).delete(); s.commit(); s.close()
+    wipe(); monkeypatch.setattr(config, "SUBMIT_MIN_INTERVAL_S", 0); yield; wipe()
+
+
+def _admin():
+    a = client(LAN); ok_login(a, "adm2", password=PW + "!"); return a
+
+
+def _form_post(c, version=None, title="song", agree="yes", **extra):
+    data = dict(name="Pat", email="", title=title, source_type="link", url="https://example.com/x", tier="free", agree=agree, **extra)
+    if version is not None:
+        data["terms_version"] = version
+    return c.post("/submit", data=data, headers=H, follow_redirects=False)
+
+
+def _terms_version(sub_title):
+    s = d.SessionLocal(); v = s.query(d.Submission).filter_by(title=sub_title).one().terms_version; s.close(); return v
+
+
+def test_default_wording_is_used_until_an_administrator_changes_it(tclean):
+    c = client(PUBLIC)
+    html = c.get("/").text
+    assert "I confirm that I created this music or have permission from the rights holders" in html
+    assert '<a href="/terms" target="_blank" rel="noopener noreferrer">Terms &amp; Conditions</a>.' in html
+    assert 'name="terms_version" value="2026-12-12"' in html
+    page = c.get("/terms").text
+    assert "Version 2026-12-12" in page and "1. Permission to share" in page and "Photosensitivity &amp; accessibility" in page
+    assert "<strong>and in its archived replay</strong>" in page and "<li>Original music" in page and config.SHOW_NAME in page
+    assert _form_post(c, "2026-12-12").status_code == 303 and _terms_version("song") == "2026-12-12"
+
+
+def test_administrator_edits_terms_and_each_submission_records_its_version(tclean):
+    c, a = client(PUBLIC), _admin()
+    old = _form_post(c, title="before"); assert old.status_code == 303
+    r = a.post("/admin/terms", data={"action": "save", "checkbox_text": "I own this and accept the [house rules](/terms).",
+                                     "page_text": "## Rules\n\n- be kind\n- no strobes\n\nWelcome to {show_name}."}, headers=H,
+               follow_redirects=False)
+    assert r.status_code == 303 and "Saved%20as%20version" in r.headers["location"]
+    html = c.get("/").text
+    assert "I own this and accept the" in html and "I confirm that I created" not in html
+    ver = html.split('name="terms_version" value="')[1].split('"')[0]
+    assert ver != "2026-12-12"
+    page = c.get("/terms").text
+    assert f"Version {ver}" in page and "<h2>Rules</h2>" in page and "<li>be kind</li>" in page and f"Welcome to {config.SHOW_NAME}." in page
+    assert _form_post(c, ver, title="after").status_code == 303
+    assert (_terms_version("before"), _terms_version("after")) == ("2026-12-12", ver)         # each keeps what it agreed to
+    sub = d.SessionLocal(); tok = sub.query(d.Submission).filter_by(title="after").one().edit_token; sub.close()
+    assert "I own this and accept the" in c.get(f"/s/{tok}/edit").text                       # the edit form uses it too
+    hist = a.get("/admin/terms").text
+    assert ver in hist and "I own this and accept the" in hist.split("History")[1]            # the new version is in the history
+
+
+def test_terms_text_is_escaped_and_only_safe_links_are_made(tclean):
+    c, a = client(PUBLIC), _admin()
+    a.post("/admin/terms", data={"action": "save", "page_text": "## <b>H</b>\n\nHello",
+        "checkbox_text": "<script>alert(1)</script> [js](javascript:alert(1)) [proto](//evil.test/x) "
+                         "[ok](https://example.com/a?b=1&c=2) [site](/terms) **bold** <img src=x onerror=alert(1)>"}, headers=H)
+    html = c.get("/").text
+    assert "<script>alert" not in html and "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+    assert "<img src=x" not in html and "&lt;img src=x onerror=alert(1)&gt;" in html
+    assert 'href="javascript' not in html and 'href="//evil' not in html
+    assert '<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">ok</a>' in html
+    assert '<a href="/terms" target="_blank" rel="noopener noreferrer">site</a>' in html and "<strong>bold</strong>" in html
+    assert "&lt;b&gt;H&lt;/b&gt;" in c.get("/terms").text and "<b>H</b>" not in c.get("/terms").text
+
+
+def test_a_form_opened_before_the_terms_changed_must_be_read_and_ticked_again(tclean):
+    c, a = client(PUBLIC), _admin()
+    v1 = c.get("/").text.split('name="terms_version" value="')[1].split('"')[0]
+    a.post("/admin/terms", data={"action": "save", "checkbox_text": "New sentence.", "page_text": "New page."}, headers=H)
+    r = c.post("/submit", data=dict(name="Pat", title="stale", source_type="link", url="https://example.com/x", tier="free",
+                                    agree="yes", terms_version=v1), headers=H)
+    assert r.status_code == 400 and "terms were just updated" in r.text and "New sentence." in r.text
+    s = d.SessionLocal(); assert s.query(d.Submission).filter_by(title="stale").count() == 0; s.close()   # nothing stored
+    v2 = r.text.split('name="terms_version" value="')[1].split('"')[0]
+    assert v2 != v1 and _form_post(c, v2, title="fresh").status_code == 303 and _terms_version("fresh") == v2
+
+
+def test_only_administrators_can_open_or_change_the_terms(tclean):
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+    s = d.SessionLocal()
+    if not s.query(d.User).filter_by(username="op1").first():
+        accounts.create_user(s, "op1", PW + "!", "operator")
+    s.close()
+    op = client(LAN); ok_login(op, "op1")
+    for who in (client(PUBLIC), m, op):
+        assert who.get("/admin/terms", follow_redirects=False).status_code in (303, 401, 403)
+        r = who.post("/admin/terms", data={"action": "save", "checkbox_text": "x", "page_text": "y"}, headers=H, follow_redirects=False)
+        assert r.status_code in (303, 401, 403) and (r.status_code != 303 or "/login" in r.headers["location"])
+    assert client(PUBLIC).get("/").text.count("I confirm that I created") == 1                 # nothing changed
+    pub_admin = client(PUBLIC)
+    assert login(pub_admin, "adm2", PW + "!").status_code == 401                              # admin pages are LAN-only
+
+
+def test_terms_editor_validation_preview_unchanged_and_reset(tclean):
+    c, a = client(PUBLIC), _admin()
+    assert a.get("/admin/terms").status_code == 200
+    for cb, pg in (("", "page"), ("sentence", ""), ("x" * 1001, "page"), ("sentence", "y" * 20001), ("   ", "page")):
+        r = a.post("/admin/terms", data={"action": "save", "checkbox_text": cb, "page_text": pg}, headers=H)
+        assert r.status_code == 400 and 'role="alert"' in r.text
+    s = d.SessionLocal(); assert s.query(d.TermsRevision).count() == 0; s.close()
+    r = a.post("/admin/terms", data={"action": "preview", "checkbox_text": "Preview sentence **x**", "page_text": "## P\n\nbody"}, headers=H)
+    assert r.status_code == 200 and "Preview (not saved)" in r.text and "<strong>x</strong>" in r.text
+    s = d.SessionLocal(); assert s.query(d.TermsRevision).count() == 0; s.close()
+    assert "I confirm that I created" in c.get("/").text                                       # preview changed nothing
+    a.post("/admin/terms", data={"action": "save", "checkbox_text": "Custom.", "page_text": "Custom page."}, headers=H)
+    r = a.post("/admin/terms", data={"action": "save", "checkbox_text": "Custom.", "page_text": "Custom page."}, headers=H, follow_redirects=False)
+    assert "No%20changes" in r.headers["location"]
+    s = d.SessionLocal(); assert s.query(d.TermsRevision).count() == 1; s.close()
+    r = a.post("/admin/terms", data={"action": "reset"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and "I confirm that I created" in c.get("/").text
+    assert 'name="terms_version" value="2026-12-12"' in c.get("/").text and "Version 2026-12-12" in c.get("/terms").text
+    r = a.post("/admin/terms", data={"action": "reset"}, headers=H, follow_redirects=False)
+    assert "Already%20using%20the%20default" in r.headers["location"]
+    hist = a.get("/admin/terms").text
+    assert "Custom." in hist and "I confirm that I created" in hist                           # both stay in the history

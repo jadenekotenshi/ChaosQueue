@@ -124,3 +124,8 @@ form.rowform{margin:0}
 button.rowbtn{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:1px solid transparent;border-radius:8px;padding:.2rem .4rem;font:inherit;cursor:pointer}
 button.rowbtn:hover,button.rowbtn:focus-visible{background:#2a1245;border-color:var(--acc);outline:none}
 .playhint{margin-left:.6rem;color:#7ee2a8;font-weight:800;font-size:.85rem;white-space:nowrap}
+
+/* terms editor */
+form.termsedit textarea{width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9rem;line-height:1.4}
+form.termsedit label{display:block;margin-bottom:.8rem}
+details.card summary{cursor:pointer}

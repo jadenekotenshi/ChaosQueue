@@ -42,7 +42,8 @@
     </div>
   </fieldset>
   <label class="agree"><input type="checkbox" name="agree" value="yes" required>
-    <span>I confirm that I created this music or have permission from the rights holders to have it played on the livestream and its replay, that it has no flashing/strobing visuals, and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.</span></label>
+    <input type="hidden" name="terms_version" value="{{ terms.version }}">
+    <span>{{ terms_checkbox }}</span></label>
   <p><small>Every submission is reviewed by a moderator before it is queued. {% if show.payments_enabled %}Paid skips are non-refundable, but if your song can't be played you can fix or replace it without paying again.{% else %}If your song can't be played you can fix or replace it.{% endif %}</small></p>
   <button type="submit" class="imgbtn submit"><img src="/static/img/submit_a_song.png" alt="Submit a song"></button>
   </fieldset>

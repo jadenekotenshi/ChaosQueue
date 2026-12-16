@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, config, db as dbmod, export, payments, queues, shows
+from . import terms as terms_mod
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
 
@@ -332,9 +333,25 @@ def source_fields(source_type: str, url: str, stored: str, original: str, sub: S
     raise ValueError("Please choose link or file.")
 
 
-def check_terms(agree: str) -> None:
+def check_terms(agree: str, posted_version: str, db: Session) -> str:
+    """Return the terms version the person agreed to. The form carries the version it showed; if an administrator
+    changed the terms since, refuse so the person re-reads them and ticks the box again."""
+    cur = terms_mod.current(db)
+    if posted_version and posted_version != cur.version:
+        raise ValueError("The terms were just updated. Please read them again and tick the box to agree.")
     if agree != "yes":
         raise ValueError("Please confirm you have permission to share this music and agree to the terms.")
+    return cur.version
+
+
+def _terms_ctx(db: Session) -> dict:
+    t = terms_mod.current(db)
+    return {"terms": t, "terms_checkbox": terms_mod.render_inline(t.checkbox, config.SHOW_NAME)}
+
+
+def _edit_page(request, db, sub, error=None, status=200):
+    return templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": error, **_terms_ctx(db)},
+                                      status_code=status)
 
 
 def remove_file(name: str) -> None:
@@ -345,7 +362,8 @@ def remove_file(name: str) -> None:
 def _submit_page(request, db, error=None, form=None, status=200):
     return templates.TemplateResponse(
         request, "submit.html",
-        {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": config.available_tiers()},
+        {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": config.available_tiers(),
+         **_terms_ctx(db)},
         status_code=status)
 
 
@@ -355,8 +373,9 @@ def home(request: Request, db: Session = Depends(get_db)):
 
 
 @app.get("/terms")
-def terms(request: Request):
-    return templates.TemplateResponse(request, "terms.html", {})
+def terms(request: Request, db: Session = Depends(get_db)):
+    t = terms_mod.current(db)
+    return templates.TemplateResponse(request, "terms.html", {"t": t, "body": terms_mod.render_page(t.page, config.SHOW_NAME)})
 
 
 @app.post("/submit")
@@ -372,6 +391,7 @@ async def submit(
     url: str = Form(""),
     tier: str = Form("free"),
     agree: str = Form(""),
+    terms_version: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
     form = dict(name=name, email=email, title=title, artist=artist, note=note,
@@ -402,7 +422,7 @@ async def submit(
             raise ValueError("An email address is required for paid options (for your receipt).")
         if not name.strip():
             raise ValueError("Please enter your name.")
-        check_terms(agree)
+        agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
             stored, original = await save_upload(audio)
         url, stored, original = source_fields(source_type, url, stored, original, None)
@@ -424,7 +444,7 @@ async def submit(
         price_cents=price,
         payment_status="pending" if price else "none",
         terms_accepted_at=utcnow(),
-        terms_version=config.TERMS_VERSION,
+        terms_version=agreed,
         show_id=shows.current_id(db),
     )
     db.add(sub)
@@ -476,20 +496,20 @@ def edit_page(token: str, request: Request, db: Session = Depends(get_db)):
     sub = get_by_token(db, token)
     if not can_edit(db, sub):
         raise HTTPException(409, "This submission can no longer be edited.")
-    return templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": None})
+    return _edit_page(request, db, sub)
 
 
 @app.post("/s/{token}/edit")
 async def edit_submit(
     token: str, request: Request, db: Session = Depends(get_db),
     title: str = Form(""), artist: str = Form(""), note: str = Form(""),
-    source_type: str = Form(...), url: str = Form(""), agree: str = Form(""),
+    source_type: str = Form(...), url: str = Form(""), agree: str = Form(""), terms_version: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
     too_soon = throttle_submission(request)
     sub = get_by_token(db, token)
     if too_soon and sub is not None:
-        resp = templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": too_soon}, status_code=429)
+        resp = _edit_page(request, db, sub, too_soon, 429)
         resp.headers["Retry-After"] = str(config.SUBMIT_MIN_INTERVAL_S)
         return resp
     if too_soon:
@@ -499,12 +519,12 @@ async def edit_submit(
     stored = original = ""
     old_file = sub.file_name
     try:
-        check_terms(agree)
+        agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
             stored, original = await save_upload(audio)
         url, f_name, f_orig = source_fields(source_type, url, stored, original, sub)
     except ValueError as e:
-        return templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": str(e)}, status_code=400)
+        return _edit_page(request, db, sub, str(e), 400)
     sub.title, sub.artist, sub.note = title.strip()[:200], artist.strip()[:200], note.strip()[:2000]
     sub.source_type, sub.url, sub.file_name, sub.original_filename = source_type, url, f_name, f_orig
     # Any edit goes back through moderation (and out of the queue if it was approved)
@@ -512,7 +532,7 @@ async def edit_submit(
     sub.warning, sub.warning_note = 0, ""
     sub.edit_count += 1
     sub.updated_at = utcnow()
-    sub.terms_accepted_at, sub.terms_version = utcnow(), config.TERMS_VERSION
+    sub.terms_accepted_at, sub.terms_version = utcnow(), agreed
     db.commit()
     if f_name and f_name != old_file:
         shield_jobs.enqueue(db, sub)  # new media => new screening (old result no longer applies)
@@ -919,6 +939,42 @@ def operator_open_link(sub_id: int, request: Request, db: Session = Depends(get_
     log.info("operator %s opened the link of submission %s", me.username, sub.id)
     return RedirectResponse(sub.url, status_code=303,
                             headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+
+
+def _terms_admin_page(request, db, me, error="", msg="", checkbox=None, page=None, preview=False, status=200):
+    cur = terms_mod.current(db)
+    cb = cur.checkbox if checkbox is None else checkbox
+    pg = cur.page if page is None else page
+    ctx = {"me": me, "is_admin": True, "cur": cur, "error": error, "msg": msg, "checkbox": cb, "page": pg,
+           "history": terms_mod.history(db), "preview": preview, "render_inline": terms_mod.render_inline,
+           "render_page": terms_mod.render_page, "show_name": config.SHOW_NAME,
+           "default_cb": terms_mod.DEFAULT_CHECKBOX, "max_cb": terms_mod.MAX_CHECKBOX, "max_page": terms_mod.MAX_PAGE}
+    return templates.TemplateResponse(request, "terms_admin.html", ctx, status_code=status)
+
+
+@app.get("/admin/terms")
+def terms_admin(request: Request, msg: str = "", db: Session = Depends(get_db), me=Depends(require_admin)):
+    return _terms_admin_page(request, db, me, msg=msg[:200])
+
+
+@app.post("/admin/terms")
+def terms_admin_save(request: Request, action: str = Form("save"), checkbox_text: str = Form(""),
+                     page_text: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
+    """save: new revision | preview: show it without saving | reset: back to the built-in wording."""
+    if action == "reset":
+        _, note = terms_mod.reset(db, me.username)
+        log.warning("administrator %s reset the terms to the default wording", me.username)
+        return RedirectResponse("/admin/terms?msg=" + quote(note or "Reset to the default wording."), status_code=303)
+    err = terms_mod.validate(checkbox_text, page_text)
+    if err:
+        return _terms_admin_page(request, db, me, error=err, checkbox=checkbox_text, page=page_text, status=400)
+    if action == "preview":
+        return _terms_admin_page(request, db, me, checkbox=checkbox_text, page=page_text, preview=True)
+    t, note = terms_mod.save(db, checkbox_text, page_text, me.username)
+    if t is not None and not note:
+        log.warning("administrator %s saved new terms, version %s", me.username, t.version)
+        note = f"Saved as version {t.version}."
+    return RedirectResponse("/admin/terms?msg=" + quote(note), status_code=303)
 
 
 @app.post("/admin/shuffle", dependencies=[Depends(require_operator)])

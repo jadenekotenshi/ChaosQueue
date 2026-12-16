@@ -19,7 +19,8 @@
   <label>Note for the host <small>(optional)</small>
     <textarea name="note" rows="3" maxlength="2000">{{ sub.note }}</textarea></label>
   <label class="agree"><input type="checkbox" name="agree" value="yes" required>
-    <span>I confirm that I created this music or have permission from the rights holders to have it played on the livestream and its replay, that it has no flashing/strobing visuals, and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.</span></label>
+    <input type="hidden" name="terms_version" value="{{ terms.version }}">
+    <span>{{ terms_checkbox }}</span></label>
   <button type="submit">Save and send for review</button>
 </form>
 <p><a href="/s/{{ sub.edit_token }}">Cancel</a></p>

@@ -84,3 +84,12 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   moderator approves a song, or when the console loads). Next track still moves on as before. A song with a
   flashing-lights warning, or one that has no safe media yet, is never started automatically: it waits for the
   operator. `AUTO_START_QUEUE=0` in `.env` turns auto-start off.
+
+## Terms & conditions (editable)
+Administrators edit the wording at **Terms** (`/admin/terms`): the sentence next to the checkbox on the submission and
+edit forms, and the full `/terms` page. The built-in default wording is used until a change is saved. Every save is a
+new **version** (kept in a history, with who saved it); each submission records the version its submitter agreed to
+(it is in the exports as "Terms version"). Someone who had the form open when the terms changed has to read it again
+and tick the box again. **Reset** returns to the default wording and keeps the custom one in the history. The text is
+always HTML-escaped: `## Heading`, `- list items`, `**bold**`, `[links](https://...)` and `{show_name}` are the only
+formatting. Have the wording reviewed by someone qualified.
