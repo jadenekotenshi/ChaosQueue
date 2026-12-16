@@ -162,9 +162,13 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
-       "media-src 'self'; connect-src 'self'; form-action 'self'; "
-       "base-uri 'none'; frame-ancestors 'none'")
+def content_security_policy() -> str:
+    """The submit form POSTs to us and we redirect to Stripe Checkout, which browsers treat as a form submission to
+    another origin, so form-action must name it (only in Stripe mode, and only that one host)."""
+    form_action = "'self' https://checkout.stripe.com" if config.PAYMENT_MODE == "stripe" else "'self'"
+    return ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            f"media-src 'self'; connect-src 'self'; form-action {form_action}; "
+            "base-uri 'none'; frame-ancestors 'none'")
 
 
 @app.middleware("http")
@@ -181,7 +185,7 @@ async def security(request: Request, call_next):
         except ValueError:
             return Response("Bad request", status_code=400)
     resp = await call_next(request)
-    resp.headers["Content-Security-Policy"] = CSP
+    resp.headers["Content-Security-Policy"] = content_security_policy()
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers.setdefault("Referrer-Policy", "same-origin")      # a route may set a stricter one (e.g. link redirects)

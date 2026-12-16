@@ -1005,3 +1005,31 @@ def test_startup_refuses_stripe_mode_without_keys(monkeypatch):
     with pytest.raises(RuntimeError, match="STRIPE_WEBHOOK_SECRET"):
         with TestClient(main.app):
             pass
+
+
+def test_csp_lets_the_form_redirect_to_stripe_checkout_only_in_stripe_mode(monkeypatch):
+    c = client(PUBLIC)
+    for mode in ("off", "mock"):
+        monkeypatch.setattr(config, "PAYMENT_MODE", mode)
+        assert "form-action 'self';" in c.get("/").headers["content-security-policy"]
+    _stripe_on(monkeypatch)
+    csp = c.get("/").headers["content-security-policy"]
+    assert "form-action 'self' https://checkout.stripe.com;" in csp
+    assert "script-src 'self';" in csp and "frame-ancestors 'none'" in csp and "default-src 'none'" in csp   # nothing else loosened
+    assert csp.count("stripe") == 1
+
+
+def test_paid_submit_redirects_to_stripe_checkout(operator_user, qclean, monkeypatch):
+    from app import payments
+    _stripe_on(monkeypatch)
+    class Fake:
+        id, url = "cs_test_fake1", "https://checkout.stripe.com/c/pay/cs_test_fake1"
+    monkeypatch.setattr(payments.stripe.checkout.Session, "create", staticmethod(lambda **kw: Fake()))
+    r = client(PUBLIC).post("/submit", data=dict(name="Pat", email="pat@example.test", title="paid song", source_type="link",
+                            url="https://example.com/x", tier="skip", agree="yes", terms_version="2026-12-12"), headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == Fake.url
+    s = d.SessionLocal(); sub = s.query(d.Submission).filter_by(title="paid song").one()
+    assert (sub.payment_status, sub.price_cents, sub.stripe_session_id) == ("pending", 700, "cs_test_fake1"); s.close()
+    r = client(PUBLIC).post("/submit", data=dict(name="Pat", title="no email", source_type="link", url="https://example.com/y",
+                            tier="skip", agree="yes", terms_version="2026-12-12"), headers=H)
+    assert r.status_code == 400                                                                   # email is required for a paid tier

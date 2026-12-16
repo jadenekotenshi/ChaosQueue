@@ -40,6 +40,11 @@ Repeat steps 1-3 in **Live mode** (separate keys, a separate webhook endpoint an
 small purchase and refund. Check the Terms wording about paid skips (`/admin/terms`) and your Stripe business and
 payout details first. Leave `ALLOW_MOCK_PAYMENTS` unset.
 
+## If "Submit a song" does nothing on a paid submission
+The page's security policy (`form-action`) must allow the redirect to `https://checkout.stripe.com`; the app adds it
+automatically when `PAYMENT_MODE=stripe` (and only then). If it ever regresses, the browser console says
+"Sending form data ... violates ... form-action".
+
 ## If a payment goes through but the song stays "awaiting payment"
 That means the webhook did not arrive or did not verify: look at the endpoint's recent deliveries in Stripe, and at
 `docker compose logs app`. Fix the cause and use **Resend** on the event in Stripe; it is safe to deliver twice.
