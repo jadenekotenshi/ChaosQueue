@@ -58,3 +58,7 @@ body.nolabel #up ol{margin-top:0}
 
 /* split views fill their Browser Source (e.g. 800x600): resize the source in OBS and the panel follows */
 body[data-view=queue] #panel, body[data-view=now] #panel{width:calc(100vw - 64px)}
+
+/* alerts view: the popup sits centred in its own Browser Source (e.g. 800x600), whatever its size.
+   Still a slow opacity fade only (PHOTOSENSITIVITY: no flashing, blinking or looping). */
+body[data-view=alerts] #popup{left:20px;right:20px;top:50%;width:auto;margin:0;transform:translateY(-50%);box-sizing:border-box}

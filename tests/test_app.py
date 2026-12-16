@@ -326,3 +326,10 @@ def test_queueoverlay_is_the_short_address_for_the_queue_view(c):
     js = c.get("/static/overlay.js").text
     assert "q.get('view') || document.body.dataset.defaultView" in js      # ?view= still overrides
 
+
+def test_now_and_alert_overlays_have_their_own_short_addresses(c):
+    assert 'data-default-view="now"' in c.get("/nowoverlay").text
+    assert 'data-default-view="alerts"' in c.get("/alertoverlay").text
+    css = c.get("/static/overlay.css").text
+    assert "body[data-view=alerts] #popup" in css
+

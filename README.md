@@ -30,6 +30,14 @@ Everyone must tick the rights/permissions attestation and agree to `/terms` (ver
 ## OBS overlay
 In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 1920, height 1080 (the page background is transparent). It polls every 3 s and shows **Now playing** (the head of the queue, until a moderator presses Next track) and **Up next**. Like Nero, it can be split into separate Browser Sources with `?view=`: `queue` (the upcoming song order only, e.g. `/overlay?view=queue&maxItems=3`; the short form `/queueoverlay` is the same thing and takes the same options, e.g. `/queueoverlay?maxItems=10`), `now` (now playing and the flashing-lights warning), `alerts` (only the skip popups), or `all` (the default, everything together). The `queue` and `now` views fill whatever size you give the Browser Source (800x600 fits ten rows); the popup only appears in `alerts` and `all`. Other options: `?count=5` or `?maxItems=5` (0-10 queue rows), `?label=0` (hide the "UP NEXT" heading), `?pos=right`, `?scale=1.25`, `?popup=0`. When a Skip / Priority Skip is approved, a popup announces it for 7 s (slow fade only: no flashing, for photosensitivity). A status chip shows when the queue is closed, paid-only or ended. It is public but only shows title, artist, submitter name and tier of approved songs.
 
+**Three separate 800x600 sources, like Nero** (each short address takes the same options as `/overlay`):
+
+| Source | Address | Shows |
+|---|---|---|
+| Queue | `/queueoverlay` | upcoming song order |
+| Now playing | `/nowoverlay` | the song on now, its flashing-lights warning, and the queue-closed / paid-only / ended chip |
+| Alerts | `/alertoverlay` | the Skip / Priority Skip popup (slow fade only), centred in its source; appears when a moderator approves a paid song |
+
 ## Branding
 Button/header art lives in `app/static/img/` (supplied pack). `hold` = close queue, `pause` = paid only, `end_show` = end show; `skip` / `priority_skip` are used on the tier cards and overlay popup.
 

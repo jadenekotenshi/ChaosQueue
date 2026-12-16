@@ -525,6 +525,18 @@ def queue_overlay(request: Request):
     return templates.TemplateResponse(request, "overlay.html", {"default_view": "queue"})
 
 
+@app.get("/nowoverlay")
+def now_overlay(request: Request):
+    """Now-playing card only (with the flashing-lights warning and status chip); same as /overlay?view=now."""
+    return templates.TemplateResponse(request, "overlay.html", {"default_view": "now"})
+
+
+@app.get("/alertoverlay")
+def alert_overlay(request: Request):
+    """Skip / Priority Skip popup only; same as /overlay?view=alerts."""
+    return templates.TemplateResponse(request, "overlay.html", {"default_view": "alerts"})
+
+
 # ---------------------------------------------------------------- payments
 def _mock_pay_guard(request: Request) -> None:
     """Fake payments are never available to the public internet, whatever the configuration."""
