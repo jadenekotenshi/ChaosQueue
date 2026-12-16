@@ -333,3 +333,109 @@ def test_now_and_alert_overlays_have_their_own_short_addresses(c):
     css = c.get("/static/overlay.css").text
     assert "body[data-view=alerts] #popup" in css
 
+
+def test_one_submission_per_five_seconds_per_visitor(c, monkeypatch):
+    from app.main import burst_limiter
+    from app import config as cfg
+    monkeypatch.setattr(cfg, "SUBMIT_MIN_INTERVAL_S", 5)
+    burst_limiter.hits.clear()
+    assert sub(c, title="first").status_code == 303
+    r = sub(c, title="second one")                                    # immediately again: refused, nicely
+    assert r.status_code == 429 and "Please wait 5 seconds" in r.text and "second one" in r.text   # entries kept
+    assert r.headers["retry-after"] == "5"
+    assert len(__import__("app.db", fromlist=["x"]).SessionLocal().query(d.Submission).all()) == 1   # nothing stored
+    other = TestClient(app, base_url="http://localhost:8000", client=("203.0.113.77", 50000))
+    assert other.post("/submit", data=dict(name="B", email="", title="T", artist="", source_type="link",
+                                           url="https://example.com/y", tier="free", agree="yes"),
+                      headers=H, follow_redirects=False).status_code == 303          # another visitor is unaffected
+    burst_limiter.hits.clear()                                        # five seconds later
+    assert sub(c, title="third").status_code == 303
+    monkeypatch.setattr(cfg, "SUBMIT_MIN_INTERVAL_S", 0)              # 0 switches the burst limit off
+    assert sub(c, title="a").status_code == 303 and sub(c, title="b").status_code == 303
+    burst_limiter.hits.clear()
+
+
+
+# ------------------------------------------------------------- queue length limits
+def set_limits(c, free_max="", max_queue=""):
+    return c.post("/admin/limits", data={"free_max": free_max, "max_queue": max_queue}, headers=H, follow_redirects=False)
+
+
+def test_limits_default_to_unlimited(c):
+    from app import queues
+    s = d.SessionLocal()
+    try:
+        assert queues.limits(s) == (0, 0)
+        st = queues.show_state(s)
+        assert not st["free_full"] and not st["total_full"] and st["paid_only"] is False
+    finally:
+        s.close()
+    for i in range(4):                                  # nothing is ever refused while unlimited
+        assert sub(c, title=f"t{i}").status_code == 303
+
+
+def test_free_queue_full_makes_the_queue_paid_only_and_reopens(c):
+    mod(c)
+    assert set_limits(c, free_max="2").status_code == 303
+    a, _ = make(c, title="one"); b, _ = make(c, title="two")       # both free: 2 of 2 (awaiting moderation counts)
+    r = sub(c, title="three")
+    assert r.status_code == 400 and "free queue is full" in r.text and "three" in r.text    # entries kept
+    s = d.SessionLocal()
+    from app import queues
+    try:
+        st = queues.show_state(s)
+        assert st["free_full"] and st["paid_only"] and not st["paid_only_manual"] and st["free_used"] == 2
+    finally:
+        s.close()
+    paid, _ = make(c, tier="skip", title="paid one")                # paid options stay open while free is full
+    assert row(paid).status == "pending"
+    assert "free queue is full" in c.get("/").text or "Free queue full" in c.get("/").text
+    assert c.post(f"/admin/{a}/reject", data={"note": "no"}, headers=H, follow_redirects=False).status_code == 303   # frees a slot
+    assert sub(c, title="three").status_code == 303                 # reopened by itself
+    assert "FREE QUEUE FULL" not in c.get("/overlay/data").text
+
+
+def test_total_queue_full_refuses_everything_without_charging(c):
+    mod(c)
+    set_limits(c, max_queue="2")
+    make(c, title="one"); make(c, tier="skip", title="two")
+    s = d.SessionLocal(); n = s.query(d.Submission).count(); s.close()
+    for tier in ("free", "skip", "super"):
+        r = sub(c, tier=tier, title="late", email="a@b.c")
+        assert r.status_code == 400 and "queue is full" in r.text, tier
+    s = d.SessionLocal(); assert s.query(d.Submission).count() == n; s.close()       # nothing stored, nothing to pay
+    assert "total_full" in c.get("/overlay/data").text and '"total_full":true' in c.get("/overlay/data").text.replace(" ", "")
+
+
+def test_unpaid_checkouts_do_not_fill_the_queue_and_limits_validate(c):
+    mod(c)
+    set_limits(c, max_queue="1")
+    unpaid, _ = make(c, tier="skip", pay=False, title="abandoned")    # created but never paid
+    assert row(unpaid).payment_status == "pending"
+    assert sub(c, title="real").status_code == 303                     # the unpaid one holds no slot
+    r = set_limits(c, free_max="lots")
+    assert "error=" in r.headers["location"]
+    assert set_limits(c, free_max="20000").headers["location"].startswith("/operator?error=")
+    assert set_limits(c, free_max="", max_queue="").status_code == 303   # blank = back to the .env default (unlimited)
+    s = d.SessionLocal()
+    from app import queues
+    try:
+        assert queues.limits(s) == (0, 0)
+    finally:
+        s.close()
+
+
+def test_env_defaults_and_operator_only(c, monkeypatch):
+    from app import config as cfg, queues
+    monkeypatch.setattr(cfg, "FREE_QUEUE_MAX", 7); monkeypatch.setattr(cfg, "MAX_QUEUE_LENGTH", 9)
+    s = d.SessionLocal()
+    try:
+        assert queues.limits(s) == (7, 9)                              # blank setting -> .env starting value
+    finally:
+        s.close()
+    assert c.post("/admin/limits", data={"free_max": "1"}, headers=H, follow_redirects=False).status_code in (303, 401, 403)
+    s = d.SessionLocal()
+    try:
+        assert queues.limits(s) == (7, 9)                              # an anonymous visitor changed nothing
+    finally:
+        s.close()

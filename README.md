@@ -38,6 +38,13 @@ In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 19
 | Now playing | `/nowoverlay` | the song on now, its flashing-lights warning, and the queue-closed / paid-only / ended chip |
 | Alerts | `/alertoverlay` | the Skip / Priority Skip popup (slow fade only), centred in its source; appears when a moderator approves a paid song |
 
+## Queue limits and spam protection
+- **One submission per 5 seconds per visitor** (and the existing 6 per 10 minutes). A visitor who submits again too soon sees "Please wait 5 seconds..." with their entries kept; nothing is stored. Change it with `SUBMIT_MIN_INTERVAL_S` (0 = off). This limits submissions per visitor, not total traffic or upload bandwidth: also add a Cloudflare rate-limiting rule on `/submit` (see the Cloudflare guide).
+- **Free queue max / Total queue max** (operator console -> *Queue limits*; 0 = unlimited, the default; starting values from `FREE_QUEUE_MAX` and `MAX_QUEUE_LENGTH` in `.env`; a blank field goes back to the `.env` value). "Waiting" means songs awaiting moderation, sent back for edits, or queued; paid songs not yet paid for take no slot.
+  - **Free queue full:** the queue becomes paid-only by itself and new free submissions get "The free queue is full right now"; Skip and Priority Skip stay open. It reopens on its own as songs play or are rejected. The paid-only button then reads "Free queue full: paid only for now"; clicking it keeps paid-only on until you allow free again.
+  - **Total queue full:** every new submission (free and paid) is refused before any payment is taken.
+  - The overlay chip reads "FREE QUEUE FULL: PAID ONLY" or "QUEUE FULL". Limits are checked when a submission arrives, so a few simultaneous submissions can slightly overshoot.
+
 ## Branding
 Button/header art lives in `app/static/img/` (supplied pack). `hold` = close queue, `pause` = paid only, `end_show` = end show; `skip` / `priority_skip` are used on the tier cards and overlay popup.
 

@@ -407,3 +407,22 @@ def test_paid_only_is_one_two_state_image_button(operator_user):
     assert 'value="paid_only_off"' in on and 'aria-pressed="true"' in on and "Click: allow free again" in on
     assert on.count("/static/img/pause.png") == 0                    # the old pause art is no longer used here
     o.post("/admin/settings", data={"action": "paid_only_off"}, headers=H)
+
+
+def test_reshuffle_button_confirms_it_was_clicked(operator_user):
+    from app import db as dbm
+    s = d.SessionLocal(); dbm.set_setting(s, "last_shuffle", ""); dbm.set_setting(s, "free_order", "fifo"); s.close()
+    o = op_login()
+    before = o.get("/operator").text
+    assert "Reshuffle free queue" in before and "Last reshuffled" not in before
+    assert o.post("/admin/shuffle", headers=H, follow_redirects=False).headers["location"] == "/operator#controls"   # lands on the controls, not the page top
+    after = o.get("/operator").text
+    assert "✓ Free queue reshuffled" in after and 'class="txt done"' in after
+    assert "Last reshuffled just now" in after and "no visible change while the free order is first-come" in after
+    s = d.SessionLocal(); dbm.set_setting(s, "free_order", "random"); s.close()
+    assert "no visible change" not in o.get("/operator").text
+    from datetime import timedelta
+    s = d.SessionLocal(); dbm.set_setting(s, "last_shuffle", (dbm.utcnow() - timedelta(seconds=90)).isoformat()); s.close()
+    later = o.get("/operator").text
+    assert "Last reshuffled 1 min ago" in later and "✓ Free queue reshuffled" not in later and "Reshuffle free queue" in later
+    s = d.SessionLocal(); dbm.set_setting(s, "free_order", "fifo"); s.close()

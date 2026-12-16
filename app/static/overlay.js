@@ -65,6 +65,8 @@ function render(d) {
   const st = $('status');
   const msg = d.show.state === 'closed' ? 'QUEUE CLOSED'
             : d.show.state === 'ended' ? 'SHOW HAS ENDED'
+            : d.show.total_full ? 'QUEUE FULL'
+            : (d.show.free_full && !d.show.paid_only_manual) ? 'FREE QUEUE FULL: PAID ONLY'
             : d.show.paid_only ? 'PAID SUBMISSIONS ONLY' : '';
   st.textContent = msg; st.hidden = !msg;
   panel.hidden = false;

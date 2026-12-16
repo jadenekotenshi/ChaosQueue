@@ -4,7 +4,7 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if show.state == 'closed' %}<div class="notice">The queue is closed for the moment. Check back soon!</div>
 {% elif show.state == 'ended' %}<div class="notice">Tonight's show has ended. Thanks for joining the chaos!</div>
-{% elif show.paid_only %}<div class="notice">Free submissions are paused right now &mdash; Skip and Priority Skip are still open.</div>{% endif %}
+{% elif show.total_full %}<div class="notice">The queue is full right now &mdash; please try again after a few songs have played.</div>{% elif show.free_full and not show.paid_only_manual %}<div class="notice">The free queue is full right now &mdash; Skip and Priority Skip are still open.</div>{% elif show.paid_only %}<div class="notice">Free submissions are paused right now &mdash; Skip and Priority Skip are still open.</div>{% endif %}
 {% set closed = show.state != 'open' %}
 {% set chosen = form.tier or ('skip' if show.paid_only else 'free') %}
 <form method="post" action="/submit" enctype="multipart/form-data" class="card">

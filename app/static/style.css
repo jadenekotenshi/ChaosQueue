@@ -106,3 +106,9 @@ header nav{align-items:center}
 /* two-state paid-only toggle (square art) */
 .imgbtn.toggle img{height:88px;width:88px}
 .imgbtn.toggle[aria-pressed=true]{outline:2px solid #ffcc4d;outline-offset:2px;border-radius:14px}
+
+/* clicked-state feedback: static highlight, no animation */
+button.txt.done{background:#2e7d4f;color:#fff;outline:2px solid #7ee2a8;outline-offset:2px}
+small.shuffled{color:#9a95ad}
+form.shuffle-form{display:inline-block;vertical-align:top}form.shuffle-form small.shuffled{display:block;margin-top:.3rem}
+form.limits-form{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.8rem 0}form.limits-form input[type=number]{width:6rem}form.limits-form small{flex-basis:100%;color:#9a95ad}

@@ -10,6 +10,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -131,6 +132,23 @@ class RateLimiter:
 
 login_limiter = RateLimiter(5, 15 * 60)
 submit_limiter = RateLimiter(6, 10 * 60)
+burst_limiter = RateLimiter(1, 5)          # one submission per SUBMIT_MIN_INTERVAL_S per visitor (window set per call)
+
+
+def throttle_submission(request: Request) -> str | None:
+    """Per-visitor limits on submissions and edits. Too soon after the last one returns a message to
+    show on the page; the longer 6-per-10-minutes limit still raises HTTP 429. Checked burst-first so a
+    refused request does not use up the longer allowance."""
+    ip = client_ip(request)
+    if config.SUBMIT_MIN_INTERVAL_S > 0:
+        burst_limiter.window = config.SUBMIT_MIN_INTERVAL_S
+        try:
+            burst_limiter.check(ip)
+        except HTTPException:
+            return (f"Please wait {config.SUBMIT_MIN_INTERVAL_S} seconds between submissions, "
+                    "then try again. Your entries are kept below.")
+    submit_limiter.check(ip)
+    return None
 
 
 def client_ip(request: Request) -> str:
@@ -347,9 +365,13 @@ async def submit(
     agree: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
-    submit_limiter.check(client_ip(request))
     form = dict(name=name, email=email, title=title, artist=artist, note=note,
                 source_type=source_type, url=url, tier=tier)
+    too_soon = throttle_submission(request)
+    if too_soon:
+        resp = _submit_page(request, db, too_soon, form, 429)
+        resp.headers["Retry-After"] = str(config.SUBMIT_MIN_INTERVAL_S)
+        return resp
     show = queues.show_state(db)
     stored = original = ""
     try:
@@ -357,7 +379,13 @@ async def submit(
             raise ValueError("Submissions are closed right now.")
         if tier not in config.TIERS:
             raise ValueError("Please choose a queue option.")
+        if show["total_full"]:
+            raise ValueError("The queue is full right now, so no new songs are being accepted. "
+                             "Please try again after a few songs have played.")
         if tier == "free" and show["paid_only"]:
+            if show["free_full"] and not show["paid_only_manual"]:
+                raise ValueError("The free queue is full right now. Skip and Priority Skip are still open, "
+                                 "or try again after a few songs have played.")
             raise ValueError("Free submissions are paused right now. Paid options are still open.")
         if tier != "free" and not email.strip():
             raise ValueError("An email address is required for paid options (for your receipt).")
@@ -447,8 +475,14 @@ async def edit_submit(
     source_type: str = Form(...), url: str = Form(""), agree: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
-    submit_limiter.check(client_ip(request))
+    too_soon = throttle_submission(request)
     sub = get_by_token(db, token)
+    if too_soon and sub is not None:
+        resp = templates.TemplateResponse(request, "edit.html", {"sub": sub, "error": too_soon}, status_code=429)
+        resp.headers["Retry-After"] = str(config.SUBMIT_MIN_INTERVAL_S)
+        return resp
+    if too_soon:
+        raise HTTPException(429, too_soon, headers={"Retry-After": str(config.SUBMIT_MIN_INTERVAL_S)})
     if not can_edit(db, sub):
         raise HTTPException(409, "This submission can no longer be edited.")
     stored = original = ""
@@ -516,7 +550,7 @@ def operator_test_alert(tier: str = Form("skip"), me=Depends(require_operator)):
     _test_alert_seq[0] += 1
     _test_alerts.append({"id": -_test_alert_seq[0], "tier": tier, "by": "Test", "title": "This is a test alert",
                          "artist": "not a real submission", "age": 0, "expires": time.time() + TEST_ALERT_S})
-    return RedirectResponse("/operator", status_code=303)
+    return RedirectResponse("/operator#controls", status_code=303)
 
 
 @app.get("/overlay/data")
@@ -754,7 +788,7 @@ def back() -> RedirectResponse:
 
 
 @app.get("/operator")
-def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator)):
+def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator), error: str = ""):
     """Run the show: now playing, next track, queue controls and the safety stop. No links or moderator notes."""
     paid, free = queues.paid_queue(db), queues.free_queue(db)
     now = queues.now_playing(db)
@@ -763,7 +797,8 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
     rows = shield_rows(db, paid + free + ([now] if now else []))
     return templates.TemplateResponse(request, "operator.html", {
         "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
-        "show": queues.show_state(db), "now": now, "upnext": upnext, "paid": paid, "free": free,
+        "show": queues.show_state(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
+        "now": now, "upnext": upnext, "paid": paid, "free": free,
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
 
@@ -835,7 +870,39 @@ def next_track(db: Session = Depends(get_db)):
 @app.post("/admin/shuffle", dependencies=[Depends(require_operator)])
 def shuffle(db: Session = Depends(get_db)):
     queues.reshuffle(db)
-    return RedirectResponse("/operator", status_code=303)
+    set_setting(db, "last_shuffle", utcnow().isoformat())      # so the console can confirm it happened
+    return RedirectResponse("/operator#controls", status_code=303)
+
+
+def _limit_value(raw: str, label: str) -> str:
+    raw = (raw or "").strip()
+    if raw == "":
+        return ""                                  # blank = go back to the .env starting value
+    if not raw.isdigit() or int(raw) > 10000:
+        raise ValueError(f"{label} must be a whole number from 0 (unlimited) to 10000.")
+    return str(int(raw))
+
+
+@app.post("/admin/limits", dependencies=[Depends(require_operator)])
+def set_limits(free_max: str = Form(""), max_queue: str = Form(""), db: Session = Depends(get_db)):
+    """Free-queue and total-queue length limits (0 = unlimited)."""
+    try:
+        f, t = _limit_value(free_max, "The free queue limit"), _limit_value(max_queue, "The total queue limit")
+    except ValueError as e:
+        from urllib.parse import quote
+        return RedirectResponse(f"/operator?error={quote(str(e))}#controls", status_code=303)
+    set_setting(db, "free_max", f)
+    set_setting(db, "max_queue", t)
+    return RedirectResponse("/operator#controls", status_code=303)
+
+
+def _shuffle_ago(db: Session) -> int | None:
+    """Seconds since the free queue was last reshuffled (None if never)."""
+    raw = get_setting(db, "last_shuffle")
+    try:
+        return max(0, int((utcnow() - datetime.fromisoformat(raw)).total_seconds())) if raw else None
+    except ValueError:
+        return None
 
 
 SETTING_ACTIONS = {
@@ -852,7 +919,7 @@ def change_settings(action: str = Form(...), db: Session = Depends(get_db)):
         raise HTTPException(400, "Unknown action")
     key, value = SETTING_ACTIONS[action]
     set_setting(db, key, value)
-    return RedirectResponse("/operator", status_code=303)
+    return RedirectResponse("/operator#controls", status_code=303)
 
 
 @app.post("/admin/{sub_id}/refund", dependencies=[Depends(require_admin)])

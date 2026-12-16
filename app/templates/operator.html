@@ -47,10 +47,10 @@
 <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track" style="height:80px"></button></form>
 <p><small>{{ pending_count }} submission{{ '' if pending_count == 1 else 's' }} waiting for a moderator.</small></p>
 
-<div class="controls">
+<div class="controls" id="controls">
   <div class="status">
     <span class="pill {{ show.state }}">Queue: {{ show.state|upper }}</span>
-    <span class="pill">{{ 'Paid submissions only' if show.paid_only else 'Free + paid submissions' }}</span>
+    <span class="pill">{{ 'Queue full: no new submissions' if show.total_full else ('Free queue full: paid only' if (show.free_full and not show.paid_only_manual) else ('Paid submissions only' if show.paid_only else 'Free + paid submissions')) }}</span>
     <span class="pill">Free order: {{ 'random' if show.free_order == 'random' else 'first come' }}</span>
   </div>
   {% if show.state != 'open' %}
@@ -62,11 +62,12 @@
     <button class="imgbtn" title="Temporarily close the queue to new submissions"><img src="/static/img/hold.png" alt="Close queue temporarily"></button><small class="cap">Close queue</small></form>
   {% endif %}
   {# Two-state toggle: the picture shows the CURRENT state; the caption says what a click does #}
-  <form method="post" action="/admin/settings" class="toggle-form"><input type="hidden" name="action" value="{{ 'paid_only_off' if show.paid_only else 'paid_only_on' }}">
-    <button class="imgbtn toggle" aria-pressed="{{ 'true' if show.paid_only else 'false' }}" title="{{ 'Free submissions are blocked. Click to allow free submissions again.' if show.paid_only else 'Free and paid submissions are open. Click to switch to paid submissions only.' }}">
-      {% if show.paid_only %}<img src="/static/img/closed_to_paid.png" alt="Closed to free: paid submissions only. Click to allow free again.">
+  {% set auto_full = show.free_full and not show.paid_only_manual %}
+  <form method="post" action="/admin/settings" class="toggle-form"><input type="hidden" name="action" value="{{ 'paid_only_off' if show.paid_only_manual else 'paid_only_on' }}">
+    <button class="imgbtn toggle" aria-pressed="{{ 'true' if show.paid_only else 'false' }}" title="{{ 'Free submissions are blocked. Click to allow free submissions again.' if show.paid_only_manual else ('The free queue is full, so the queue is paid-only for now. Click to keep it paid-only even after space frees up.' if auto_full else 'Free and paid submissions are open. Click to switch to paid submissions only.') }}">
+      {% if show.paid_only %}<img src="/static/img/closed_to_paid.png" alt="Closed to free: paid submissions only.">
       {% else %}<img src="/static/img/open_to_free.png" alt="Open to free submissions. Click to switch to paid only.">{% endif %}
-    </button><small class="cap">{{ 'Click: allow free again' if show.paid_only else 'Click: switch to paid only' }}</small></form>
+    </button><small class="cap">{{ 'Click: allow free again' if show.paid_only_manual else ('Free queue full: paid only for now. Click: keep paid only' if auto_full else 'Click: switch to paid only') }}</small></form>
   {% if show.state != 'ended' %}
   <form method="post" action="/admin/settings" data-confirm="End the show? New submissions and edits will stop."><input type="hidden" name="action" value="end">
     <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>
@@ -74,10 +75,22 @@
   <div class="status">
     <form method="post" action="/admin/settings"><input type="hidden" name="action" value="{{ 'order_fifo' if show.free_order == 'random' else 'order_random' }}">
       <button class="txt {{ 'on' if show.free_order == 'random' }}">{{ 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: switch to randomize' }}</button></form>
-    <form method="post" action="/admin/shuffle"><button class="txt" title="Re-roll the random order">Reshuffle free queue</button></form>
+    {% set fresh = shuffle_ago is not none and shuffle_ago < 10 %}
+    <form method="post" action="/admin/shuffle" class="shuffle-form"><button class="txt {{ 'done' if fresh }}" title="Re-roll the random order">{{ '✓ Free queue reshuffled' if fresh else 'Reshuffle free queue' }}</button>
+      {% if shuffle_ago is not none %}<small class="shuffled" role="status">Last reshuffled {{ 'just now' if shuffle_ago < 5 else (shuffle_ago ~ ' s ago' if shuffle_ago < 60 else ((shuffle_ago // 60) ~ ' min ago' if shuffle_ago < 3600 else 'over an hour ago')) }}{% if show.free_order != 'random' %} (no visible change while the free order is first-come){% endif %}</small>{% endif %}</form>
     <small>{{ 'Paid-only is ON: free submissions are blocked.' if show.paid_only else '' }}</small>
   </div>
 </div>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/admin/limits" class="limits-form" aria-label="Queue length limits">
+  <strong>Queue limits</strong>
+  <label>Free queue max <input type="number" name="free_max" min="0" max="10000" value="{{ show.free_max if show.free_max else 0 }}" aria-describedby="limits-help"></label>
+  <label>Total queue max <input type="number" name="max_queue" min="0" max="10000" value="{{ show.total_max if show.total_max else 0 }}" aria-describedby="limits-help"></label>
+  <button class="txt">Save limits</button>
+  <small id="limits-help">0 = unlimited. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
+    (includes songs awaiting moderation). When the free queue is full the queue becomes paid-only by itself and reopens as songs play; when the total is full all new submissions are refused.</small>
+</form>
 
 <form method="post" action="/operator/test-alert" class="inline-form" aria-label="Test the alert overlay">
   <small>Test the alert overlay in OBS (nothing is added to the queue):</small>

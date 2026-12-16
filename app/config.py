@@ -19,6 +19,12 @@ SUPER_SKIP_PRICE_CENTS = _int("SUPER_SKIP_PRICE_CENTS", 1500)
 CURRENCY = os.environ.get("CURRENCY", "usd")
 
 MAX_UPLOAD_MB = _int("MAX_UPLOAD_MB", 200)
+# Minimum seconds between submissions (and edits) from one visitor; 0 turns the burst limit off.
+SUBMIT_MIN_INTERVAL_S = _int("SUBMIT_MIN_INTERVAL_S", 5)
+# Queue length limits (0 = unlimited). These are the starting values; the operator can change them on the
+# control panel. FREE_QUEUE_MAX caps free songs waiting; MAX_QUEUE_LENGTH caps ALL songs waiting (free + paid).
+FREE_QUEUE_MAX = _int("FREE_QUEUE_MAX", 0)
+MAX_QUEUE_LENGTH = _int("MAX_QUEUE_LENGTH", 0)
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac"}
 
 # Accounts live in the database. If no user exists yet and ADMIN_PASSWORD is set, an initial

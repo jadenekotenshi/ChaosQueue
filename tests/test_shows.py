@@ -84,13 +84,13 @@ def test_recall_restores_queue_order_and_settings_and_saves_the_other_show(c):
     c.post("/admin/shows/new", data={"name": "Show B"}, headers=H)
     s = db()
     st = queues.show_state(s)
-    assert st == {"state": "open", "paid_only": False, "free_order": "fifo"}          # fresh show: defaults
+    assert {k: st[k] for k in ("state", "paid_only", "free_order")} == {"state": "open", "paid_only": False, "free_order": "fifo"}          # fresh show: defaults
     first = s.query(d.Show).order_by(d.Show.id).first().id; s.close()
     cid, _ = submit(c, "charlie"); approve(c, cid)
     assert c.post(f"/admin/shows/{first}/recall", headers=H, follow_redirects=False).status_code == 303
     s = db()
     assert titles(queues.upcoming(s)) == ["bravo", "alpha"]                            # super before free, as left
-    assert queues.show_state(s) == {"state": "closed", "paid_only": True, "free_order": "random"}
+    assert {k: queues.show_state(s)[k] for k in ("state", "paid_only", "free_order")} == {"state": "closed", "paid_only": True, "free_order": "random"}
     assert shows.current(s).id == first and s.query(d.Show).filter(d.Show.ended_at.is_(None)).count() == 1
     s.close()
     c.post("/admin/shows/%d/recall" % (first + 1), headers=H)                          # and back to Show B

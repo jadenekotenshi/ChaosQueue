@@ -99,9 +99,40 @@ def recently_played(db: Session, limit: int = 10) -> list[Submission]:
     return list(db.scalars(q))
 
 
+SLOT_STATUSES = ("pending", "needs_edit", "approved")      # songs waiting: in moderation, sent back, or queued
+
+
+def slots_used(db: Session, free_only: bool = False) -> int:
+    """Songs waiting in this show. Paid songs whose payment has not completed do not take a slot, so
+    abandoned checkouts cannot fill the queue."""
+    from sqlalchemy import func
+    q = select(func.count()).select_from(Submission).where(
+        Submission.status.in_(SLOT_STATUSES), Submission.payment_status != "pending", _here(db))
+    if free_only:
+        q = q.where(Submission.tier == "free")
+    return db.scalar(q) or 0
+
+
+def limits(db: Session) -> tuple[int, int]:
+    """(free_max, total_max); 0 = unlimited. A blank setting means 'use the .env starting value'."""
+    def val(key, default):
+        raw = get_setting(db, key)
+        return max(0, int(raw)) if raw.strip().isdigit() else default
+    return val("free_max", config.FREE_QUEUE_MAX), val("max_queue", config.MAX_QUEUE_LENGTH)
+
+
 def show_state(db: Session) -> dict:
+    free_max, total_max = limits(db)
+    free_used, total_used = slots_used(db, True), slots_used(db)
+    free_full = free_max > 0 and free_used >= free_max
+    total_full = total_max > 0 and total_used >= total_max
+    manual = get_setting(db, "paid_only") == "1"
     return {
         "state": get_setting(db, "queue_state"),       # open | closed | ended
-        "paid_only": get_setting(db, "paid_only") == "1",
+        # effective: the operator's paid-only switch OR the free queue being full (reopens by itself as songs play)
+        "paid_only": manual or free_full,
+        "paid_only_manual": manual,
         "free_order": get_setting(db, "free_order"),   # fifo | random
+        "free_max": free_max, "free_used": free_used, "free_full": free_full,
+        "total_max": total_max, "total_used": total_used, "total_full": total_full,
     }
