@@ -516,7 +516,13 @@ def overlay_data(db: Session = Depends(get_db)):
 
 @app.get("/overlay")
 def overlay(request: Request):
-    return templates.TemplateResponse(request, "overlay.html", {})
+    return templates.TemplateResponse(request, "overlay.html", {"default_view": "all"})
+
+
+@app.get("/queueoverlay")
+def queue_overlay(request: Request):
+    """Short address for the queue-only overlay (same as /overlay?view=queue; the same options apply)."""
+    return templates.TemplateResponse(request, "overlay.html", {"default_view": "queue"})
 
 
 # ---------------------------------------------------------------- payments

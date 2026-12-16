@@ -317,3 +317,12 @@ def test_overlay_can_be_split_into_queue_now_and_alerts_views(c):
     assert "maxItems" in js and "nolabel" in css
     assert "calc(100vw - 64px)" in css                               # split views fill their source size
     assert "view === 'all' || view === 'alerts'" in js               # popups only where meant to show
+
+
+def test_queueoverlay_is_the_short_address_for_the_queue_view(c):
+    r = c.get("/queueoverlay?maxItems=10")
+    assert r.status_code == 200 and 'data-default-view="queue"' in r.text
+    assert 'data-default-view="all"' in c.get("/overlay").text
+    js = c.get("/static/overlay.js").text
+    assert "q.get('view') || document.body.dataset.defaultView" in js      # ?view= still overrides
+

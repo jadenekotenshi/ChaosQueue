@@ -58,7 +58,7 @@ a WAF **Block** rule for `/admin/users`, `/admin/export` and `/admin/shows`.
 **Optional: put moderators behind Cloudflare Access (extra login layer in front of the app's own).**
 Zero Trust -> Access -> Applications -> Add -> **Self-hosted**: hostname `queue.example.com`,
 path `admin`, policy **Allow** only the moderators' emails. Leave `/`, `/submit`, `/s/*`, `/queue`,
-`/overlay*` and **`/stripe/webhook` public** (Stripe cannot log in to Access).
+`/overlay*`, `/queueoverlay` and **`/stripe/webhook` public** (Stripe cannot log in to Access).
 
 **c) Add a rate-limit rule** on `/submit` and `/admin/login` (WAF -> Rate limiting rules) as a second layer;
 the app already limits these per visitor IP, using the real visitor IP from `CF-Connecting-IP`.

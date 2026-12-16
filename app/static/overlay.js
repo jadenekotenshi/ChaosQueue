@@ -1,7 +1,8 @@
 const q = new URLSearchParams(location.search);
 const count = Math.max(0, Math.min(10, parseInt(q.get('count') ?? q.get('maxItems') ?? '5', 10) || 0));
 // ?view=queue | now | alerts | all (default). Like Nero, each can be its own Browser Source.
-const view = ['queue', 'now', 'alerts'].includes(q.get('view')) ? q.get('view') : 'all';
+const asked = q.get('view') || document.body.dataset.defaultView;      // /queueoverlay defaults to the queue view
+const view = ['queue', 'now', 'alerts'].includes(asked) ? asked : 'all';
 document.body.dataset.view = view;
 if (q.get('label') === '0') document.body.classList.add('nolabel');
 document.body.classList.add(q.get('pos') === 'right' ? 'right' : 'left');
