@@ -313,3 +313,59 @@ def test_session_cookie_holds_only_user_id_not_role():
     c = client(LAN); ok_login(c, "adm2", password=PW + "!")
     s = d.SessionLocal(); s.query(d.User).filter_by(username="adm2").update({"role": "moderator"}); s.commit(); s.close()
     assert c.get("/admin/users").status_code == 403                 # role is re-read every request
+
+
+# ---- rename / delete users from the Users & permissions page
+def uid_of(name):
+    s = d.SessionLocal()
+    try:
+        u = s.query(d.User).filter_by(username=name).first()
+        return u.id if u else None
+    finally:
+        s.close()
+
+
+def test_users_page_is_linked_and_shows_permission_matrix():
+    c = client(LAN); ok_login(c, "admin")
+    assert "Users &amp; permissions" in c.get("/admin").text and "Users &amp; permissions" in c.get("/operator").text
+    html = c.get("/admin/users").text
+    assert "What each role can do" in html and "Rename" in html and "Delete" in html
+
+
+def test_rename_user_validates_and_rejects_duplicates():
+    c = client(LAN); ok_login(c, "admin")
+    uid = uid_of("mod1")
+    r = c.post(f"/admin/users/{uid}/update", data={"action": "rename", "value": "Mod.Renamed"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    assert uid_of("mod.renamed") == uid and uid_of("mod1") is None
+    for bad in ("admin", "x", "has space"):
+        r = c.post(f"/admin/users/{uid}/update", data={"action": "rename", "value": bad}, headers=H, follow_redirects=False)
+        assert "error=" in r.headers["location"]
+    assert uid_of("mod.renamed") == uid
+
+
+def test_delete_user_ends_their_session_and_is_admin_only():
+    adm, mod = client(LAN), client(LAN)
+    ok_login(adm, "admin"); ok_login(mod, "mod1")
+    uid = uid_of("mod1")
+    assert mod.post(f"/admin/users/{uid}/delete", headers=H, follow_redirects=False).status_code == 403
+    assert mod.get("/admin", follow_redirects=False).status_code == 200
+    r = adm.post(f"/admin/users/{uid}/delete", headers=H, follow_redirects=False)
+    assert r.status_code == 303 and "error" not in r.headers["location"] and uid_of("mod1") is None
+    assert mod.get("/admin", follow_redirects=False).status_code == 303          # session no longer valid
+    assert login(client(LAN), "mod1").status_code == 401                          # cannot sign in again
+
+
+def test_cannot_delete_yourself_or_the_last_active_administrator():
+    c = client(LAN); ok_login(c, "admin")
+    me = uid_of("admin")
+    r = c.post(f"/admin/users/{me}/delete", headers=H, follow_redirects=False)
+    assert "error=" in r.headers["location"] and uid_of("admin") == me
+    s = d.SessionLocal(); s.query(d.User).filter_by(username="adm2").update({"active": 0}); s.commit(); s.close()
+    s = d.SessionLocal()
+    try:
+        actor = accounts.create_user(s, "helper.op", PW + "!", "operator")
+        with pytest.raises(ValueError):
+            accounts.check_can_delete(s, s.get(d.User, me), actor)                # the only active administrator
+    finally:
+        s.close()

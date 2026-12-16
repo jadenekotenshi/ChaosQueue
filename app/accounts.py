@@ -82,6 +82,23 @@ def create_user(db: Session, username: str, password: str, role: str) -> User:
     return user
 
 
+def rename_user(db: Session, user: User, new_name: str) -> None:
+    u = check_username(new_name)
+    if u == user.username:
+        return
+    if db.scalars(select(User).where(User.username == u, User.id != user.id)).first():
+        raise ValueError("That username is taken.")
+    user.username = u
+
+
+def check_can_delete(db: Session, user: User, actor: User) -> None:
+    """Raise ValueError unless `actor` may delete `user`."""
+    if user.id == actor.id:
+        raise ValueError("You cannot delete your own account.")
+    if user.role == "administrator" and user.active and active_admins(db) <= 1:
+        raise ValueError("There must be at least one active administrator.")
+
+
 def active_admins(db: Session) -> int:
     return db.scalar(select(func.count()).select_from(User)
                      .where(User.role == "administrator", User.active == 1)) or 0

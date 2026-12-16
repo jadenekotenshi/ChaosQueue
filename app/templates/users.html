@@ -1,14 +1,29 @@
 {% extends "base.html" %}
 {% block title %}Users · {{ config.SHOW_NAME }}{% endblock %}
 {% block body %}
-<h1>Users</h1>
+<h1>Users &amp; permissions</h1>
 <p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links. <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Operators and administrators can <strong>only sign in from the local network</strong>.</small></p>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<table class="t perm" aria-label="What each role can do">
+<tr><th>What they can do</th><th>Moderator</th><th>Operator</th><th>Administrator</th></tr>
+<tr><td>Review, approve (with warning), reject and send back submissions; see submitted links</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+<tr><td>Run the queue: next track, open/close, paid-only, free order, end/new show</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Kill Video and see ChaosShield status</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Manage users, exports, refunds, recall shows, ChaosShield settings</td><td>No</td><td>No</td><td>Yes</td></tr>
+<tr><td>Sign in from the internet (over Cloudflare)</td><td>Yes</td><td>No (local network only)</td><td>No (local network only)</td></tr>
+</table>
+
 <table class="t">
-<tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr>
+<tr><th>User</th><th>Role (permissions)</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
 {% for u in users %}
 <tr>
-  <td>{{ u.username }}{% if u.id == me.id %} <small>(you)</small>{% endif %}</td>
+  <td>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
+      <input type="hidden" name="action" value="rename">
+      <input name="value" value="{{ u.username }}" maxlength="40" autocomplete="off" aria-label="Username for {{ u.username }}" required>
+      <button class="txt">Rename</button>
+    </form>{% if u.id == me.id %} <small>(you)</small>{% endif %}
+  </td>
   <td>
     <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
       <input type="hidden" name="action" value="role">
@@ -16,11 +31,11 @@
         <option value="moderator" {{ 'selected' if u.role == 'moderator' }}>moderator</option>
         <option value="operator" {{ 'selected' if u.role == 'operator' }}>operator</option>
         <option value="administrator" {{ 'selected' if u.role == 'administrator' }}>administrator</option>
-      </select><button class="txt">Set</button>
+      </select><button class="txt">Set role</button>
     </form>
   </td>
   <td>{{ 'active' if u.active else 'disabled' }}</td>
-  <td>{{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else 'never' }}</td>
+  <td><small>{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '?' }} / {{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else 'never signed in' }}</small></td>
   <td>
     <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
       <input type="hidden" name="action" value="{{ 'disable' if u.active else 'enable' }}">
@@ -31,6 +46,9 @@
       <input type="password" name="value" placeholder="New password" minlength="{{ min_pw }}" autocomplete="new-password" aria-label="New password for {{ u.username }}" required>
       <button class="txt">Reset password</button>
     </form>
+    {% if u.id != me.id %}<form method="post" action="/admin/users/{{ u.id }}/delete" class="inline-form" data-confirm="Permanently delete the user {{ u.username }}? This cannot be undone. (Disabling keeps the account but blocks sign-in.)">
+      <button class="txt danger">Delete</button>
+    </form>{% endif %}
   </td>
 </tr>
 {% endfor %}
@@ -44,4 +62,5 @@
   <button class="txt">Create user</button>
 </form>
 <p><a href="/admin">&larr; Back to moderator</a></p>
+<script src="/static/admin.js"></script>
 {% endblock %}

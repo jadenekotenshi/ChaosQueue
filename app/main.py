@@ -655,6 +655,8 @@ def users_update(uid: int, action: str = Form(...), value: str = Form(""),
             if value not in accounts.ROLES:
                 raise ValueError("Unknown role.")
             u.role = value
+        elif action == "rename":
+            accounts.rename_user(db, u, value)
         elif action == "disable":
             u.active = 0
         elif action == "enable":
@@ -670,6 +672,21 @@ def users_update(uid: int, action: str = Form(...), value: str = Form(""),
     except ValueError as e:
         db.rollback()
         return _users_back(str(e))
+    db.commit()
+    return _users_back()
+
+
+@app.post("/admin/users/{uid}/delete")
+def users_delete(uid: int, db: Session = Depends(get_db), me=Depends(require_admin)):
+    u = db.get(dbmod.User, uid)
+    if u is None:
+        raise HTTPException(404)
+    try:
+        accounts.check_can_delete(db, u, me)
+    except ValueError as e:
+        return _users_back(str(e))
+    log.warning("user %r (%s) deleted by %r", u.username, u.role, me.username)
+    db.delete(u)
     db.commit()
     return _users_back()
 
