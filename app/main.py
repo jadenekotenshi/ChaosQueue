@@ -796,6 +796,7 @@ def back() -> RedirectResponse:
 def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator), error: str = "",
                      msg: str = ""):
     """Run the show: now playing, next track, queue controls and the safety stop. No links or moderator notes."""
+    queues.ensure_playing(db)                    # also picks up songs whose screening finished since the last look
     paid, free = queues.paid_queue(db), queues.free_queue(db)
     now = queues.now_playing(db)
     upnext = (queues.upcoming(db) or [None])[0]
@@ -825,6 +826,7 @@ def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db:
     if warn == "1":
         sub.warning, sub.warning_note = 1, " ".join(warning_note.split())[:200]
     db.commit()
+    queues.ensure_playing(db)                    # first song of the show: straight into the now-playing slot
     return back()
 
 

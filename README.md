@@ -80,3 +80,7 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   available for link songs, and only when an administrator has allowed **manually-vetted links** in the ChaosShield
   panel (off by default). ChaosShield cannot screen links, so that tab is outside its protection: the moderator's
   review and the flashing-lights warning are what protect the operator. Warned songs ask for confirmation first.
+- **Auto-start:** when nothing is on air, the head of the queue takes the now-playing slot by itself (as soon as a
+  moderator approves a song, or when the console loads). Next track still moves on as before. A song with a
+  flashing-lights warning, or one that has no safe media yet, is never started automatically: it waits for the
+  operator. `AUTO_START_QUEUE=0` in `.env` turns auto-start off.

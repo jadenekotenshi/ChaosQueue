@@ -99,3 +99,7 @@ HSTS_MAX_AGE = max(0, int(os.environ.get("HSTS_MAX_AGE", "31536000")))
 # flashing-lights warning are the protection. OFF by default; an administrator switches it on in the ChaosShield
 # panel (the saved choice overrides this starting value).
 LINK_PLAYBACK = os.environ.get("LINK_PLAYBACK", "0") == "1"
+
+# When nothing is on air, the head of the queue takes the now-playing slot by itself (no Next press needed).
+# A song with a flashing-lights warning is never started automatically: it waits for the operator's confirmation.
+AUTO_START = os.environ.get("AUTO_START_QUEUE", "1") == "1"

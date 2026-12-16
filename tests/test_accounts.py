@@ -596,3 +596,58 @@ def test_administrator_switches_manually_vetted_link_playback_in_the_chaosshield
         assert 'href="/operator/' not in o.get("/operator").text.split("Playback controls")[1].split("Next track")[0]
     finally:
         s = d.SessionLocal(); s.query(d.Submission).delete(); d.set_setting(s, "link_playback", ""); s.commit(); s.close()
+
+
+# ------------------------------------------------- the head of the queue takes the now-playing slot by itself
+def test_first_approved_song_goes_straight_to_now_playing(operator_user, qclean, monkeypatch):
+    monkeypatch.setattr(config, "AUTO_START", True)
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+    a = _song("alpha", status="pending", minutes=1); b = _song("bravo", status="pending", minutes=2)
+    m.post(f"/admin/{a}/approve", headers=H)
+    assert _status(a) == "playing"                                   # nobody pressed Next
+    m.post(f"/admin/{b}/approve", headers=H)
+    assert (_status(a), _status(b)) == ("playing", "approved")       # a song on air is never replaced by a new approval
+    o = op_login()
+    assert "alpha" in o.get("/operator").text.split("Now playing")[1].split("Playback controls")[0]
+    o.post("/admin/next", headers=H)                                 # Next still moves on as before
+    assert (_status(a), _status(b)) == ("played", "playing")
+    o.post("/admin/next", headers=H)                                 # queue empty: nothing playing now
+    assert _status(b) == "played"
+    c3 = _song("charlie", status="pending", minutes=3)
+    m.post(f"/admin/{c3}/approve", headers=H)
+    assert _status(c3) == "playing"                                  # and the next arrival fills the empty slot
+
+
+def test_a_warned_song_is_never_started_automatically(operator_user, qclean, monkeypatch):
+    monkeypatch.setattr(config, "AUTO_START", True)
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+    w = _song("strobe", status="pending", minutes=1)
+    m.post(f"/admin/{w}/approve", headers=H, data={"warn": "1", "warning_note": "flashing"})
+    assert _status(w) == "approved"                                  # waits for the operator's confirmation
+    o = op_login()
+    assert "Nothing playing" in o.get("/operator").text and _status(w) == "approved"   # even when the console loads
+    o.post(f"/operator/{w}/start", headers=H)
+    assert _status(w) == "playing"
+
+
+def test_a_warned_head_blocks_auto_start_of_the_songs_behind_it(operator_user, qclean, monkeypatch):
+    monkeypatch.setattr(config, "AUTO_START", True)
+    warned, calm = _song("strobe", warning=1, minutes=1), _song("calm", minutes=2)
+    o = op_login(); o.get("/operator")
+    assert (_status(warned), _status(calm)) == ("approved", "approved")   # queue order is respected: no skipping past it
+
+
+def test_auto_start_is_skipped_for_ended_shows_unstartable_songs_and_when_switched_off(operator_user, qclean, monkeypatch):
+    from datetime import timedelta
+    o = op_login()
+    a = _song("alpha", minutes=5)
+    monkeypatch.setattr(config, "AUTO_START", False)
+    o.get("/operator"); assert _status(a) == "approved"                    # switched off: old manual behaviour
+    monkeypatch.setattr(config, "AUTO_START", True)
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "ended"); s.commit(); s.close()
+    o.get("/operator"); assert _status(a) == "approved"                    # ended show
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "open"); s.commit(); s.close()
+    monkeypatch.setattr(config, "SHIELD_ENFORCE", True)
+    f = _song("upload", source="file", minutes=0)                          # head of the queue, never screened
+    o.get("/operator")
+    assert _status(f) == "approved" and _status(a) == "playing"            # the unstartable file is passed over, as Next does

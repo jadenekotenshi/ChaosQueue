@@ -94,6 +94,22 @@ def start_next(db: Session) -> Submission | None:
     return nxt
 
 
+def ensure_playing(db: Session) -> Submission | None:
+    """If nothing is on air, put the head of the queue on air (the operator no longer has to press Next first).
+    Skipped when the show has ended, and it never auto-starts a song with a flashing-lights warning (the operator
+    must start those knowingly) or one that is not startable (e.g. no safe media yet). Returns the song started."""
+    if not config.AUTO_START or now_playing(db) is not None:
+        return None
+    if get_setting(db, "queue_state") == "ended":
+        return None
+    head = next((c for c in _approved(db) if startable(db, c)), None)
+    if head is None or head.warning:
+        return None
+    head.status, head.started_at = "playing", utcnow()
+    db.commit()
+    return head
+
+
 def start_specific(db: Session, sub_id: int) -> tuple[Submission | None, str]:
     """Put one queued song on air now (the operator clicked it). The song on air is marked played.
     Returns (song, "") or (None, reason); nothing changes on failure."""
