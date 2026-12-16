@@ -307,3 +307,11 @@ def test_hsts_is_sent_once_by_the_app_and_never_by_the_proxy_configs(monkeypatch
         monkeypatch.setattr(cfg, "BASE_URL", "https://example.test")
         monkeypatch.setattr(cfg, "HSTS_MAX_AGE", 86400)
         assert c.get("/queue").headers.get_list("strict-transport-security") == ["max-age=86400"]
+
+
+def test_overlay_can_be_split_into_queue_now_and_alerts_views(c):
+    assert c.get("/overlay?view=queue&maxItems=3").status_code == 200
+    js, css = c.get("/static/overlay.js").text, c.get("/static/overlay.css").text
+    for v in ("queue", "now", "alerts"):
+        assert f"'{v}'" in js and f"body[data-view={v}]" in css
+    assert "maxItems" in js and "nolabel" in css

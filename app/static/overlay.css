@@ -1,5 +1,7 @@
 /* OBS Browser Source: transparent background. Options (query string):
-   ?count=5   number of up-next rows (0-10)    ?pos=left|right   ?scale=1.25 */
+   ?view=all|queue|now|alerts   which part to show (default all; use one source per part, like Nero)
+   ?count=5 (or ?maxItems=5)    number of queue rows (0-10)    ?pos=left|right   ?scale=1.25
+   ?label=0   hide the "UP NEXT" heading    ?popup=0   no skip popup */
 html,body{margin:0;background:transparent;overflow:hidden}
 body{font:600 28px/1.25 "Segoe UI",system-ui,sans-serif;color:#fff}
 #panel{position:fixed;top:32px;width:620px;transform-origin:top left;
@@ -46,3 +48,10 @@ li .by{color:#9a95ad;font-size:19px}
 /* flashing-lights warning: static, high contrast, never animated */
 #warn{background:#ffcc4d;color:#1a1200;font-weight:900;font-size:22px;padding:8px 14px;border-radius:10px;margin:8px 0;text-align:center}
 .tag.warn{background:#ffcc4d}
+
+/* views */
+body[data-view=queue] #now, body[data-view=queue] #warn, body[data-view=queue] #status{display:none}
+body[data-view=now] #up{display:none}
+body[data-view=alerts] #panel{display:none}
+body.nolabel #up .label{display:none}
+body.nolabel #up ol{margin-top:0}

@@ -1,5 +1,9 @@
 const q = new URLSearchParams(location.search);
-const count = Math.max(0, Math.min(10, parseInt(q.get('count') ?? '5', 10) || 0));
+const count = Math.max(0, Math.min(10, parseInt(q.get('count') ?? q.get('maxItems') ?? '5', 10) || 0));
+// ?view=queue | now | alerts | all (default). Like Nero, each can be its own Browser Source.
+const view = ['queue', 'now', 'alerts'].includes(q.get('view')) ? q.get('view') : 'all';
+document.body.dataset.view = view;
+if (q.get('label') === '0') document.body.classList.add('nolabel');
 document.body.classList.add(q.get('pos') === 'right' ? 'right' : 'left');
 const scale = parseFloat(q.get('scale') || '1');
 const panel = document.getElementById('panel');
