@@ -495,6 +495,30 @@ def _public(s: Submission) -> dict:
 POPUP_WINDOW_S = 20
 
 
+# Test alerts: held in memory only (never stored, never in the queue or exports) so the operator can
+# check the alert overlay in OBS. Each lives for TEST_ALERT_S seconds, long enough for any poll to see it.
+TEST_ALERT_S = 20
+_test_alerts: list[dict] = []
+_test_alert_seq = [0]
+
+
+def _live_test_alerts() -> list[dict]:
+    now = time.time()
+    _test_alerts[:] = [a for a in _test_alerts if a["expires"] > now]
+    return [{k: v for k, v in a.items() if k != "expires"} for a in _test_alerts]
+
+
+@app.post("/operator/test-alert")
+def operator_test_alert(tier: str = Form("skip"), me=Depends(require_operator)):
+    """Send a fake Skip / Priority Skip popup to the alert overlay. Touches no submission."""
+    if tier not in ("skip", "super"):
+        raise HTTPException(400, "Unknown tier")
+    _test_alert_seq[0] += 1
+    _test_alerts.append({"id": -_test_alert_seq[0], "tier": tier, "by": "Test", "title": "This is a test alert",
+                         "artist": "not a real submission", "age": 0, "expires": time.time() + TEST_ALERT_S})
+    return RedirectResponse("/operator", status_code=303)
+
+
 @app.get("/overlay/data")
 def overlay_data(db: Session = Depends(get_db)):
     """Public feed for the OBS overlay. Approved submissions only; no emails or links."""
@@ -509,7 +533,7 @@ def overlay_data(db: Session = Depends(get_db)):
         {"now": _public(now) if now else None,
          "next": [_public(x) for x in order[:10]],
          "paid_count": len(queues.paid_queue(db)), "free_count": len(queues.free_queue(db)),
-         "show": queues.show_state(db), "popups": recent},
+         "show": queues.show_state(db), "popups": recent + _live_test_alerts()},
         headers={"Cache-Control": "no-store"},
     )
 

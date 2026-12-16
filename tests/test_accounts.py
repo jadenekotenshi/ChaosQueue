@@ -369,3 +369,27 @@ def test_cannot_delete_yourself_or_the_last_active_administrator():
             accounts.check_can_delete(s, s.get(d.User, me), actor)                # the only active administrator
     finally:
         s.close()
+
+
+# ---- test alert for the alert overlay
+def test_test_alert_reaches_the_overlay_feed_without_touching_the_queue(operator_user):
+    from app import main as m
+    m._test_alerts.clear()
+    c = client(LAN); ok_login(c, "op1")
+    assert "Send test Priority Skip alert" in c.get("/operator").text
+    before = c.get("/overlay/data").json()
+    assert before["popups"] == []
+    assert c.post("/operator/test-alert", data={"tier": "super"}, headers=H, follow_redirects=False).status_code == 303
+    after = client(PUBLIC).get("/overlay/data").json()               # the overlay is public
+    assert [p["tier"] for p in after["popups"]] == ["super"] and after["popups"][0]["id"] < 0
+    assert "expires" not in after["popups"][0]
+    assert (after["next"], after["paid_count"], after["free_count"]) == (before["next"], before["paid_count"], before["free_count"])
+    assert c.post("/operator/test-alert", data={"tier": "bogus"}, headers=H, follow_redirects=False).status_code == 400
+    m._test_alerts[0]["expires"] = 0                                  # expired alerts disappear
+    assert client(PUBLIC).get("/overlay/data").json()["popups"] == []
+
+
+def test_test_alert_is_operator_only():
+    c = client(LAN); ok_login(c, "mod1")
+    assert c.post("/operator/test-alert", data={"tier": "skip"}, headers=H, follow_redirects=False).status_code == 403
+    assert client(PUBLIC).post("/operator/test-alert", data={"tier": "skip"}, headers=H, follow_redirects=False).status_code in (303, 401, 403)

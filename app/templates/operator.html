@@ -80,6 +80,12 @@
   </div>
 </div>
 
+<form method="post" action="/operator/test-alert" class="inline-form" aria-label="Test the alert overlay">
+  <small>Test the alert overlay in OBS (nothing is added to the queue):</small>
+  <button class="txt" name="tier" value="skip">Send test Skip alert</button>
+  <button class="txt" name="tier" value="super">Send test Priority Skip alert</button>
+</form>
+
 <h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
 <ol class="list">{% for s in paid %}{{ row(s) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 <h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
