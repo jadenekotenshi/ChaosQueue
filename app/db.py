@@ -127,7 +127,7 @@ class Setting(Base):
 
 DEFAULTS = {"queue_state": "open", "paid_only": "0", "free_order": "fifo",
             "shield_profile": "enhanced", "shield_armed": "0", "shield_killed": "0",
-            "shield_heartbeat": "", "obs_status": "", "last_shuffle": "",
+            "shield_heartbeat": "", "obs_status": "", "link_playback": "", "last_shuffle": "",
             "free_max": "", "max_queue": ""}
 
 

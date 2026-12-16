@@ -92,3 +92,10 @@ TRUST_CF_CONNECTING_IP = os.environ.get("TRUST_CF_CONNECTING_IP", "0") == "1"
 # Strict-Transport-Security max-age in seconds (sent only when BASE_URL is https). Use a short value such as
 # 86400 while a certificate or hostname is still being shaken out, then leave the default.
 HSTS_MAX_AGE = max(0, int(os.environ.get("HSTS_MAX_AGE", "31536000")))
+
+# Link songs (YouTube etc.) cannot be screened by ChaosShield. When allowed, the operator can start them (Next,
+# Previous, click a queue entry) and Play opens the link in a new browser tab that is captured in OBS (the same
+# workflow as Nero). That tab is OUTSIDE ChaosShield: the moderator's manual review of the link and the
+# flashing-lights warning are the protection. OFF by default; an administrator switches it on in the ChaosShield
+# panel (the saved choice overrides this starting value).
+LINK_PLAYBACK = os.environ.get("LINK_PLAYBACK", "0") == "1"

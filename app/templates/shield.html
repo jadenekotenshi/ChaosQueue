@@ -28,6 +28,12 @@
   <p>Current job: {% if running %}#{{ running.id }} (submission {{ running.submission_id }}) {{ labels[running.status][1] }} {{ (running.progress*100)|round|int }}%{% else %}none{% endif %}</p>
   <p>Pending jobs: {{ pending|length }}{% for j in pending[:8] %}<br><small>#{{ j.id }} submission {{ j.submission_id }}</small>{% endfor %}</p>
 </div>
+<div class="card"><h3>Manually-vetted links</h3>
+  <p><strong>{{ 'ALLOWED' if link_playback else 'NOT allowed' }}</strong>: link submissions (YouTube and similar) {{ 'can be started by the operator, and Play opens them in a new tab.' if link_playback else 'can never be started, so they stay in the queue.' }}</p>
+  <p><small>ChaosShield cannot screen a link: it never sees the video frames. When this is allowed, a link that a moderator has reviewed and approved is played in a browser tab <strong>outside ChaosShield</strong>, which the operator's OBS window capture shows. The moderator's review and the flashing-lights warning are the only protection for those songs, and Kill Video does not cover that tab. Uploaded files still go through screening either way.</small></p>
+  {% if is_admin %}<form method="post" action="/admin/shield/links"{% if not link_playback %} data-confirm="Allow playing manually-vetted links? They are NOT screened by ChaosShield: the moderator's review and warning are the only protection."{% endif %}>
+    <button class="txt" name="allow" value="{{ '0' if link_playback else '1' }}">{{ 'Stop allowing links' if link_playback else 'Allow manually-vetted links' }}</button></form>{% endif %}
+</div>
 <div class="card"><h3>Screening profile</h3>
   {% if is_admin %}<form method="post" action="/admin/shield/profile">
     {% for pr in profiles %}<label class="inline"><input type="radio" name="profile" value="{{ pr.id }}" {{ 'checked' if pr.id == profile.id }}> {{ pr.label }}{{ ' (default)' if pr.id == 'enhanced' }}</label>{% endfor %}

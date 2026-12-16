@@ -64,27 +64,74 @@ def now_playing(db: Session) -> Submission | None:
     return db.scalars(q).first()
 
 
+def link_playback_allowed(db: Session) -> bool:
+    """May manually-vetted link songs be played (opened in a tab outside ChaosShield)? Administrator's choice in
+    the ChaosShield panel; until one is made, the LINK_PLAYBACK starting value in .env (off by default)."""
+    v = get_setting(db, "link_playback")
+    return config.LINK_PLAYBACK if v == "" else v == "1"
+
+
+def startable(db: Session, cand: Submission) -> bool:
+    """May this song be put on air? Files need authorized media (ChaosShield); links need LINK_PLAYBACK."""
+    if not config.SHIELD_ENFORCE:
+        return True
+    if cand.source_type != "file":
+        return link_playback_allowed(db)       # opened in a tab outside ChaosShield, behind the moderator's review
+    from .chaosshield import auth
+    return auth.decide(db, cand, "broadcast").mode != "none"
+
+
 def start_next(db: Session) -> Submission | None:
     """Finish the current song (if any) and start the head of the queue."""
     now = utcnow()
     for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
         cur.status, cur.played_at = "played", now
-    items = _approved(db)
-    nxt = None
-    if config.SHIELD_ENFORCE:
-        # ChaosShield: only start a song whose media is authorized (video or audio-only).
-        # Others stay in the queue, flagged, until safe media exists.
-        from .chaosshield import auth
-        for cand in items:
-            if auth.decide(db, cand, "broadcast").mode != "none":
-                nxt = cand
-                break
-    else:
-        nxt = items[0] if items else None
+    # Songs that are not startable (no safe media yet) stay in the queue, flagged, until they are.
+    nxt = next((c for c in _approved(db) if startable(db, c)), None)
     if nxt:
         nxt.status, nxt.started_at = "playing", now
     db.commit()
     return nxt
+
+
+def start_specific(db: Session, sub_id: int) -> tuple[Submission | None, str]:
+    """Put one queued song on air now (the operator clicked it). The song on air is marked played.
+    Returns (song, "") or (None, reason); nothing changes on failure."""
+    target = db.get(Submission, sub_id)
+    if target is None or target.show_id != shows.current_id(db) or target.status not in ("approved", "playing"):
+        return None, "That song is no longer in the queue."
+    if target.status == "playing":
+        return target, ""                       # already on air: nothing to do
+    if not startable(db, target):
+        return None, "That song can't be played yet (no safe media)."
+    now = utcnow()
+    for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
+        cur.status, cur.played_at = "played", now
+    target.status, target.started_at = "playing", now
+    db.commit()
+    return target, ""
+
+
+def previous_song(db: Session) -> Submission | None:
+    """The song played just before now (what Previous would bring back), or None."""
+    q = (select(Submission).where(Submission.status == "played", _here(db))
+         .order_by(Submission.played_at.desc(), Submission.id.desc()))
+    return db.scalars(q).first()
+
+
+def go_previous(db: Session) -> tuple[Submission | None, str]:
+    """Back one song: the song on air returns to the queue and the last played song goes on air again."""
+    prev = previous_song(db)
+    if prev is None:
+        return None, "There is no earlier song to go back to."
+    if not startable(db, prev):
+        return None, "The previous song can't be played again yet (no safe media)."
+    now = utcnow()
+    for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
+        cur.status, cur.started_at = "approved", None          # back in the queue, in its normal place
+    prev.status, prev.started_at, prev.played_at = "playing", now, None
+    db.commit()
+    return prev, ""
 
 
 def reshuffle(db: Session) -> None:

@@ -112,3 +112,15 @@ button.txt.done{background:#2e7d4f;color:#fff;outline:2px solid #7ee2a8;outline-
 small.shuffled{color:#9a95ad}
 form.shuffle-form{display:inline-block;vertical-align:top}form.shuffle-form small.shuffled{display:block;margin-top:.3rem}
 form.limits-form{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;margin:.8rem 0}form.limits-form input[type=number]{width:6rem}form.limits-form small{flex-basis:100%;color:#9a95ad}
+
+/* operator transport + clickable queue rows */
+.transport{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;margin:.4rem 0}
+.transport form{margin:0}
+.transportbtn{min-width:8rem;min-height:3.2rem;font-size:1.05rem;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;padding:.4rem 1rem;cursor:pointer}
+a.txt.transportbtn{background:#2a1340;color:#fff;border:1px solid var(--acc)}
+a.txt.transportbtn:hover{background:#3b1a5a}
+.transportbtn[disabled]{opacity:.45;cursor:not-allowed}
+form.rowform{margin:0}
+button.rowbtn{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:1px solid transparent;border-radius:8px;padding:.2rem .4rem;font:inherit;cursor:pointer}
+button.rowbtn:hover,button.rowbtn:focus-visible{background:#2a1245;border-color:var(--acc);outline:none}
+.playhint{margin-left:.6rem;color:#7ee2a8;font-weight:800;font-size:.85rem;white-space:nowrap}

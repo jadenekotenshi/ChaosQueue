@@ -261,7 +261,8 @@ def test_concurrent_requests_after_kill_all_denied(c, clips, monkeypatch):
 
 
 # ------------------------------------------------------------------ queue behaviour
-def test_paid_skip_does_not_bypass_screening_or_start_unsafe_media(c, clips):
+def test_paid_skip_does_not_bypass_screening_or_start_unsafe_media(c, clips, monkeypatch):
+    monkeypatch.setattr(config, "LINK_PLAYBACK", False)      # strict mode: link songs can never be started
     link = c.post("/submit", data=dict(name="P", email="p@p.p", source_type="link", url="https://example.com/v",
                                        tier="super", agree="yes"), headers=H, follow_redirects=False)
     loc = c.post(link.headers["location"].replace("http://localhost:8000", ""), headers=H, follow_redirects=False)

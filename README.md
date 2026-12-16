@@ -71,3 +71,12 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
 - **Shows:** administrators can start a **New show** (saves the current queue) and recall saved shows.
 - **Hosting guides:** [LAN with HTTPS from your own CA](docs/DEPLOY_LAN_HTTPS.md),
   [Cloudflare Tunnel](docs/DEPLOY_CLOUDFLARE_TUNNEL.md).
+
+
+## Operator console: playing songs
+- **Click a queue entry** to put it on air now (the song on air is marked played). **Next track** starts the head of
+  the queue; **Previous** returns the song on air to the queue and plays the last played song again.
+- **Play** opens the on-air song's link in a **new tab** (capture that tab in OBS, as with Nero). It is only
+  available for link songs, and only when an administrator has allowed **manually-vetted links** in the ChaosShield
+  panel (off by default). ChaosShield cannot screen links, so that tab is outside its protection: the moderator's
+  review and the flashing-lights warning are what protect the operator. Warned songs ask for confirmation first.

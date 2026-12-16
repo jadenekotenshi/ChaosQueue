@@ -1,14 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Operator · {{ config.SHOW_NAME }}{% endblock %}
-{% macro row(s) %}
-<li class="row"><div>
+{% macro summary(s) %}
   <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
   {% if s.warning %}<span class="badge warn">⚠ Flashing lights</span>{% endif %}
   <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
   <small>from {{ s.submitter_name }}</small>
-  {% set sh = shield[s.id] %}
-  {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if enforce and sh.decision.mode == 'none' %} · <strong>can't be played yet (no safe media)</strong>{% endif %}</small>
-  {% else %}<small>· web link{% if enforce %} · <strong>can't be started from here (links aren't screened)</strong>{% endif %}</small>{% endif %}
+{% endmacro %}
+{% macro row(s, play=False) %}
+{% set sh = shield[s.id] %}
+{% set blocked = enforce and ((s.source_type == 'file' and sh.decision.mode == 'none') or (s.source_type != 'file' and not link_playback)) %}
+<li class="row"><div>
+  {% if play and not blocked %}
+  <form method="post" action="/operator/{{ s.id }}/start" class="rowform"{% if s.warning %} data-confirm="This song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}>
+    <button class="rowbtn" title="Play this one now (the song on air is marked played)">{{ summary(s) }} <span class="playhint">▶ Play now</span></button></form>
+  {% else %}{{ summary(s) }}{% endif %}
+  {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if blocked %} · <strong>can't be played yet (no safe media)</strong>{% endif %}</small>
+  {% else %}<small>· web link{% if blocked %} · <strong>can't be started (link playback is off)</strong>{% elif enforce %} · opens in a new tab, not screened by ChaosShield{% endif %}</small>{% endif %}
   {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
 </div></li>
 {% endmacro %}
@@ -21,6 +28,7 @@
   <a class="pill" href="/admin/shield">ChaosShield</a>
 </div>
 
+{% if msg %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
 <div class="showbar">
   <strong>Current show:</strong> {{ cur_show.name }}
   <form method="post" action="/admin/shows/new" class="inline-form"
@@ -44,7 +52,19 @@
 {% if now %}{{ row(now) }}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
 </ul>
 {% if upnext and upnext.warning %}<div class="warnbox big" role="alert"><strong>⚠ NEXT UP HAS A FLASHING LIGHTS WARNING:</strong> {{ upnext.title or 'Untitled' }}{% if upnext.warning_note %} — {{ upnext.warning_note }}{% endif %}</div>{% endif %}
-<form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track" style="height:80px"></button></form>
+<div class="transport" role="group" aria-label="Playback controls">
+  <form method="post" action="/operator/previous"{% if prev and prev.warning %} data-confirm="The previous song has a FLASHING LIGHTS WARNING. Are you ready to play it again?"{% endif %}>
+    <button class="txt transportbtn"{% if not prev %} disabled{% endif %} title="{{ 'Go back to: ' ~ (prev.title or 'Untitled') ~ ' (the song on air returns to the queue)' if prev else 'Nothing earlier to go back to' }}">◀ Previous</button></form>
+  {% if now and now.source_type == 'link' and link_playback %}
+  <a class="txt transportbtn playlink" href="/operator/{{ now.id }}/open" target="_blank" rel="noopener noreferrer"
+     {% if now.warning %}data-confirm="This song has a FLASHING LIGHTS WARNING. Open it now? Look away, close your eyes or put on your shades."{% endif %}
+     title="Open this song's link in a new tab">▶ Play</a>
+  {% else %}
+  <button class="txt transportbtn" disabled title="{{ 'This song plays through the ChaosShield player in OBS, not in a tab' if now else 'Start a song first: click one in the queue, or press Next track' }}">▶ Play</button>
+  {% endif %}
+  <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track" style="height:80px"></button></form>
+</div>
+{% if now and now.source_type == 'link' and link_playback %}<p><small>Play opens the link in a new tab. Links are not screened by ChaosShield: a moderator has reviewed this one{% if now.warning %}, and flagged it with a flashing-lights warning{% endif %}.</small></p>{% endif %}
 <p><small>{{ pending_count }} submission{{ '' if pending_count == 1 else 's' }} waiting for a moderator.</small></p>
 
 <div class="controls" id="controls">
@@ -101,9 +121,9 @@
 </form>
 
 <h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
-<ol class="list">{% for s in paid %}{{ row(s) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<ol class="list">{% for s in paid %}{{ row(s, True) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 <h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
-<ol class="list">{% for s in free %}{{ row(s) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<ol class="list">{% for s in free %}{{ row(s, True) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 <script src="/static/admin.js"></script>
 <script src="/static/shield.js"></script>
 <script src="/static/operator.js"></script>

@@ -12,7 +12,7 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -183,7 +183,7 @@ async def security(request: Request, call_next):
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
-    resp.headers["Referrer-Policy"] = "same-origin"
+    resp.headers.setdefault("Referrer-Policy", "same-origin")      # a route may set a stricter one (e.g. link redirects)
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if config.BASE_URL.startswith("https://"):
         resp.headers["Strict-Transport-Security"] = f"max-age={config.HSTS_MAX_AGE}"
@@ -793,17 +793,20 @@ def back() -> RedirectResponse:
 
 
 @app.get("/operator")
-def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator), error: str = ""):
+def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator), error: str = "",
+                     msg: str = ""):
     """Run the show: now playing, next track, queue controls and the safety stop. No links or moderator notes."""
     paid, free = queues.paid_queue(db), queues.free_queue(db)
     now = queues.now_playing(db)
     upnext = (queues.upcoming(db) or [None])[0]
     pending = queues.moderation_queue(db)
+    prev = queues.previous_song(db)
     rows = shield_rows(db, paid + free + ([now] if now else []))
     return templates.TemplateResponse(request, "operator.html", {
         "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
         "show": queues.show_state(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
-        "now": now, "upnext": upnext, "paid": paid, "free": free,
+        "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
+        "link_playback": queues.link_playback_allowed(db),
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
 
@@ -870,6 +873,44 @@ def reject(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
 def next_track(db: Session = Depends(get_db)):
     queues.start_next(db)
     return RedirectResponse("/operator", status_code=303)
+
+
+def _op_back(msg: str = "") -> RedirectResponse:
+    return RedirectResponse("/operator" + (f"?msg={quote(msg)}" if msg else ""), status_code=303)
+
+
+@app.post("/operator/{sub_id}/start")
+def operator_start(sub_id: int, db: Session = Depends(get_db), me=Depends(require_operator)):
+    """Click a queue entry: put that song on air now (the song on air is marked played)."""
+    song, err = queues.start_specific(db, sub_id)
+    if song:
+        log.info("operator %s started submission %s", me.username, song.id)
+    return _op_back(err)
+
+
+@app.post("/operator/previous")
+def operator_previous(db: Session = Depends(get_db), me=Depends(require_operator)):
+    song, err = queues.go_previous(db)
+    if song:
+        log.info("operator %s went back to submission %s", me.username, song.id)
+    return _op_back(err)
+
+
+@app.get("/operator/{sub_id}/open")
+def operator_open_link(sub_id: int, request: Request, db: Session = Depends(get_db), me=Depends(require_operator)):
+    """Play: open the link of the song that is on air in a new tab (the operator's browser tab is then captured in
+    OBS). Only the song on air can be opened, so a link that no moderator has reviewed can never be opened from
+    here. The address itself is never written into the operator page."""
+    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        raise HTTPException(403, "Cross-site request")             # a page on another site cannot open it for you
+    sub = db.get(Submission, sub_id)
+    if (sub is None or sub.status != "playing" or sub.show_id != shows.current_id(db)
+            or sub.source_type != "link" or not queues.link_playback_allowed(db)
+            or not (sub.url or "").lower().startswith(("http://", "https://"))):
+        return _op_back("That song is not on air, or it is not a link.")
+    log.info("operator %s opened the link of submission %s", me.username, sub.id)
+    return RedirectResponse(sub.url, status_code=303,
+                            headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
 
 @app.post("/admin/shuffle", dependencies=[Depends(require_operator)])
@@ -1118,7 +1159,7 @@ def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(req
         "threads": config.SHIELD_THREADS, "hwaccel": config.SHIELD_HWACCEL,
         "max_min": config.SHIELD_MAX_DURATION_MIN, "player_token_set": bool(config.SHIELD_PLAYER_TOKEN),
         "api_token_set": bool(config.SHIELD_API_TOKEN), "labels": SHIELD_LABELS,
-        "obs": _obs_status(db),
+        "obs": _obs_status(db), "link_playback": queues.link_playback_allowed(db),
     })
 
 
@@ -1166,6 +1207,16 @@ def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
         raise HTTPException(400, "Unknown profile")
     set_setting(db, "shield_profile", profile)
     shield_jobs.ensure_current(db)   # results from another profile are no longer valid
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
+@app.post("/admin/shield/links", dependencies=[Depends(require_admin)])
+def shield_links(request: Request, allow: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Allow (or stop allowing) playback of manually-vetted link submissions."""
+    on = allow == "1"
+    set_setting(db, "link_playback", "1" if on else "0")
+    log.warning("administrator %s %s playback of manually-vetted link submissions", me.username,
+                "ALLOWED" if on else "stopped")
     return RedirectResponse("/admin/shield", status_code=303)
 
 

@@ -27,6 +27,7 @@ design choice defaults to **video hidden**.
 | 5 | OBS browser source | n/a | `/player?key=` controlled player only |
 | 6 | Player media URLs | n/a | signed grant **plus** a fresh `decide()` on every request (incl. range requests) |
 | 7 | Public pages / overlay / exports | no media | unchanged: no media, no URLs of media |
+| 8a | **Manually-vetted links** (operator Play, opt-in) | n/a | **Off by default.** An administrator can allow it in the ChaosShield panel (or `LINK_PLAYBACK=1` as the starting value). Then the operator can start link songs (Next, Previous, click an entry) and **Play opens the link in a new tab** that OBS window capture shows. That tab is **outside ChaosShield**: only the moderator's manual review and the flashing-lights warning protect it, and Kill Video does not cover it. Only the song on air can be opened (never an unreviewed link), the address is never written into the operator page, and warned songs ask for confirmation before starting and before opening. Files are unaffected. |
 | 8 | Host's own external player | outside the app | **cannot be controlled by this app** (see blockers) |
 
 ## 2. Integration approach (least disruptive)

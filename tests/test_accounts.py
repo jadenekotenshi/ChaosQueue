@@ -426,3 +426,173 @@ def test_reshuffle_button_confirms_it_was_clicked(operator_user):
     later = o.get("/operator").text
     assert "Last reshuffled 1 min ago" in later and "✓ Free queue reshuffled" not in later and "Reshuffle free queue" in later
     s = d.SessionLocal(); dbm.set_setting(s, "free_order", "fifo"); s.close()
+
+
+# ------------------------------------------------- operator transport: click-to-play, Previous, Play
+@pytest.fixture()
+def qclean(monkeypatch):
+    """An empty queue and link playback ALLOWED (these tests are about the transport; the switch has its own test)."""
+    s = d.SessionLocal(); s.query(d.Submission).delete(); d.set_setting(s, "link_playback", ""); s.commit(); s.close()
+    monkeypatch.setattr(config, "LINK_PLAYBACK", True)
+    yield
+    s = d.SessionLocal(); s.query(d.Submission).delete(); d.set_setting(s, "link_playback", ""); s.commit(); s.close()
+
+
+def _song(title, status="approved", source="link", url=None, tier="free", warning=0, minutes=0, show_id=None):
+    from app import shows
+    from datetime import timedelta
+    s = d.SessionLocal()
+    sub = d.Submission(submitter_name="Zed", title=title, source_type=source, url=url or f"https://example.com/{title}",
+                       file_name="x.mp3" if source == "file" else "", tier=tier, status=status, price_cents=0,
+                       payment_status="none", warning=warning, warning_note="strobe" if warning else "",
+                       show_id=show_id if show_id is not None else shows.current_id(s))
+    sub.approved_at = d.utcnow() + timedelta(minutes=minutes)
+    if status == "played":
+        sub.played_at = d.utcnow() + timedelta(minutes=minutes)
+    s.add(sub); s.commit(); sid = sub.id; s.close()
+    return sid
+
+
+def _status(sid):
+    s = d.SessionLocal(); v = s.get(d.Submission, sid).status; s.close(); return v
+
+
+def test_clicking_a_queue_entry_puts_it_on_air_and_marks_the_old_one_played(operator_user, qclean):
+    o = op_login()
+    a, b, c3 = _song("alpha", minutes=1), _song("bravo", minutes=2), _song("charlie", minutes=3)
+    assert o.post("/admin/next", headers=H, follow_redirects=False).status_code == 303
+    assert (_status(a), _status(b)) == ("playing", "approved")
+    html = o.get("/operator").text
+    assert f'action="/operator/{c3}/start"' in html and "Play now" in html
+    assert f'action="/operator/{a}/start"' not in html                       # the song on air isn't a queue entry
+    r = o.post(f"/operator/{c3}/start", headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/operator"
+    assert (_status(a), _status(b), _status(c3)) == ("played", "approved", "playing")
+    assert o.post(f"/operator/{c3}/start", headers=H, follow_redirects=False).status_code == 303   # already on air: no-op
+    assert _status(c3) == "playing"
+
+
+def test_start_refuses_songs_that_are_not_in_this_shows_queue(operator_user, qclean):
+    o = op_login()
+    pending, played, other_show = _song("p", status="pending"), _song("o", status="played"), _song("x", show_id=9999)
+    for sid in (pending, played, other_show, 424242):
+        r = o.post(f"/operator/{sid}/start", headers=H, follow_redirects=False)
+        assert r.status_code == 303 and "no%20longer%20in%20the%20queue" in r.headers["location"]
+    assert (_status(pending), _status(played), _status(other_show)) == ("pending", "played", "approved")
+    assert "no longer in the queue" in o.get("/operator?msg=That song is no longer in the queue.").text
+
+
+def test_previous_brings_back_the_last_played_song_and_requeues_the_one_on_air(operator_user, qclean):
+    o = op_login()
+    a, b = _song("alpha", minutes=1), _song("bravo", minutes=2)
+    r = o.post("/operator/previous", headers=H, follow_redirects=False)       # nothing played yet
+    assert "no%20earlier%20song" in r.headers["location"]
+    assert 'disabled title="Nothing earlier to go back to"' in o.get("/operator").text
+    o.post("/admin/next", headers=H); o.post("/admin/next", headers=H)
+    assert (_status(a), _status(b)) == ("played", "playing")
+    assert "Go back to: alpha" in o.get("/operator").text
+    r = o.post("/operator/previous", headers=H, follow_redirects=False)
+    assert r.headers["location"] == "/operator"
+    assert (_status(a), _status(b)) == ("playing", "approved")               # bravo is back in the queue, not lost
+    o.post("/admin/next", headers=H)
+    assert (_status(a), _status(b)) == ("played", "playing")                 # and plays again next
+
+
+def test_play_opens_only_the_link_of_the_song_on_air_and_never_shows_the_address(operator_user, qclean):
+    o = op_login()
+    a = _song("alpha", url="https://example.com/watch?v=abc", minutes=1)
+    b = _song("bravo", url="https://example.com/never-reviewed-yet", minutes=2)
+    assert "Play opens the link" not in o.get("/operator").text and 'disabled title="Start a song first' in o.get("/operator").text
+    o.post("/admin/next", headers=H)
+    html = o.get("/operator").text
+    assert f'href="/operator/{a}/open" target="_blank" rel="noopener noreferrer"' in html
+    assert "example.com" not in html and "not screened by ChaosShield" in html
+    r = o.get(f"/operator/{a}/open", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "https://example.com/watch?v=abc"
+    assert r.headers["referrer-policy"] == "no-referrer" and "no-store" in r.headers["cache-control"]
+    # a queued (approved but not on air) song's link cannot be opened from the console
+    r = o.get(f"/operator/{b}/open", follow_redirects=False)
+    assert r.headers["location"].startswith("/operator?msg=") and "example.com" not in r.headers["location"]
+    pend = _song("never", status="pending", url="https://example.com/unmoderated")
+    assert o.get(f"/operator/{pend}/open", follow_redirects=False).headers["location"].startswith("/operator?msg=")
+    # a page on another site cannot make the operator's browser open it
+    assert o.get(f"/operator/{a}/open", headers={"sec-fetch-site": "cross-site"}, follow_redirects=False).status_code == 403
+    assert o.get(f"/operator/{a}/open", headers={"sec-fetch-site": "same-origin"}, follow_redirects=False).status_code == 303
+
+
+def test_play_and_transport_are_for_operators_only(operator_user, qclean):
+    a = _song("alpha", minutes=1)
+    client(LAN).post  # (anonymous and moderator are refused below)
+    assert client(PUBLIC).get(f"/operator/{a}/open", follow_redirects=False).status_code in (303, 401, 403)
+    m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+    for method, url in (("get", f"/operator/{a}/open"), ("post", f"/operator/{a}/start"), ("post", "/operator/previous")):
+        assert getattr(m, method)(url, headers=H, follow_redirects=False).status_code == 403
+    assert _status(a) == "approved"
+    cf = client(LAN)
+    ok_login(cf, "op1")
+    assert cf.post(f"/operator/{a}/start", headers={**H, **CF}, follow_redirects=False).status_code == 403   # not via Cloudflare
+
+
+def test_warned_songs_ask_for_confirmation_before_starting_and_before_playing(operator_user, qclean):
+    o = op_login()
+    safe, warned = _song("calm", minutes=1), _song("strobe", warning=1, minutes=2)
+    html = o.get("/operator").text
+    assert f'action="/operator/{warned}/start"' in html and "FLASHING LIGHTS WARNING. Are you ready to start it?" in html
+    o.post(f"/operator/{warned}/start", headers=H)
+    html = o.get("/operator").text
+    assert "FLASHING LIGHTS WARNING. Open it now?" in html and 'a class="txt transportbtn playlink"' in html.replace("\n", " ").replace('  ', ' ') or "Open it now?" in html
+    assert "flagged it with a flashing-lights warning" in html
+    o.post(f"/operator/{safe}/start", headers=H)
+    assert "Open it now?" not in o.get("/operator").text
+
+
+def test_link_playback_off_restores_the_strict_behaviour(operator_user, qclean, monkeypatch):
+    monkeypatch.setattr(config, "SHIELD_ENFORCE", True)
+    monkeypatch.setattr(config, "LINK_PLAYBACK", False)
+    o = op_login()
+    a = _song("alpha", minutes=1)
+    o.post("/admin/next", headers=H); assert _status(a) == "approved"                    # Next skips links
+    r = o.post(f"/operator/{a}/start", headers=H, follow_redirects=False)
+    assert "can%27t%20be%20played%20yet" in r.headers["location"] and _status(a) == "approved"
+    html = o.get("/operator").text
+    assert f'action="/operator/{a}/start"' not in html and "link playback is off" in html
+    s = d.SessionLocal(); sub = s.get(d.Submission, a); sub.status = "playing"; s.commit(); s.close()
+    assert o.get(f"/operator/{a}/open", follow_redirects=False).headers["location"].startswith("/operator?msg=")
+
+
+def test_a_file_without_safe_media_cannot_be_started_by_clicking(operator_user, qclean, monkeypatch):
+    monkeypatch.setattr(config, "SHIELD_ENFORCE", True)
+    o = op_login()
+    f = _song("upload", source="file", minutes=1)                                       # never screened: no safe media
+    r = o.post(f"/operator/{f}/start", headers=H, follow_redirects=False)
+    assert "can%27t%20be%20played%20yet" in r.headers["location"] and _status(f) == "approved"
+    assert f'action="/operator/{f}/start"' not in o.get("/operator").text
+    assert "Play opens the link" not in o.get("/operator").text
+
+
+def test_administrator_switches_manually_vetted_link_playback_in_the_chaosshield_panel(operator_user, monkeypatch):
+    monkeypatch.setattr(config, "LINK_PLAYBACK", False)                  # starting value from .env: off
+    s = d.SessionLocal(); s.query(d.Submission).delete(); d.set_setting(s, "link_playback", ""); s.commit(); s.close()
+    try:
+        a = _song("alpha", minutes=1)
+        o = op_login(); adm = client(LAN); ok_login(adm, "adm2", password=PW + "!")
+        panel = adm.get("/admin/shield").text
+        assert "Manually-vetted links" in panel and "NOT allowed" in panel and "Allow manually-vetted links" in panel
+        monkeypatch.setattr(config, "SHIELD_ENFORCE", True)
+        o.post(f"/operator/{a}/start", headers=H); assert _status(a) == "approved"          # off: cannot be started
+        # only administrators can flip it
+        assert o.post("/admin/shield/links", data={"allow": "1"}, headers=H).status_code == 403
+        m = client(PUBLIC); ok_login(m, "mod1", password=PW + "!")
+        assert m.post("/admin/shield/links", data={"allow": "1"}, headers=H).status_code == 403
+        assert "Allow manually-vetted links" not in o.get("/admin/shield").text
+        r = adm.post("/admin/shield/links", data={"allow": "1"}, headers=H, follow_redirects=False)
+        assert r.status_code == 303
+        assert "ALLOWED" in adm.get("/admin/shield").text and "Stop allowing links" in adm.get("/admin/shield").text
+        o.post(f"/operator/{a}/start", headers=H); assert _status(a) == "playing"           # on: the saved choice wins
+        assert f'href="/operator/{a}/open"' in o.get("/operator").text
+        adm.post("/admin/shield/links", data={"allow": "0"}, headers=H)                     # off again, even if .env says on
+        monkeypatch.setattr(config, "LINK_PLAYBACK", True)
+        assert o.get(f"/operator/{a}/open", follow_redirects=False).headers["location"].startswith("/operator?msg=")
+        assert 'href="/operator/' not in o.get("/operator").text.split("Playback controls")[1].split("Next track")[0]
+    finally:
+        s = d.SessionLocal(); s.query(d.Submission).delete(); d.set_setting(s, "link_playback", ""); s.commit(); s.close()
