@@ -11,7 +11,7 @@ if (scale > 0 && scale !== 1) panel.style.transform = `scale(${scale})`;
 
 const $ = id => document.getElementById(id);
 let lastKey = '';
-const popupOn = q.get('popup') !== '0';
+const popupOn = q.get('popup') !== '0' && (view === 'all' || view === 'alerts');   // popups only in the sources meant to show them
 const seen = new Set();
 const pending = [];
 let showing = false;

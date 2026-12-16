@@ -55,3 +55,6 @@ body[data-view=now] #up{display:none}
 body[data-view=alerts] #panel{display:none}
 body.nolabel #up .label{display:none}
 body.nolabel #up ol{margin-top:0}
+
+/* split views fill their Browser Source (e.g. 800x600): resize the source in OBS and the panel follows */
+body[data-view=queue] #panel, body[data-view=now] #panel{width:calc(100vw - 64px)}

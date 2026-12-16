@@ -315,3 +315,5 @@ def test_overlay_can_be_split_into_queue_now_and_alerts_views(c):
     for v in ("queue", "now", "alerts"):
         assert f"'{v}'" in js and f"body[data-view={v}]" in css
     assert "maxItems" in js and "nolabel" in css
+    assert "calc(100vw - 64px)" in css                               # split views fill their source size
+    assert "view === 'all' || view === 'alerts'" in js               # popups only where meant to show
