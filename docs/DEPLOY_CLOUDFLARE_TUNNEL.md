@@ -78,7 +78,7 @@ the app already limits these per visitor IP, using the real visitor IP from `CF-
 
 ## 5. Stripe (when you go live; skip for a free-only launch with `PAYMENT_MODE=off`)
 Webhook endpoint: `https://queue.example.com/stripe/webhook`, event `checkout.session.completed`;
-put the signing secret in `STRIPE_WEBHOOK_SECRET`. Test with Stripe test keys first.
+put the signing secret in `STRIPE_WEBHOOK_SECRET`. Test with Stripe test keys first. Full steps: [STRIPE_SETUP.md](STRIPE_SETUP.md).
 
 ## 6. OBS on the same Mac
 Follow `docs/chaosshield/OBS_SETUP.md`; the app reaches OBS via `SHIELD_OBS_URL=ws://host.docker.internal:4455`.

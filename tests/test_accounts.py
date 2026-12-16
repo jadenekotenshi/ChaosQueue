@@ -897,3 +897,111 @@ def test_removed_status_appears_in_the_export(operator_user, qclean):
     csv = _admin().get("/admin/export.csv").text
     row = [ln for ln in csv.splitlines() if "alpha" in ln][0]
     assert "removed" in row and "gone" in row
+
+
+# ------------------------------------------------- Stripe: signed webhooks, checkout, refunds (no network, no real keys)
+WH_SECRET = "whsec_test_secret_for_unit_tests"
+
+
+def _stripe_on(monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_MODE", "stripe")
+    monkeypatch.setattr(config, "STRIPE_WEBHOOK_SECRET", WH_SECRET)
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test_dummy")
+
+
+def _signed(payload: bytes, secret=WH_SECRET, ts=None):
+    import hashlib, hmac, time
+    ts = int(time.time()) if ts is None else ts
+    sig = hmac.new(secret.encode(), f"{ts}.".encode() + payload, hashlib.sha256).hexdigest()
+    return {"stripe-signature": f"t={ts},v1={sig}", "content-type": "application/json"}
+
+
+def _event(sub_id, session_id, amount=700, currency="usd", status="paid", etype="checkout.session.completed", pi="pi_123"):
+    import json
+    return json.dumps({"id": "evt_1", "object": "event", "type": etype, "data": {"object": {
+        "id": session_id, "object": "checkout.session", "payment_status": status, "amount_total": amount,
+        "currency": currency, "payment_intent": pi, "metadata": {"submission_id": str(sub_id)}}}}).encode()
+
+
+def _unpaid_skip():
+    sid = _song("wants a skip", tier="skip", minutes=1)
+    s = d.SessionLocal(); sub = s.get(d.Submission, sid)
+    sub.price_cents, sub.payment_status, sub.stripe_session_id, sub.status = 700, "pending", "cs_test_abc", "pending"
+    s.commit(); s.close(); return sid
+
+
+def _pay(sid):
+    s = d.SessionLocal(); sub = s.get(d.Submission, sid); out = (sub.payment_status, sub.stripe_payment_intent); s.close(); return out
+
+
+def test_webhook_marks_a_submission_paid_only_when_the_signature_and_amount_are_right(operator_user, qclean, monkeypatch):
+    _stripe_on(monkeypatch)
+    sid = _unpaid_skip(); c = client("198.51.100.7")                                    # no login, no Origin header: Stripe's servers
+    body = _event(sid, "cs_test_abc")
+    bad = c.post("/stripe/webhook", content=body, headers={"stripe-signature": "t=1,v1=deadbeef"})
+    assert bad.status_code == 400 and _pay(sid)[0] == "pending"                          # forged signature
+    assert c.post("/stripe/webhook", content=body).status_code == 400                    # no signature at all
+    assert c.post("/stripe/webhook", content=body, headers=_signed(body, secret="whsec_wrong")).status_code == 400
+    assert c.post("/stripe/webhook", content=body, headers=_signed(body, ts=1)).status_code == 400      # replayed old timestamp
+    for wrong in (_event(sid, "cs_other"), _event(sid, "cs_test_abc", amount=100), _event(sid, "cs_test_abc", currency="eur"),
+                  _event(sid, "cs_test_abc", status="unpaid"), _event(99999, "cs_test_abc"), _event(sid, "cs_test_abc", etype="charge.refunded")):
+        r = c.post("/stripe/webhook", content=wrong, headers=_signed(wrong))
+        assert r.status_code == 200 and _pay(sid)[0] == "pending"                        # acknowledged, but ignored
+    r = c.post("/stripe/webhook", content=body, headers=_signed(body))
+    assert r.status_code == 200 and _pay(sid) == ("paid", "pi_123")
+    r = c.post("/stripe/webhook", content=body, headers=_signed(body))                   # Stripe retries: harmless
+    assert r.status_code == 200 and _pay(sid) == ("paid", "pi_123")
+
+
+def test_async_payment_succeeded_also_marks_paid(operator_user, qclean, monkeypatch):
+    _stripe_on(monkeypatch)
+    sid = _unpaid_skip(); body = _event(sid, "cs_test_abc", etype="checkout.session.async_payment_succeeded")
+    assert client("198.51.100.7").post("/stripe/webhook", content=body, headers=_signed(body)).status_code == 200
+    assert _pay(sid)[0] == "paid"
+
+
+def test_webhook_is_off_when_payments_are_off(operator_user, qclean, monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_MODE", "off")
+    sid = _unpaid_skip(); body = _event(sid, "cs_test_abc")
+    assert client("198.51.100.7").post("/stripe/webhook", content=body, headers=_signed(body)).status_code == 404
+    assert _pay(sid)[0] == "pending"
+
+
+def test_checkout_session_carries_the_right_amount_and_return_urls(monkeypatch):
+    from app import payments
+    _stripe_on(monkeypatch); monkeypatch.setattr(config, "BASE_URL", "https://queue.example.test")
+    seen = {}
+
+    class FakeSession:
+        id, url = "cs_test_new", "https://checkout.stripe.test/pay/cs_test_new"
+    monkeypatch.setattr(payments.stripe.checkout.Session, "create", lambda **kw: seen.update(kw) or FakeSession())
+    sub = d.Submission(id=41, title="My Song", submitter_name="Pat", submitter_email="pat@example.test", tier="super",
+                       price_cents=1500, edit_token="T" * 32)
+    url = payments.start_checkout(sub)
+    assert url == FakeSession.url and sub.stripe_session_id == "cs_test_new"
+    item = seen["line_items"][0]["price_data"]
+    assert (item["unit_amount"], item["currency"], seen["mode"]) == (1500, "usd", "payment")
+    assert seen["metadata"] == {"submission_id": "41"} and seen["client_reference_id"] == "41" and seen["customer_email"] == "pat@example.test"
+    assert seen["success_url"] == "https://queue.example.test/s/" + "T" * 32 + "?paid=1" and seen["cancel_url"].startswith("https://queue.example.test/s/")
+
+
+def test_refund_goes_to_the_recorded_payment_intent(operator_user, qclean, monkeypatch):
+    from app import payments
+    _stripe_on(monkeypatch); calls = []
+    monkeypatch.setattr(payments.stripe.Refund, "create", lambda **kw: calls.append(kw))
+    sid = _song("rejected paid", tier="skip", status="rejected")
+    s = d.SessionLocal(); sub = s.get(d.Submission, sid); sub.price_cents, sub.payment_status, sub.stripe_payment_intent = 700, "paid", "pi_999"; s.commit(); s.close()
+    adm = _admin()
+    assert adm.post(f"/admin/{sid}/refund", headers=H, follow_redirects=False).status_code == 303
+    assert calls == [{"payment_intent": "pi_999"}] and _pay(sid)[0] == "refunded"
+    assert adm.post(f"/admin/{sid}/refund", headers=H).status_code == 409                # not twice
+
+
+def test_startup_refuses_stripe_mode_without_keys(monkeypatch):
+    import asyncio
+    from app import main
+    monkeypatch.setattr(config, "PAYMENT_MODE", "stripe"); monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test_x")
+    monkeypatch.setattr(config, "STRIPE_WEBHOOK_SECRET", "")
+    with pytest.raises(RuntimeError, match="STRIPE_WEBHOOK_SECRET"):
+        with TestClient(main.app):
+            pass

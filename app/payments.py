@@ -42,10 +42,14 @@ def start_checkout(sub: Submission) -> str:
     return session.url
 
 
-def parse_webhook(payload: bytes, sig_header: str):
-    return stripe.Webhook.construct_event(
-        payload, sig_header, config.STRIPE_WEBHOOK_SECRET
-    )
+def parse_webhook(payload: bytes, sig_header: str) -> dict:
+    """Verify Stripe's signature (and timestamp, against replays), then return the event as a plain dict.
+
+    Newer stripe-python event objects are not dicts (no .get), so the handler works on the verified JSON itself.
+    """
+    import json
+    stripe.Webhook.construct_event(payload, sig_header, config.STRIPE_WEBHOOK_SECRET)   # raises if not genuine
+    return json.loads(payload)
 
 
 def refund(sub: Submission) -> None:
