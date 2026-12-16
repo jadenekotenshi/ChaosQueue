@@ -19,6 +19,31 @@ song's video is authorized. It never shows video on any doubt.
    `SHIELD_OBS_PASSWORD=...`. Restart the app. ChaosShield panel -> **OBS guard** should read CONNECTED
    and "found in N scene(s)".
 
+## Automated setup (recommended): `app.chaosshield.obs_setup`
+Steps 2-4 above can be done for you. It builds ONE nested scene, `ChaosShield Video`, holding the player with
+the cover layered above it (cover ON), and adds that scene to each scene you name as a single item, so the
+player and its cover always move, scale and hide together. It also adds the `ChaosQueue Overlay` Browser Source
+and can switch OFF (eye off, never delete) other items such as another queue's overlay. It is additive and
+idempotent, and the default is a **dry run** that only reads OBS. OBS must be running with the WebSocket server on.
+The cover image path is as OBS (the host) sees it; the player URL token is read from the app's environment and never printed.
+
+    docker compose exec -T app python -m app.chaosshield.obs_setup \
+      --scene "After Dark Submissions Screencap" --scene "AI Playground Submissions Screencap" \
+      --hide "Nero Now Playing" --hide "Nero Q" --hide "Nero Alerts" \
+      --cover-file "$HOME/ChaosShield-OBS/chaosshield-cover.png"          # dry run: prints the plan
+    ... same command with --apply                                          # makes the changes
+
+Back up the scene collection first (`~/Library/Application Support/obs-studio/basic/scenes/`). The new tile starts at half
+size in the bottom-right corner; move or resize the `ChaosShield Video` item freely. Never move the cover or player separately.
+
+## Emergency Kill Video shortcut
+`scripts/kill-video.sh` calls the app's authenticated kill endpoint on this Mac (token read from `.env`, never shown
+in `ps`) and shows a macOS notification saying whether it worked. Bind it to a global hotkey, e.g. **Ctrl+Opt+Cmd+K**:
+Shortcuts app -> New Shortcut -> *Run Shell Script* with the full path to `scripts/kill-video.sh` -> Shortcut Details (i)
+-> *Add Keyboard Shortcut*. The hotkey needs no OBS window focus. Test it with video OFF: it should notify "Submitted
+video is now hidden." and the ChaosShield panel should show Kill active (use *Restore / arm video* to clear it).
+The kill endpoint is blocked at the public hostname by design; the script talks to `127.0.0.1:8000`.
+
 ## What the guard does
 | Situation | Result |
 |---|---|
