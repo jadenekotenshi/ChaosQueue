@@ -28,6 +28,13 @@ On the firewall CA (pfSense/OPNsense: Certificates -> sign a CSR / "Sign Certifi
 certificate**, a lifetime of about 1 year, and make sure the **SANs are kept**. Browsers ignore the CN;
 without a SAN matching the hostname they reject the certificate.
 
+> **OPNsense ignores the extensions in the CSR.** A CSR that asks for SANs is still signed with none, and the
+> certificate comes back marked "OPNsense Generated Server Certificate". Type the names into the signing
+> dialog's alternative-names fields yourself (a DNS entry for the hostname, and an IP entry if people browse by
+> IP). Then check the result with the commands in step 3: the output must list `Subject Alternative Name`.
+> Extra names in a certificate only make TLS valid for them; Caddy still answers only for the hostname in
+> `deploy/lan/Caddyfile` (an empty 200 for any other host), and logins elsewhere fail the app's origin check.
+
 ## 3. Install the signed certificate
 Save the signed certificate as `certs/chaosqueue.angel.xebec.ws.crt` (PEM), then check it before using it:
 ```

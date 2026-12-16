@@ -43,7 +43,16 @@ cat > "$PLIST" <<PL
 </dict></plist>
 PL
 chmod 644 "$PLIST"
+# bootout is asynchronous: starting the new agent straight away can fail with "Input/output error".
+# Wait for the old one to go, then retry the start a few times before giving up (and say so loudly,
+# because a failed start leaves Caddy stopped).
 launchctl bootout "gui/$UIDN/$LABEL" 2>/dev/null || true
-launchctl bootstrap "gui/$UIDN" "$PLIST"
+i=0; while launchctl print "gui/$UIDN/$LABEL" >/dev/null 2>&1 && [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done
+n=0
+until launchctl bootstrap "gui/$UIDN" "$PLIST" 2>/dev/null; do
+  n=$((n+1))
+  [ $n -lt 6 ] || { echo "FAILED to start $LABEL; Caddy is NOT running. Check: launchctl print gui/$UIDN/$LABEL" >&2; exit 1; }
+  sleep 2
+done
 launchctl kickstart -k "gui/$UIDN/$LABEL"
 echo "installed $LABEL (logs: ~/Library/Logs/chaosqueue-caddy.log)"
