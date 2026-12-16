@@ -195,6 +195,12 @@ async def security(request: Request, call_next):
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return FileResponse(BASE / "static" / "favicon.ico", media_type="image/x-icon",
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
 # ---------------------------------------------------------------- helpers
 def _login_redirect() -> HTTPException:
     return HTTPException(status_code=303, headers={"Location": "/login"})

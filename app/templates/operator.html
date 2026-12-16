@@ -54,15 +54,15 @@
 {% if upnext and upnext.warning %}<div class="warnbox big" role="alert"><strong>⚠ NEXT UP HAS A FLASHING LIGHTS WARNING:</strong> {{ upnext.title or 'Untitled' }}{% if upnext.warning_note %} — {{ upnext.warning_note }}{% endif %}</div>{% endif %}
 <div class="transport" role="group" aria-label="Playback controls">
   <form method="post" action="/operator/previous"{% if prev and prev.warning %} data-confirm="The previous song has a FLASHING LIGHTS WARNING. Are you ready to play it again?"{% endif %}>
-    <button class="txt transportbtn"{% if not prev %} disabled{% endif %} title="{{ 'Go back to: ' ~ (prev.title or 'Untitled') ~ ' (the song on air returns to the queue)' if prev else 'Nothing earlier to go back to' }}">◀ Previous</button></form>
+    <button class="imgbtn"{% if not prev %} disabled{% endif %} title="{{ 'Go back to: ' ~ (prev.title or 'Untitled') ~ ' (the song on air returns to the queue)' if prev else 'Nothing earlier to go back to' }}"><img src="/static/img/previous.png" alt="Previous"></button><small class="cap">Previous</small></form>
   {% if now and now.source_type == 'link' and link_playback %}
-  <a class="txt transportbtn playlink" href="/operator/{{ now.id }}/open" target="_blank" rel="noopener noreferrer"
+  <div><a class="imgbtn playlink" href="/operator/{{ now.id }}/open" target="_blank" rel="noopener noreferrer"
      {% if now.warning %}data-confirm="This song has a FLASHING LIGHTS WARNING. Open it now? Look away, close your eyes or put on your shades."{% endif %}
-     title="Open this song's link in a new tab">▶ Play</a>
+     title="Open this song's link in a new tab"><img src="/static/img/play.png" alt="Play: open this song's link in a new tab"></a><small class="cap">Play (new tab)</small></div>
   {% else %}
-  <button class="txt transportbtn" disabled title="{{ 'This song plays through the ChaosShield player in OBS, not in a tab' if now else 'Start a song first: click one in the queue, or press Next track' }}">▶ Play</button>
+  <div><button class="imgbtn" disabled title="{{ 'This song plays through the ChaosShield player in OBS, not in a tab' if now else 'Start a song first: click one in the queue, or press Next track' }}"><img src="/static/img/play.png" alt="Play (not available now)"></button><small class="cap">Play</small></div>
   {% endif %}
-  <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track" style="height:80px"></button></form>
+  <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track"></button><small class="cap">Next</small></form>
 </div>
 {% if now and now.source_type == 'link' and link_playback %}<p><small>Play opens the link in a new tab. Links are not screened by ChaosShield: a moderator has reviewed this one{% if now.warning %}, and flagged it with a flashing-lights warning{% endif %}.</small></p>{% endif %}
 <p><small>{{ pending_count }} submission{{ '' if pending_count == 1 else 's' }} waiting for a moderator.</small></p>

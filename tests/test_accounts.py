@@ -540,7 +540,7 @@ def test_warned_songs_ask_for_confirmation_before_starting_and_before_playing(op
     assert f'action="/operator/{warned}/start"' in html and "FLASHING LIGHTS WARNING. Are you ready to start it?" in html
     o.post(f"/operator/{warned}/start", headers=H)
     html = o.get("/operator").text
-    assert "FLASHING LIGHTS WARNING. Open it now?" in html and 'a class="txt transportbtn playlink"' in html.replace("\n", " ").replace('  ', ' ') or "Open it now?" in html
+    assert "FLASHING LIGHTS WARNING. Open it now?" in html and "imgbtn playlink" in html
     assert "flagged it with a flashing-lights warning" in html
     o.post(f"/operator/{safe}/start", headers=H)
     assert "Open it now?" not in o.get("/operator").text
@@ -651,3 +651,15 @@ def test_auto_start_is_skipped_for_ended_shows_unstartable_songs_and_when_switch
     f = _song("upload", source="file", minutes=0)                          # head of the queue, never screened
     o.get("/operator")
     assert _status(f) == "approved" and _status(a) == "playing"            # the unstartable file is passed over, as Next does
+
+
+def test_transport_uses_the_button_artwork_and_the_site_has_a_favicon(operator_user, qclean):
+    o = op_login()
+    html = o.get("/operator").text
+    assert "/static/img/previous.png" in html and "/static/img/play.png" in html and "/static/img/next_track.png" in html
+    for f in ("previous.png", "play.png", "apple-touch-icon.png", "icon-192.png"):
+        r = o.get(f"/static/img/{f}"); assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    anon = client(PUBLIC)
+    r = anon.get("/favicon.ico")                                     # browsers ask for this exact path
+    assert r.status_code == 200 and r.headers["content-type"] == "image/x-icon" and r.content[:4] == b"\x00\x00\x01\x00"
+    assert 'rel="icon" href="/favicon.ico"' in anon.get("/").text and "apple-touch-icon" in anon.get("/queue").text
