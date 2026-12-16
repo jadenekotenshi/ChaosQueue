@@ -12,7 +12,8 @@ time to time; the ideas below stay the same.
 - **DNS must be on Cloudflare.** A tunnel's public hostname has to live in a zone in your Cloudflare account.
   `angelwreck.com` is currently served by GoDaddy nameservers (`*.domaincontrol.com`), so using it means moving
   the whole zone's DNS to Cloudflare. That affects everything on the domain (website, email MX/SPF/DKIM/DMARC,
-  other subdomains): in Cloudflare, add the site, check that **every** existing record was imported, then change
+  other subdomains). **Follow `docs/DNS_MOVE_CHECKLIST.md`**, which also keeps the existing GoDaddy forward to
+  the Wix site working: in Cloudflare, add the site, check that **every** existing record was imported, then change
   the nameservers at GoDaddy. Do it at a quiet time, and keep the old records handy to roll back. If you would
   rather not move `angelwreck.com`, use a hostname under a domain that is already on Cloudflare instead.
 - **Free-only launch:** set `PAYMENT_MODE=off`. Only the free queue is offered, no Stripe keys are needed, and
