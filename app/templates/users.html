@@ -42,7 +42,22 @@
 <h1>Users &amp; permissions</h1>
 <p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a></p>
 <p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links.{% if config.OPERATOR_REMOTE_LOGIN %} They can sign in from anywhere too, so a co-host can take over remotely.{% endif %} <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Administrators{% if not config.OPERATOR_REMOTE_LOGIN %} and operators{% endif %} can <strong>only sign in from the local network</strong>.</small></p>
+{% if msg %}<p class="notice okmsg" role="status">{{ msg }}</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<section id="email" class="card">
+  <h2>Email</h2>
+  {% if mail.on %}
+  <p>Email is <strong>on</strong>: sent from <strong>{{ mail.from }}</strong> through {{ mail.host }}:{{ mail.port }} ({{ mail.security }}{% if not mail.user %}, no sign-in{% endif %}). It sends account confirmation links and "your song was sent back" notices, only to signed-in submitters with a confirmed address.</p>
+  {% else %}
+  <p>Email is <strong>off</strong>: nothing is sent. Set <code>SMTP_HOST</code> and <code>SMTP_FROM</code> (and the other SMTP settings) in the server's <code>.env</code>, then restart the app. Submitters still see send-back requests on My songs.</p>
+  {% endif %}
+  <form method="post" action="/admin/users/test-email" class="rmform">
+    <label for="testto">Send a test message to</label>
+    <input id="testto" name="to" type="email" required maxlength="254" placeholder="you@example.com" autocomplete="email">
+    <button class="txt"{% if not mail.on %} title="Email is off, so this will say why"{% endif %}>Send test email</button>
+  </form>
+  <p><small>One fixed message, no links. Limited to a few a hour. The result shown is the mail server's actual answer to the app.</small></p>
+</section>
 <table class="t perm" aria-label="What each role can do">
 <tr><th>What they can do</th><th>Submitter</th><th>Moderator</th><th>Operator</th><th>Administrator</th></tr>
 <tr><td>Review, approve (with warning), reject and send back submissions; see submitted links</td><td>No</td><td>Yes</td><td>No</td><td>Yes</td></tr>

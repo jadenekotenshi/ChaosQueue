@@ -1035,15 +1035,30 @@ def logout(request: Request, db: Session = Depends(get_db)):
 
 
 # ---- user management (administrators only)
+test_email_limiter = RateLimiter(5, 60 * 60)                      # a few test sends an hour: this must not become a mail cannon
+
+
+@app.post("/admin/users/test-email")
+def send_test_email(request: Request, to: str = Form(""), me=Depends(require_admin)):
+    """Administrators only: send one fixed test message to the address typed, and report how it went."""
+    test_email_limiter.check(f"{me.id}")
+    ok, text = notify.send_test(to, config.SHOW_NAME, me.username)
+    audit_detail(request, "test email accepted by the mail server" if ok else f"test email failed: {text[:120]}")
+    return RedirectResponse(f"/admin/users?{'msg' if ok else 'error'}={quote(text)}#email", status_code=303)
+
+
 @app.get("/admin/users")
-def users_page(request: Request, db: Session = Depends(get_db), me=Depends(require_admin), error: str = ""):
+def users_page(request: Request, db: Session = Depends(get_db), me=Depends(require_admin), error: str = "", msg: str = ""):
     from sqlalchemy import func
     U = dbmod.User
     staff = list(db.scalars(select(U).where(U.role != "submitter").order_by(U.id)))
     subs = list(db.scalars(select(U).where(U.role == "submitter").order_by(U.id.desc()).limit(100)))
     count = db.scalar(select(func.count()).select_from(U).where(U.role == "submitter")) or 0
+    mail = {"on": notify.enabled(), "host": config.SMTP_HOST, "port": config.SMTP_PORT, "security": config.SMTP_SECURITY,
+            "from": notify.from_address(), "user": bool(config.SMTP_USER)}
     return templates.TemplateResponse(request, "users.html", {"staff": staff, "submitters": subs, "submitter_count": count,
-                                                              "me": me, "error": error, "min_pw": accounts.MIN_PASSWORD})
+                                                              "me": me, "error": error[:300], "msg": msg[:300], "mail": mail,
+                                                              "min_pw": accounts.MIN_PASSWORD})
 
 
 AUDIT_PAGE = 100

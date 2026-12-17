@@ -44,6 +44,7 @@ LABELS = {
     "/admin/shows/{show_id}/recall": "Recalled a saved show",
     "/admin/shows/{show_id}/rename": "Renamed a show",
     "/admin/users/create": "Created a user",
+    "/admin/users/test-email": "Sent a test email",
     "/admin/users/{uid}/update": "Changed a user",
     "/admin/users/{uid}/delete": "Deleted a user",
     "/admin/terms": "Edited the terms",

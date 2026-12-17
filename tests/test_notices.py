@@ -316,3 +316,96 @@ def test_guests_are_still_counted_by_youtube_username(c):
     g = TestClient(app, base_url="http://localhost:8000", client=("198.51.100.78", 50000))
     assert sub(g, youtube_username="Guest_One").status_code == 303
     assert sub(g, youtube_username="guest_one").status_code == 400
+
+
+# ------------------------------------------------------------------ administrator's "send a test email"
+import smtplib, socket, ssl
+from urllib.parse import unquote
+from app.main import test_email_limiter
+
+
+def _test_mail(c, to="me@example.com"):
+    return c.post("/admin/users/test-email", data={"to": to}, headers=H, follow_redirects=False)
+
+
+@pytest.fixture(autouse=True)
+def _reset_test_email_limiter():
+    test_email_limiter.hits.clear()
+
+
+def test_the_test_email_goes_to_the_address_typed_and_says_so(c, mail):
+    r = _test_mail(c)
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/users?msg=")
+    assert len(mail.sent) == 1 and mail.sent[0]["To"] == "me@example.com"
+    assert "test email" in mail.sent[0]["Subject"].lower() and "http" not in mail.sent[0].get_content()      # fixed text, no links
+    assert "accepted the test message" in c.get(r.headers["location"]).text
+    assert ("login", "mailer") in mail.calls and ("starttls", True) in mail.calls
+
+
+def test_the_sender_may_be_a_bare_address_or_a_name_and_address(monkeypatch, mail):
+    for value in ("angelwreckmusic@gmail.com", "Angelwreck Queue <angelwreckmusic@gmail.com>", ' "Angelwreck, Queue" <angelwreckmusic@gmail.com> '):
+        monkeypatch.setattr(config, "SMTP_FROM", value)
+        assert notify.from_address() == "angelwreckmusic@gmail.com" and notify.enabled()
+        assert notify.build_test("a@example.com", "Angelwreck Music", "adm")["From"].endswith("<angelwreckmusic@gmail.com>")
+        assert str(notify.build_test("a@example.com", "Angelwreck Music", "adm")["From"]).count("<") == 1     # one well-formed address
+    monkeypatch.setattr(config, "SMTP_FROM", "not an address")
+    monkeypatch.setattr(config, "SMTP_USER", "")
+    assert notify.from_address() == "" and not notify.enabled()
+    monkeypatch.setattr(config, "SMTP_USER", "login@example.com")                                         # falls back to the login
+    assert notify.from_address() == "login@example.com" and notify.enabled()
+
+
+def test_the_test_email_says_why_when_email_is_off_or_the_address_is_bad(c, monkeypatch):
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    assert "Email is off" in unquote(_test_mail(c).headers["location"])
+    monkeypatch.setattr(config, "SMTP_HOST", "mail.example.test"); monkeypatch.setattr(config, "SMTP_FROM", ""); monkeypatch.setattr(config, "SMTP_USER", "")
+    assert "SMTP_FROM" in unquote(_test_mail(c).headers["location"])
+    monkeypatch.setattr(config, "SMTP_FROM", "queue@example.test")
+    test_email_limiter.hits.clear()                                                                       # (six calls would trip the limit)
+    for bad in ("nope", "a@b", "x@example.com, y@example.com", "x@example.com\nBcc: z@example.com"):
+        r = _test_mail(c, bad)
+        assert r.headers["location"].startswith("/admin/users?error=") and "valid email" in unquote(r.headers["location"]), bad
+
+
+@pytest.mark.parametrize("exc,words", [
+    (smtplib.SMTPAuthenticationError(535, b"5.7.8 Username and Password not accepted"), "app password"),
+    (smtplib.SMTPSenderRefused(553, b"no", "x@y.z"), "From address"),
+    (smtplib.SMTPRecipientsRefused({"a@b.c": (550, b"no")}), "recipient"),
+    (ssl.SSLError("bad cert"), "SMTP_SECURITY"),
+    (socket.gaierror("nodename nor servname"), "SMTP_HOST"),
+    (TimeoutError("timed out"), "didn't answer"),
+    (ConnectionRefusedError(), "SMTP_PORT"),
+    (smtplib.SMTPServerDisconnected("gone"), "hung up"),
+    (smtplib.SMTPResponseException(451, b"try later"), "451"),
+    (ValueError("weird"), "ValueError"),
+])
+def test_a_failed_test_email_explains_the_problem_without_leaking_secrets(c, mail, monkeypatch, exc, words):
+    monkeypatch.setattr(config, "SMTP_PASSWORD", "s3cret-app-pass")
+
+    class Boom(FakeSMTP):
+        def login(self, u, p): raise exc
+        def send_message(self, m): raise exc
+    monkeypatch.setattr(notify.smtplib, "SMTP", Boom)
+    r = _test_mail(c)
+    text = unquote(r.headers["location"])
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/users?error=") and words in text
+    assert "s3cret-app-pass" not in text and "Username and Password not accepted" not in text           # nothing the server said is echoed
+
+
+def test_only_administrators_can_send_test_emails_and_it_is_rate_limited(c, mail):
+    assert _test_mail(c).status_code == 303
+    anon = TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50001))
+    assert anon.post("/admin/users/test-email", data={"to": "x@example.com"}, headers=H, follow_redirects=False).status_code in (303, 401, 403)
+    assert len(mail.sent) == 1                                                                           # the stranger's request sent nothing
+    assert c.post("/admin/users/test-email", data={"to": "x@example.com"}, follow_redirects=False).status_code == 403   # CSRF check
+    for _ in range(4):
+        assert _test_mail(c).status_code == 303
+    assert _test_mail(c).status_code == 429 and len(mail.sent) == 5                                      # five an hour, then stop
+
+
+def test_the_users_page_shows_the_email_status_and_the_button(c, mail, monkeypatch):
+    html = c.get("/admin/users").text
+    assert "Email is <strong>on</strong>" in html and "queue@example.test" in html and "mail.example.test:587" in html
+    assert 'action="/admin/users/test-email"' in html and "pw" not in html.split("Email is")[1].split("</section>")[0].replace("pw=", "")
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    assert "Email is <strong>off</strong>" in c.get("/admin/users").text
