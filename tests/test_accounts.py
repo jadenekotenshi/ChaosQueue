@@ -2416,3 +2416,42 @@ def test_a_hand_placed_position_is_forgotten_when_a_song_leaves_the_queue(operat
     assert _full(i["F3"])["ts"] is not None
     m.post(f"/admin/{i['F3']}/hold", data={"back_to": "/admin"}, headers=H)
     m.post(f"/admin/{i['F3']}/unhold", data={"back_to": "/admin"}, headers=H)
+
+
+# ------------------------------------------------ the moderator page refreshes itself when the queue changes
+
+def _pulse(c):
+    r = c.get("/admin/pulse"); assert r.status_code == 200, r.status_code
+    return r.json()["v"]
+
+
+def test_the_queue_fingerprint_changes_when_songs_move_and_not_otherwise(operator_user, mclean):
+    i = _lineup(); m = _mod(); o = op_login(); a = _admin()
+    v0 = _pulse(m)
+    assert _pulse(m) == v0 and _pulse(a) == v0                                          # steady while nothing happens, same for everyone
+    assert o.get("/admin/pulse").status_code == 403                                     # the operator page has its own refresh
+    assert m.get("/admin").text.count(f'data-live-queue="{v0}"') == 1                    # the page starts from the same digest
+    _pos(m, i["F3"], "1");                      v1 = _pulse(m); assert v1 != v0         # moved within its queue
+    _promote(o, i["F2"], "1");                  v2 = _pulse(m); assert v2 not in (v0, v1)   # moved to the paid queue (by an operator)
+    m.post(f"/admin/{i['F1']}/hold", data={"back_to": "/admin"}, headers=H); v3 = _pulse(m); assert v3 not in (v0, v1, v2)
+    o.post("/admin/next", data={"back_to": "/operator"}, headers=H); assert _pulse(m) != v3   # a song goes on air
+    s = d.SessionLocal(); d.set_setting(s, "free_order", "random"); s.close()
+    try:
+        assert _pulse(m) != v3                                                             # even a setting change
+    finally:
+        s = d.SessionLocal(); d.set_setting(s, "free_order", "fifo"); s.close()
+
+
+def test_the_pulse_is_staff_only_and_reveals_no_song_details(operator_user, mclean):
+    i = _lineup()
+    anon = client(LAN).get("/admin/pulse", follow_redirects=False)
+    assert anon.status_code in (303, 401, 403) and "v" not in (anon.json() if anon.status_code == 200 else {})
+    body = _mod().get("/admin/pulse")
+    assert set(body.json()) == {"v"} and len(body.json()["v"]) == 16 and "S1" not in body.text and "Zed" not in body.text
+    assert body.headers["cache-control"] == "no-store"
+
+
+def test_the_moderator_page_script_polls_the_pulse_and_never_reloads_over_typed_text():
+    js = open("app/static/admin.js", encoding="utf-8").read()
+    assert "/admin/pulse" in js and "location.reload" in js and "dirty()" in js
+    assert "input[name=reason]" in js and "visibilityState" in js                          # waits while you type, and while the tab is hidden

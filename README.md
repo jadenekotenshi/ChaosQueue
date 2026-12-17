@@ -184,6 +184,11 @@ next up, empty = the end). A Skip can't be put ahead of a Priority Skip, because
 songs can only be placed while the free queue is first-come (in random order they have no fixed place). A hand-placed
 position is forgotten if the song leaves the queue (edited, sent back, rejected, removed or held).
 
+The moderator page refreshes itself: every few seconds it asks the server whether tonight's queue has changed (a song
+was approved, moved, played, held or removed, by anyone) and reloads only then. It never reloads while a box has the
+cursor or has text typed in it, and a hidden tab catches up when you return. The operator console reloads every 10
+seconds on its own.
+
 - **Tier follows the slot:** put ahead of a Priority Skip, the song becomes a Priority Skip (head of the paid queue);
   anywhere else it becomes a Skip. Songs bought later still line up as before: Priority Skips first, then Skips.
 - **Nothing is charged or counted:** no payment is recorded, so the song is not in the end-of-show skip totals, and no

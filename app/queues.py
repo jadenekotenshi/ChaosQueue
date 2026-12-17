@@ -35,6 +35,20 @@ def _here(db: Session):
     return Submission.show_id == shows.current_id(db)
 
 
+def fingerprint(db: Session) -> str:
+    """A short digest of everything the moderator page shows about tonight's queue: who is waiting, approved, on air,
+    sent back or held, in what order and tier, and the queue settings. It changes whenever a song is approved, moved,
+    played, held, removed and so on, by anyone, so a page can refresh itself exactly when it has gone stale.
+    Contains no titles, names or links."""
+    import hashlib
+    rows = db.execute(select(Submission.id, Submission.status, Submission.tier, Submission.queue_ts, Submission.updated_at,
+                             Submission.warning).where(_here(db), Submission.status.in_(
+        ("pending", "approved", "playing", "needs_edit", "held", "played"))).order_by(Submission.id)).all()
+    cfg = [get_setting(db, k) for k in ("queue_state", "free_order", "paid_only", "free_max", "max_queue", "user_max", "last_shuffle")]
+    basis = repr((shows.current_id(db), [tuple(map(str, r)) for r in rows], cfg))
+    return hashlib.sha1(basis.encode()).hexdigest()[:16]
+
+
 def moderation_queue(db: Session) -> list[Submission]:
     q = select(Submission).where(Submission.status == "pending", _here(db)).order_by(
         Submission.created_at, Submission.id)

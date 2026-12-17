@@ -85,6 +85,7 @@
 <form method="post" action="/admin/settings"><input type="hidden" name="action" value="{{ action }}"><button class="txt {{ 'on' if on }}">{{ label }}</button></form>
 {% endmacro %}
 {% block body %}
+<div data-live-queue="{{ pulse }}" hidden></div>
 <div class="bar">
   <h1 class="banner big"><img src="/static/img/chaoscontrol.png" alt="ChaosControl — moderator"></h1>
   {% if ok %}<p class="notice okmsg" role="status">{{ ok }}</p>{% endif %}

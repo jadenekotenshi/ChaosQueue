@@ -1200,9 +1200,15 @@ def users_delete(uid: int, db: Session = Depends(get_db), me=Depends(require_adm
     return _users_back()
 
 
+@app.get("/admin/pulse")
+def admin_pulse(db: Session = Depends(get_db), me=Depends(require_mod)):
+    """For the moderator page's self-refresh: a digest that changes whenever tonight's queue changes. No song details."""
+    return JSONResponse({"v": queues.fingerprint(db)}, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/admin", dependencies=[Depends(require_mod)])
 def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod), ok: str = "", error: str = ""):
-    ctx = {"ok": ok[:200], "error": error[:200], "me": me, "is_admin": me.role == "administrator", "can_operate": me.role in accounts.OPERATE_ROLES,
+    ctx = {"pulse": queues.fingerprint(db), "ok": ok[:200], "error": error[:200], "me": me, "is_admin": me.role == "administrator", "can_operate": me.role in accounts.OPERATE_ROLES,
            "cur_show": shows.current(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
