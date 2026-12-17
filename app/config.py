@@ -81,6 +81,8 @@ SHIELD_MAX_LOAD_PER_CORE = float(os.environ.get("SHIELD_MAX_LOAD_PER_CORE", "0.8
 SHIELD_STORAGE_LIMIT_MB = _int("SHIELD_STORAGE_LIMIT_MB", 4096)
 SHIELD_PLAYER_TOKEN = os.environ.get("SHIELD_PLAYER_TOKEN", "")    # OBS browser source key
 SHIELD_API_TOKEN = os.environ.get("SHIELD_API_TOKEN", "")          # kill switch for Stream Deck/Shortcuts
+# Stream Deck plugin (/deck/*): bearer token, refused for anything that came through Cloudflare. Blank = API off.
+DECK_API_TOKEN = os.environ.get("DECK_API_TOKEN", "")
 SHIELD_GRANT_TTL_S = _int("SHIELD_GRANT_TTL_S", 6 * 3600)
 SHIELD_HEARTBEAT_STALE_S = _int("SHIELD_HEARTBEAT_STALE_S", 20)
 

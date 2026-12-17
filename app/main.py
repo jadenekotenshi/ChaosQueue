@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, audit, config, db as dbmod, export, payments, queues, shows
+from . import accounts, audit, config, db as dbmod, deck, export, payments, queues, shows
 from . import terms as terms_mod
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
@@ -83,6 +83,8 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Non-local deployments need an https BASE_URL and a SECRET_KEY of 32+ chars")
     if config.ADMIN_PASSWORD and len(config.ADMIN_PASSWORD) < 12 and not local:
         raise RuntimeError("ADMIN_PASSWORD must be at least 12 characters")
+    if config.DECK_API_TOKEN and len(config.DECK_API_TOKEN) < 24:
+        raise RuntimeError("DECK_API_TOKEN must be at least 24 characters (it controls the queue from a Stream Deck)")
     try:
         accounts.validate_nets()
     except ValueError as e:
@@ -202,6 +204,8 @@ async def audit_trail(request: Request, call_next):
     actor = role = ""
     if user is None and tpl == "/shield/kill" and resp.status_code == 200:
         actor, role = "(kill-video token)", "token"                   # the hotkey / Stream Deck call has no sign-in
+    if user is None and not actor and getattr(request.state, "audit_actor", None):
+        actor, role = request.state.audit_actor                       # e.g. the Stream Deck, after its token was accepted
     if user is None and not actor:
         return resp                                                   # not a signed-in person: nothing to attribute
     loc = resp.headers.get("location", "")
@@ -216,7 +220,8 @@ async def audit_trail(request: Request, call_next):
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill"):
+    if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill")
+            and not request.url.path.startswith("/deck/")):          # /deck/* is bearer-token only: no cookies, so no CSRF
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
         if origin != config.BASE_URL and origin not in config.EXTRA_ORIGINS:
@@ -1547,6 +1552,73 @@ def shield_kill(back_to: str = Form(""), db: Session = Depends(get_db)):
     """Emergency Kill Video: any signed-in account may use it (it only ever makes things safer)."""
     _kill(db)
     return RedirectResponse(back_to if back_to in ("/operator", "/admin") else "/admin/shield", status_code=303)
+
+
+# ================================================================ Stream Deck API
+deck_bad_token_limiter = RateLimiter(20, 5 * 60)
+
+
+def deck_auth(request: Request) -> None:
+    """Bearer DECK_API_TOKEN, and never through Cloudflare (the Stream Deck is on the Mac or the LAN). Off when no token."""
+    if not config.DECK_API_TOKEN:
+        raise HTTPException(404)
+    if any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS):
+        raise HTTPException(403, "Not available through Cloudflare")
+    ip = client_ip(request)
+    got = request.headers.get("authorization", "")
+    if not hmac.compare_digest(got.encode(), f"Bearer {config.DECK_API_TOKEN}".encode()):
+        deck_bad_token_limiter.check(ip)
+        raise HTTPException(401)
+    request.state.audit_actor = ("(Stream Deck)", "token")
+
+
+def _deck_popups(db: Session) -> list[dict]:
+    t = utcnow()
+    now = queues.now_playing(db)
+    return [_public(s) for s in queues.upcoming(db) + ([now] if now else [])
+            if s.tier != "free" and s.approved_at and (t - s.approved_at).total_seconds() < POPUP_WINDOW_S]
+
+
+def _deck_json(db: Session, ok: bool, code: str, message: str, status: int = 200, **extra):
+    body = {"ok": ok, "code": code, "message": message, "state": deck.state(db, _deck_popups(db)), **extra}
+    return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/deck/state", dependencies=[Depends(deck_auth)])
+def deck_state(db: Session = Depends(get_db)):
+    """Everything the Stream Deck shows. No emails, notes, YouTube names or links."""
+    return JSONResponse(deck.state(db, _deck_popups(db)), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/deck/next", dependencies=[Depends(deck_auth)])
+def deck_next(request: Request, db: Session = Depends(get_db)):
+    ok, code, message = deck.next_track(db)
+    audit_detail(request, code)
+    return _deck_json(db, ok, code, message, 200 if ok else 409)
+
+
+@app.post("/deck/previous", dependencies=[Depends(deck_auth)])
+def deck_previous(request: Request, db: Session = Depends(get_db)):
+    ok, code, message = deck.previous(db)
+    audit_detail(request, code)
+    return _deck_json(db, ok, code, message, 200 if ok else 409)
+
+
+@app.post("/deck/kill", dependencies=[Depends(deck_auth)])
+def deck_kill(request: Request, db: Session = Depends(get_db)):
+    _kill(db)                                                         # only ever makes things safer
+    audit_detail(request, "video hidden")
+    return _deck_json(db, True, "ok", "Video hidden.")
+
+
+@app.post("/deck/play", dependencies=[Depends(deck_auth)])
+def deck_play(request: Request, db: Session = Depends(get_db)):
+    """The link of the song on air, for the plugin to open on the Mac that OBS captures."""
+    url, code, message = deck.play_link(db)
+    audit_detail(request, code)
+    if url is None:
+        return _deck_json(db, False, code, message, 409)
+    return _deck_json(db, True, code, message, url=url)
 
 
 @app.post("/shield/kill")

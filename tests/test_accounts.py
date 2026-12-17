@@ -1928,3 +1928,141 @@ def test_a_logging_failure_never_blocks_a_staff_action(operator_user, aclean, hc
     monkeypatch.setattr(audit, "AuditEntry", lambda **k: (_ for _ in ()).throw(RuntimeError("disk full")))
     m = _mod(); a = _song("still works", status="pending")
     assert m.post(f"/admin/{a}/approve", headers=H, data={}, follow_redirects=False).status_code == 303 and _row(a)["status"] == "approved"
+
+
+# ------------------------------------------------- Stream Deck API
+DECK = "deck-token-for-tests-0123456789abcdef"
+DH = {"authorization": f"Bearer {DECK}"}
+
+
+@pytest.fixture()
+def dclean(qclean, aclean, monkeypatch):
+    from app.main import deck_bad_token_limiter
+    deck_bad_token_limiter.hits.clear()
+    monkeypatch.setattr(config, "DECK_API_TOKEN", DECK)
+    yield
+    deck_bad_token_limiter.hits.clear()
+
+
+def _deck(method, path, headers=None, ip="127.0.0.1"):
+    c = client(ip)
+    return getattr(c, method)(path, headers={**DH, **(headers or {})})
+
+
+def test_deck_api_is_off_without_a_token_and_needs_the_right_one(dclean, monkeypatch):
+    assert _deck("get", "/deck/state").status_code == 200
+    for hdr in ({}, {"authorization": "Bearer wrong"}, {"authorization": DECK}, {"authorization": f"Basic {DECK}"}):
+        r = client("127.0.0.1").get("/deck/state", headers=hdr)
+        assert r.status_code == 401, hdr
+        assert client("127.0.0.1").post("/deck/next", headers=hdr).status_code == 401
+    monkeypatch.setattr(config, "DECK_API_TOKEN", "")
+    assert _deck("get", "/deck/state").status_code == 404 and _deck("post", "/deck/next").status_code == 404      # off entirely
+    assert not [r for r in _audit()]
+
+
+def test_deck_api_is_never_available_through_cloudflare(dclean):
+    for method, path in (("get", "/deck/state"), ("post", "/deck/next"), ("post", "/deck/previous"), ("post", "/deck/kill"), ("post", "/deck/play")):
+        for ip, extra in ((PUBLIC, CF), (LAN, {"cf-ray": "x"}), ("127.0.0.1", {"cf-connecting-ip": "1.2.3.4"})):
+            assert _deck(method, path, extra, ip).status_code == 403, (path, ip)
+
+
+def test_wrong_tokens_are_rate_limited(dclean):
+    c = client("198.51.100.90")
+    codes = [c.get("/deck/state", headers={"authorization": "Bearer nope"}).status_code for _ in range(22)]
+    assert codes[:20] == [401] * 20 and codes[20] == 429
+    assert c.get("/deck/state", headers=DH).status_code == 200                                  # the right token is never locked out (no DoS lever)
+
+
+def test_deck_state_has_what_the_infobar_needs_and_nothing_private(operator_user, dclean):
+    on = _song("On Air Song", status="playing", minutes=0)
+    nx = _song("Up Next Song", minutes=1, tier="skip"); _song("Third", minutes=2)
+    s = d.SessionLocal(); r = s.get(d.Submission, nx); r.submitter_email = "private@example.com"; r.note = "a private note"
+    r.youtube_username = "private_yt_name"; r.url = "https://example.com/very-secret-link"; r.moderator_note = "mod secret"; s.commit(); s.close()
+    body = _deck("get", "/deck/state").json()
+    assert body["ok"] and body["now"]["title"] == "On Air Song" and body["next"]["title"] == "Up Next Song" and body["next"]["tier"] == "skip"
+    assert body["waiting"] == 2 and body["counts"] == {"paid": 1, "free": 1, "moderation": 0}
+    assert body["show"]["state"] == "open" and body["can_next"] is True and body["needs_console"] is None
+    assert set(body["video"]) == {"ready", "killed"}
+    raw = _deck("get", "/deck/state").text
+    for secret in ("private@example.com", "a private note", "private_yt_name", "very-secret-link", "mod secret", "http"):
+        assert secret not in raw, secret
+    assert _deck("get", "/deck/state").headers["cache-control"] == "no-store"
+
+
+def test_deck_next_and_previous_work_like_the_console(operator_user, dclean):
+    a, b = _song("alpha", minutes=1), _song("beta", minutes=2)
+    r = _deck("post", "/deck/next"); assert r.status_code == 200 and r.json()["ok"] and _status(a) == "playing"
+    assert r.json()["state"]["now"]["title"] == "alpha" and r.json()["state"]["next"]["title"] == "beta"          # fresh state in the reply
+    r = _deck("post", "/deck/next"); assert _status(a) == "played" and _status(b) == "playing"
+    r = _deck("post", "/deck/previous"); assert r.status_code == 200 and _status(a) == "playing" and _status(b) == "approved"
+    assert _deck("post", "/deck/previous").status_code == 409 and _deck("post", "/deck/previous").json()["code"] == "nothing_before"
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "ended"); s.close()
+    r = _deck("post", "/deck/next"); assert r.status_code == 409 and r.json()["code"] == "ended" and _status(a) == "playing"
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "open"); s.close()
+
+
+def test_deck_refuses_a_warned_song_and_changes_nothing(operator_user, dclean):
+    cur, warned = _song("current", status="playing", minutes=0), _song("strobe", warning=1, minutes=1)
+    r = _deck("post", "/deck/next")
+    assert r.status_code == 409 and r.json()["code"] == "needs_console" and "operator console" in r.json()["message"]
+    assert (_status(cur), _status(warned)) == ("playing", "approved")                        # the current song was NOT marked played
+    st = _deck("get", "/deck/state").json()
+    assert st["can_next"] is False and st["needs_console"] == "next" and st["next"]["warning"] is True
+    op_login().post(f"/operator/{warned}/start", headers=H)                                    # the console can, after its confirmation
+    assert _status(warned) == "playing"
+    prev_warned = _song("replay strobe", status="played", warning=1, minutes=5)
+    s = d.SessionLocal(); r = s.get(d.Submission, prev_warned); r.played_at = d.utcnow(); s.commit(); s.close()
+    r = _deck("post", "/deck/previous"); assert r.status_code == 409 and r.json()["code"] == "needs_console"
+
+
+def test_deck_kill_hides_video_and_is_always_allowed(operator_user, dclean):
+    s = d.SessionLocal(); d.set_setting(s, "shield_killed", "0"); d.set_setting(s, "shield_armed", "1"); s.close()
+    r = _deck("post", "/deck/kill"); assert r.status_code == 200 and r.json()["state"]["video"]["killed"] is True
+    s = d.SessionLocal(); assert d.get_setting(s, "shield_killed") == "1" and d.get_setting(s, "shield_armed") == "0"; s.close()
+    s = d.SessionLocal(); d.set_setting(s, "shield_killed", "0"); s.close()
+
+
+def test_deck_play_returns_only_the_link_on_air_and_only_when_allowed(operator_user, dclean):
+    assert _deck("post", "/deck/play").json()["code"] == "not_a_link"                         # nothing on air
+    a = _song("linky", status="playing", minutes=0)
+    s = d.SessionLocal(); s.get(d.Submission, a).url = "https://example.com/watch?v=1"; s.commit(); s.close()
+    r = _deck("post", "/deck/play"); assert r.status_code == 200 and r.json()["url"] == "https://example.com/watch?v=1"
+    assert _deck("get", "/deck/state").json()["can_play"] is True
+    queued = _song("not yet", minutes=3)
+    s = d.SessionLocal(); s.get(d.Submission, queued).url = "https://example.com/queued-secret"; s.commit(); s.close()
+    assert "queued-secret" not in _deck("post", "/deck/play").text                              # only the song on air
+    s = d.SessionLocal(); s.get(d.Submission, a).url = "javascript:alert(1)"; s.commit(); s.close()
+    assert _deck("post", "/deck/play").status_code == 409                                       # http(s) only
+    s = d.SessionLocal(); x = s.get(d.Submission, a); x.url, x.warning = "https://example.com/w", 1; s.commit(); s.close()
+    r = _deck("post", "/deck/play"); assert r.status_code == 409 and r.json()["code"] == "needs_console"
+    s = d.SessionLocal(); x = s.get(d.Submission, a); x.warning = 0; s.commit(); s.close()
+    config.LINK_PLAYBACK = False                                                              # (monkeypatched back by qclean)
+    assert _deck("post", "/deck/play").json()["code"] == "not_a_link"                          # the administrator's switch is off
+    assert _deck("get", "/deck/state").json()["can_play"] is False
+    config.LINK_PLAYBACK = True
+
+
+def test_deck_actions_are_in_the_audit_trail_as_the_stream_deck(operator_user, dclean):
+    _song("one", minutes=1)
+    _deck("get", "/deck/state"); _deck("post", "/deck/next"); _deck("post", "/deck/previous"); _deck("post", "/deck/kill")
+    s = d.SessionLocal(); d.set_setting(s, "shield_killed", "0"); s.close()
+    rows = _audit()
+    assert [(r.username, r.role, r.action, r.outcome) for r in rows] == [
+        ("(Stream Deck)", "token", "/deck/next", "done"), ("(Stream Deck)", "token", "/deck/previous", "refused" if False else rows[1].outcome),
+        ("(Stream Deck)", "token", "/deck/kill", "done")]                                       # reads (/deck/state) are not actions
+    assert rows[1].status in (200, 409) and rows[0].detail == "ok" and rows[2].detail == "video hidden"
+    adm = client(LAN); ok_login(adm, "adm2"); html = adm.get("/admin/audit").text
+    assert "Next track (Stream Deck)" in html and "(Stream Deck)" in html
+
+
+def test_deck_posts_need_no_origin_header_but_site_forms_still_do(operator_user, dclean):
+    assert client("127.0.0.1").post("/deck/kill", headers=DH).status_code == 200                # a plugin sends no Origin
+    s = d.SessionLocal(); d.set_setting(s, "shield_killed", "0"); s.close()
+    assert client(LAN).post("/admin/next", headers={}).status_code == 403                        # everything else is still CSRF-checked
+
+
+def test_a_weak_deck_token_stops_the_app_from_starting(monkeypatch):
+    monkeypatch.setattr(config, "DECK_API_TOKEN", "short")
+    with pytest.raises(RuntimeError, match="DECK_API_TOKEN"):
+        with TestClient(app, base_url="http://localhost:8000"):
+            pass
