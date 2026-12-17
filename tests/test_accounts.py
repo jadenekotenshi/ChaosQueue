@@ -1230,4 +1230,7 @@ def test_lite_view_is_for_local_operators_and_administrators_only(operator_user,
 
 
 def test_console_links_to_the_lite_view(operator_user, qclean):
-    assert 'href="/operator/lite"' in op_login().get("/operator").text
+    html = op_login().get("/operator").text
+    assert 'class="pill litepill" href="/operator/lite" target="_blank"' in html and "Lite view (for stream)" in html
+    assert html.index("litepill") < html.index("Current show:")                        # in the top row, not buried near the controls
+    assert 'href="/operator/lite"' in _admin().get("/operator").text
