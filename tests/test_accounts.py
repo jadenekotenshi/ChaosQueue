@@ -1390,7 +1390,8 @@ def test_new_show_confirmation_mentions_held_songs_and_export_has_the_column(ope
     import csv, io
     rows = list(csv.reader(io.StringIO(_admin().get("/admin/export.csv").content.decode("utf-8-sig"))))
     h = rows[0]; r = [x for x in rows if "export me" in x][0]
-    assert h[-1] == "Carried over from show" and r[h.index("Show")] == "Next Night" and r[-1] != "" and r[-1] != "Next Night"
+    c = h.index("Carried over from show")                      # (found by name: later columns may follow it)
+    assert r[h.index("Show")] == "Next Night" and r[c] != "" and r[c] != "Next Night"
     html = o.get("/operator").text
     assert "export me" in html and 'class="badge carried"' in html and html.count("↪ carried over") == 1
 
@@ -2134,3 +2135,206 @@ def test_read_token_must_be_long_and_different(monkeypatch):
         with pytest.raises(RuntimeError, match="DECK_READ_TOKEN"):
             with TestClient(app, base_url="http://localhost:8000"):
                 pass
+
+
+# ------------------------------------------------- moving a free song into the paid queue
+def _paid_titles():
+    from app import queues
+    s = d.SessionLocal(); out = [x.title for x in queues.paid_queue(s)]; s.close(); return out
+
+
+def _free_titles():
+    from app import queues
+    s = d.SessionLocal(); out = [x.title for x in queues.free_queue(s)]; s.close(); return out
+
+
+def _promote(c, sid, position="", **kw):
+    return c.post(f"/operator/{sid}/promote", data={"position": position, "back_to": "/operator", **kw}, headers=H, follow_redirects=False)
+
+
+def _full(sid):
+    s = d.SessionLocal(); r = s.get(d.Submission, sid)
+    out = dict(tier=r.tier, by=r.promoted_by, ts=r.queue_ts, price=r.price_cents, pay=r.payment_status, status=r.status); s.close(); return out
+
+
+@pytest.fixture()
+def mclean(qclean, aclean):
+    yield
+
+
+def _lineup():
+    """paid: S1 (super), K1, K2 (skips)   free: F1, F2, F3"""
+    ids = {}
+    for name, tier, m in (("S1", "super", 1), ("K1", "skip", 2), ("K2", "skip", 3), ("F1", "free", 4), ("F2", "free", 5), ("F3", "free", 6)):
+        ids[name] = _song(name, tier=tier, minutes=m)
+    return ids
+
+
+def test_a_free_song_can_be_moved_to_any_position_in_the_paid_queue(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    assert _paid_titles() == ["S1", "K1", "K2"] and _free_titles() == ["F1", "F2", "F3"]
+    r = _promote(o, i["F1"], "1")
+    assert r.status_code == 303 and r.headers["location"].startswith("/operator?ok=")
+    assert _paid_titles() == ["F1", "S1", "K1", "K2"] and _full(i["F1"])["tier"] == "super"            # head of the paid queue = Priority Skip
+    _promote(o, i["F2"], "3")                                                                          # between S1 and K1
+    assert _paid_titles() == ["F1", "S1", "F2", "K1", "K2"] and _full(i["F2"])["tier"] == "skip"
+    _promote(o, i["F3"], "")                                                                           # blank = the end
+    assert _paid_titles() == ["F1", "S1", "F2", "K1", "K2", "F3"] and _free_titles() == []
+    assert _full(i["F3"])["tier"] == "skip"
+
+
+def test_positions_outside_the_queue_are_clamped(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    _promote(o, i["F1"], "0"); assert _paid_titles()[0] == "F1"                                       # below 1 -> first
+    _promote(o, i["F2"], "-5"); assert _paid_titles()[0] == "F2"
+    _promote(o, i["F3"], "999"); assert _paid_titles()[-1] == "F3"                                    # beyond the end -> last
+    assert len(_paid_titles()) == 6
+
+
+def test_slotting_between_two_skips_keeps_the_order(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    _promote(o, i["F1"], "3")                                                                          # S1, K1, F1, K2
+    assert _paid_titles() == ["S1", "K1", "F1", "K2"]
+    _promote(o, i["F2"], "4"); assert _paid_titles() == ["S1", "K1", "F1", "F2", "K2"]
+
+
+def test_many_insertions_at_the_same_spot_keep_a_strict_order(operator_user, mclean):
+    a, b = _song("A", tier="skip", minutes=1), _song("B", tier="skip", minutes=1)               # tied approval times
+    ids = [_song(f"F{n}", minutes=10 + n) for n in range(60)]
+    o = op_login()
+    for sid in ids:
+        _promote(o, sid, "2")                                                                          # always right after A
+    got = _paid_titles()
+    assert got[0] == "A" and got[-1] == "B" and got[1:-1] == [f"F{n}" for n in reversed(range(60))], got[:6]
+    s = d.SessionLocal(); from app import queues
+    keys = [queues._sort_ts(x) for x in queues.paid_queue(s)]; s.close()
+    assert keys == sorted(keys) and len(set(keys)) == len(keys)                                       # strictly increasing: no ties left
+
+
+def test_moving_a_song_takes_no_payment_and_is_not_counted_as_a_skip(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    from app import queues
+    s = d.SessionLocal(); before = queues.skip_totals(s); s.close()
+    _promote(o, i["F2"], "1")
+    f = _full(i["F2"])
+    assert (f["price"], f["pay"], f["by"]) == (0, "none", "op1")
+    s = d.SessionLocal(); assert queues.skip_totals(s) == before; s.close()                              # totals count payments only
+
+
+def test_moving_a_song_raises_no_skip_alert_but_a_real_skip_still_does(operator_user, mclean):
+    from datetime import timedelta
+    f = _song("fresh free", minutes=0); real = _song("bought", tier="skip", minutes=0)
+    s = d.SessionLocal()
+    for sid in (f, real):
+        x = s.get(d.Submission, sid); x.approved_at = d.utcnow() - timedelta(seconds=2)                # approved a moment ago
+    s.commit(); s.close()
+    op_login()
+    assert [p["title"] for p in client(LAN).get("/overlay/data").json()["popups"]] == ["bought"]
+    _promote(op_login(), f, "1")
+    assert [p["title"] for p in client(LAN).get("/overlay/data").json()["popups"]] == ["bought"]     # the moved song is not announced
+
+
+def test_next_plays_the_moved_song_before_the_free_queue(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    _promote(o, i["F3"], "1")
+    o.post("/admin/next", data={"back_to": "/operator"}, headers=H)
+    assert _status(i["F3"]) == "playing"
+
+
+def test_only_operators_and_administrators_can_move_songs(operator_user, mclean):
+    i = _lineup()
+    assert _promote(client(LAN), i["F1"], "1").status_code in (303, 401, 403) and _full(i["F1"])["tier"] == "free"      # not signed in
+    mod = _mod()
+    assert _promote(mod, i["F1"], "1").status_code == 403 and _full(i["F1"])["tier"] == "free"                           # a moderator may not
+    assert _promote(_admin(), i["F1"], "1").status_code == 303 and _full(i["F1"])["by"] == "adm2"                      # an administrator may
+    o = op_login(); assert _promote(o, i["F2"], "1").status_code == 303
+    assert client(LAN).post(f"/operator/{i['F3']}/promote", data={"position": "1"}).status_code == 403                  # CSRF check applies
+    pub = client(PUBLIC); ok_login(pub, "op1", password=PW + "!", headers=CF)                                          # a remote operator may too
+    assert _promote(pub, i["F3"], "1", ).status_code in (303,)
+
+
+def test_only_approved_free_songs_in_tonights_show_can_be_moved(operator_user, mclean):
+    from app import shows
+    o = op_login()
+    pending, paid, onair, played = _song("p", status="pending"), _song("k", tier="skip"), _song("o", status="playing"), _song("d", status="played")
+    for sid in (pending, paid, onair, played):
+        r = _promote(o, sid, "1")
+        assert r.status_code == 303 and "msg=" in r.headers["location"], sid
+        assert _full(sid)["by"] == ""
+    s = d.SessionLocal(); other = shows.new_show(s, "Another"); s.close()
+    assert _promote(o, _song("x", show_id=1), "1").status_code == 303
+    assert _promote(o, 999999, "1").status_code == 404
+
+
+def test_bad_position_text_is_refused_with_a_message(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    for bad in ("abc", "1.5", "1e3", " one "):
+        r = _promote(o, i["F1"], bad)
+        assert r.status_code == 303 and "msg=" in r.headers["location"] and _full(i["F1"])["tier"] == "free", bad
+    page = o.get(_promote(o, i["F1"], "x").headers["location"]).text
+    assert "Position must be a whole number" in page
+
+
+def test_there_is_no_paid_queue_in_free_only_mode(operator_user, mclean, monkeypatch):
+    i = _lineup(); o = op_login()
+    monkeypatch.setattr(config, "PAYMENT_MODE", "off")
+    r = _promote(o, i["F1"], "1")
+    assert r.status_code == 303 and "free-only" in r.headers["location"] and _full(i["F1"])["tier"] == "free"
+    assert "promoteform" not in o.get("/operator").text                                               # the control is hidden too
+
+
+def test_the_console_shows_the_control_on_free_rows_only_and_a_moved_up_badge(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    html = o.get("/operator").text
+    assert html.count('class="rmform promoteform"') == 3 and f'action="/operator/{i["F1"]}/promote"' in html
+    assert f'action="/operator/{i["K1"]}/promote"' not in html and "moved up" not in html
+    _promote(o, i["F1"], "1")
+    html = o.get("/operator").text
+    assert html.count('class="rmform promoteform"') == 2 and "moved up" in html and "Moved into the paid queue by op1" in html
+    assert "promoteform" not in _mod().get("/admin").text                                              # moderators never see it
+
+
+def test_a_moved_song_goes_back_to_free_when_it_leaves_the_queue(operator_user, mclean):
+    i = _lineup(); o = op_login(); mod = _mod()
+    for name, action in (("F1", "remove"), ("F2", "send-back"), ("F3", "reject")):
+        _promote(o, i[name], "1")
+        assert _full(i[name])["tier"] != "free"
+        data = {"reason": "x", "back_to": "/admin"}
+        r = (_admin() if action == "remove" else mod).post(f"/admin/{i[name]}/{action}", data=data, headers=H, follow_redirects=False)
+        assert r.status_code in (303, 200), (action, r.status_code)
+        f = _full(i[name]); assert f["tier"] == "free" and f["by"] == "" and f["ts"] is None, (action, f)
+
+
+def test_editing_a_moved_song_sends_it_back_to_free_and_moderation(operator_user, mclean):
+    s = d.SessionLocal(); from app import shows
+    sub = d.Submission(submitter_name="Zed", title="mine", source_type="link", url="https://example.com/m", file_name="", tier="free",
+                       status="approved", price_cents=0, payment_status="none", show_id=shows.current_id(s), approved_at=d.utcnow(),
+                       youtube_username="yt", youtube_key="yt")
+    s.add(sub); s.commit(); sid, token = sub.id, sub.edit_token; s.close()
+    _promote(op_login(), sid, "1"); assert _full(sid)["tier"] == "skip" and _full(sid)["by"] == "op1"      # empty paid queue: a Skip, at its head
+    r = client(PUBLIC).post(f"/s/{token}/edit", data={"title": "mine v2", "artist": "", "note": "", "source_type": "link", "url": "https://example.com/m2", "agree": "yes"}, headers=H, follow_redirects=False)
+    assert r.status_code in (303, 200)
+    f = _full(sid); assert f["status"] == "pending" and f["tier"] == "free" and f["by"] == ""
+
+
+def test_the_move_is_in_the_audit_trail_and_the_export(operator_user, mclean):
+    i = _lineup(); o = op_login()
+    _promote(o, i["F2"], "2")
+    rows = _audit(action="/operator/{sub_id}/promote") or _audit()
+    mine = [r for r in rows if "promote" in r.action]
+    assert mine and mine[-1].username == "op1" and mine[-1].outcome == "done" and "position 2" in mine[-1].detail
+    adm = _admin(); html = adm.get("/admin/audit").text
+    assert "Moved a song into the paid queue" in html
+    csv = adm.get("/admin/export.csv").text
+    assert "Moved to paid queue by" in csv.splitlines()[0] and "op1" in csv
+
+
+def test_carrying_a_moved_song_to_the_next_show_keeps_its_place(operator_user, mclean):
+    from app import shows
+    i = _lineup(); o = op_login()
+    _promote(o, i["F1"], "2")                                                                          # S1, F1, K1, K2
+    adm = _admin()
+    for name in ("S1", "F1", "K1", "K2"):
+        assert adm.post(f"/admin/{i[name]}/hold", data={"back_to": "/admin"}, headers=H, follow_redirects=False).status_code == 303
+    assert adm.post("/admin/shows/new", data={"name": "Next"}, headers=H, follow_redirects=False).status_code == 303
+    assert _paid_titles() == ["S1", "F1", "K1", "K2"]

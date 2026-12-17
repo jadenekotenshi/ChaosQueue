@@ -5,6 +5,7 @@
   {% if s.warning %}<span class="badge warn">⚠ Flashing lights</span>{% endif %}
   <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
   {% if s.carried_from %}<span class="badge carried" title="Held over from an earlier show">↪ carried over</span>{% endif %}
+  {% if s.promoted_by %}<span class="badge carried" title="Moved into the paid queue by {{ s.promoted_by }}. Nobody paid for it.">↑ moved up</span>{% endif %}
   <small>from {{ s.submitter_name }}</small>{% if s.youtube_username %} <span class="ytname">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% endif %}
 {% endmacro %}
 {% macro row(s, play=False) %}
@@ -20,6 +21,15 @@
   {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
 </div>
 {% if play %}<div class="rowactions">
+{% if s.tier == 'free' and show.payments_enabled %}
+<form method="post" action="/operator/{{ s.id }}/promote" class="rmform promoteform"
+    data-confirm="Move &ldquo;{{ s.title or 'Untitled' }}&rdquo; into the paid queue? It plays ahead of the free queue, at the position you typed (empty = end of the paid queue). Nothing is charged.">
+  <input type="hidden" name="back_to" value="/operator">
+  <label class="srlabel" for="pos{{ s.id }}">Position in the paid queue</label>
+  <input id="pos{{ s.id }}" class="posinput" name="position" type="number" min="1" max="999" inputmode="numeric" placeholder="end"
+    title="Position in the paid queue: 1 = next up. Leave empty for the end of the paid queue.">
+  <button class="txt promotebtn" title="Move this song from the free queue into the paid queue at that position. Nothing is charged.">To paid</button></form>
+{% endif %}
 <form method="post" action="/admin/{{ s.id }}/hold" class="rmform"
     data-confirm="Hold &ldquo;{{ s.title or 'Untitled' }}&rdquo; for a future show? It leaves tonight's queue now and is added to the next show automatically.">
   <input type="hidden" name="back_to" value="/operator">

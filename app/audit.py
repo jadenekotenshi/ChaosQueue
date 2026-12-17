@@ -29,6 +29,7 @@ LABELS = {
     "/admin/next": "Next track",
     "/operator/previous": "Previous track",
     "/operator/{sub_id}/start": "Started a song",
+    "/operator/{sub_id}/promote": "Moved a song into the paid queue",
     "/operator/{sub_id}/open": "Opened a song's link",
     "/admin/settings": "Changed a queue setting",
     "/admin/shuffle": "Reshuffled the free queue",

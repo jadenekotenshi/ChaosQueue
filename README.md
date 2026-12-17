@@ -162,3 +162,18 @@ browser), **Next** and **Kill Video** keys, plus a **Now Playing / Up Next** inf
 `DECK_API_TOKEN` is set, never available through Cloudflare). A song with a flashing-lights warning is never started
 from a key: the key refuses and the infobar says "use console". The infobar is static text, with no scrolling or
 flashing. Setup, safety design and troubleshooting: [docs/STREAM_DECK.md](docs/STREAM_DECK.md).
+
+## Moving a free song into the paid queue
+Operators and administrators (not moderators) can move an approved song from the free queue into the paid queue, for
+example to give a regular a slot. On the operator console every free-queue row has a **Position** box and a **To paid**
+button: type where it should go in the paid queue (1 = next up, empty = the end) and confirm.
+
+- **Tier follows the slot:** put ahead of a Priority Skip, the song becomes a Priority Skip (head of the paid queue);
+  anywhere else it becomes a Skip. Songs bought later still line up as before: Priority Skips first, then Skips.
+- **Nothing is charged or counted:** no payment is recorded, so the song is not in the end-of-show skip totals, and no
+  skip popup appears on the alert overlay. The row shows a purple "moved up" badge, the audit trail records who moved
+  it and to which position, and exports have a "Moved to paid queue by" column.
+- **Only approved free songs in tonight's show,** and not while the show is free-only (there is no paid queue then).
+- **It does not stick if the song leaves the queue:** if the song is edited by the submitter, sent back, rejected or
+  removed, it becomes a free song again and has to be approved afresh. Holding it for the next show keeps its place.
+- There is no "move back to free" button; remove the song and a moderator can put it back for moderation.

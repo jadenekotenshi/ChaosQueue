@@ -63,6 +63,11 @@ class Submission(Base):
     terms_version: Mapped[str] = mapped_column(String(20), default="")
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     shuffle_key: Mapped[float] = mapped_column(Float, default=random.random)
+    # Moved from the free queue into the paid queue by an operator (no payment taken). queue_ts is the position key
+    # inside the paid queue: the approval time as a POSIX timestamp, or a hand-picked value between two neighbours.
+    queue_ts: Mapped[float | None] = mapped_column(Float, nullable=True)
+    promoted_by: Mapped[str] = mapped_column(String(80), default="")
+    promoted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     @property
     def source(self) -> str:
@@ -203,6 +208,7 @@ _NEW_COLUMNS = {
     "shuffle_key": "FLOAT DEFAULT 0.5", "show_id": "INTEGER DEFAULT 0", "warning": "INTEGER DEFAULT 0", "warning_note": "VARCHAR(200) DEFAULT ''",
     "youtube_username": "VARCHAR(100) DEFAULT ''", "youtube_key": "VARCHAR(100) DEFAULT ''", "first_time": "INTEGER DEFAULT 0",
     "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
+    "queue_ts": "FLOAT", "promoted_by": "VARCHAR(80) DEFAULT ''", "promoted_at": "DATETIME",
 }
 
 

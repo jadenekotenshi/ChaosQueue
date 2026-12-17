@@ -591,6 +591,7 @@ async def edit_submit(
     sub.source_type, sub.url, sub.file_name, sub.original_filename = source_type, url, f_name, f_orig
     # Any edit goes back through moderation (and out of the queue if it was approved)
     sub.status, sub.approved_at, sub.moderator_note = "pending", None, ""
+    queues.unpromote(sub)
     sub.warning, sub.warning_note = 0, ""
     sub.edit_count += 1
     sub.updated_at = utcnow()
@@ -655,7 +656,7 @@ def overlay_data(db: Session = Depends(get_db)):
     # Paid songs approved moments ago -> the overlay announces them with a popup
     recent = [dict(_public(s), age=(t - s.approved_at).total_seconds())
               for s in order + ([now] if now else [])
-              if s.tier != "free" and s.approved_at and (t - s.approved_at).total_seconds() < POPUP_WINDOW_S]
+              if s.tier != "free" and not s.promoted_by and s.approved_at and (t - s.approved_at).total_seconds() < POPUP_WINDOW_S]
     return JSONResponse(
         {"now": _public(now) if now else None,
          "next": [_public(x) for x in order[:10]],
@@ -1096,6 +1097,7 @@ def send_back(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)
     if not reason.strip():
         raise HTTPException(400, "Please tell the submitter what to change")
     sub.status, sub.approved_at = "needs_edit", None
+    queues.unpromote(sub)
     sub.moderator_note = reason.strip()[:1000]
     db.commit()
     return back()
@@ -1107,6 +1109,7 @@ def reject(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
     if sub.status not in ("pending", "approved", "needs_edit"):
         raise HTTPException(409, "Cannot reject this submission")
     sub.status = "rejected"
+    queues.unpromote(sub)
     sub.moderator_note = reason.strip()[:1000]
     db.commit()
     return back()
@@ -1132,11 +1135,32 @@ def remove_from_queue(sub_id: int, reason: str = Form(""), back_to: str = Form("
             return _staff_back(back_to, "That song can't be removed (it is on air, already played, or not in this show).")
         raise HTTPException(409, "That submission can't be removed")
     sub.status, sub.approved_at = "removed", None
+    queues.unpromote(sub)
     sub.moderator_note = " ".join(reason.split())[:1000] or REMOVED_DEFAULT_NOTE
     sub.updated_at = utcnow()
     db.commit()
     log.info("%s removed submission %s from the queue", me.username, sub.id)
     return _staff_back(back_to)
+
+
+@app.post("/operator/{sub_id}/promote")
+def promote_to_paid_queue(sub_id: int, request: Request, position: str = Form(""), back_to: str = Form(""),
+                          db: Session = Depends(get_db), me=Depends(require_operator)):
+    """Operators and administrators: move an approved free song into the paid queue at any position (blank = the end).
+    Nothing is charged and no skip alert is shown; the song is marked as moved by whoever did it."""
+    raw = position.strip()
+    if raw and not raw.lstrip("-").isdigit():
+        return _op_back("Position must be a whole number (1 = next up), or empty for the end.", back_to)
+    pos = int(raw) if raw else None
+    if pos is not None and abs(pos) > 100000:
+        pos = 100000
+    sub = get_sub(db, sub_id)
+    ok, message = queues.promote_to_paid(db, sub, pos, me.username)
+    audit_detail(request, f"position {pos if pos else 'end'}, now {sub.tier}" if ok else message)
+    if not ok:
+        return _op_back(message, back_to)
+    log.info("%s moved submission %s into the paid queue (%s)", me.username, sub.id, message)
+    return RedirectResponse("/operator?ok=" + quote(message), status_code=303)
 
 
 HOLDABLE = ("pending", "approved", "needs_edit")
@@ -1597,7 +1621,7 @@ def _deck_popups(db: Session) -> list[dict]:
     t = utcnow()
     now = queues.now_playing(db)
     return [_public(s) for s in queues.upcoming(db) + ([now] if now else [])
-            if s.tier != "free" and s.approved_at and (t - s.approved_at).total_seconds() < POPUP_WINDOW_S]
+            if s.tier != "free" and not s.promoted_by and s.approved_at and (t - s.approved_at).total_seconds() < POPUP_WINDOW_S]
 
 
 def _deck_json(db: Session, ok: bool, code: str, message: str, status: int = 200, **extra):

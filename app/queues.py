@@ -10,6 +10,7 @@ The paid queue is always played before the free queue. The song that is
 currently `playing` is fixed: new arrivals / reshuffles never change it.
 """
 import random
+from datetime import timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,6 +19,16 @@ from . import config, shows
 from .db import Submission, get_setting, set_setting, utcnow
 
 _RANK = {"super": 0, "skip": 1, "free": 2}
+
+
+def _ts(dt) -> float:
+    """A naive UTC datetime as a POSIX timestamp (the app stores naive UTC everywhere)."""
+    return dt.replace(tzinfo=timezone.utc).timestamp() if dt.tzinfo is None else dt.timestamp()
+
+
+def _sort_ts(s: Submission) -> float:
+    """Position key inside a tier: a hand-picked value (queue_ts) if an operator placed the song, else its approval time."""
+    return s.queue_ts if s.queue_ts is not None else _ts(s.approved_at or s.created_at)
 
 
 def _here(db: Session):
@@ -42,9 +53,57 @@ def _approved(db: Session) -> list[Submission]:
     def key(s: Submission):
         if s.tier == "free" and randomized:
             return (_RANK["free"], s.shuffle_key, s.id)
-        return (_RANK[s.tier], s.approved_at or s.created_at, s.id)
+        return (_RANK[s.tier], _sort_ts(s), s.id)
 
     return sorted(db.scalars(q), key=key)
+
+
+PROMOTE_STEP = 0.01          # seconds between hand-placed neighbours at the ends of a tier
+_MIN_GAP = 1e-5              # closer than this and the tier is renumbered before a song is slotted between two others
+
+
+def unpromote(sub: Submission) -> None:
+    """A song that an operator moved into the paid queue goes back to being a free song when it leaves the approved
+    queue (edited, sent back, rejected, removed): nobody paid for it, and it has to be approved afresh."""
+    if sub.promoted_by:
+        sub.tier, sub.queue_ts, sub.promoted_by, sub.promoted_at = "free", None, "", None
+
+
+def promote_to_paid(db: Session, sub: Submission, position: int | None, who: str) -> tuple[bool, str]:
+    """Move an approved free song into the paid queue at `position` (1 = next to play; None or beyond the end = last).
+    No payment is recorded and no skip alert is raised. The tier follows the slot: ahead of a Priority Skip it becomes a
+    Priority Skip (head of the paid queue), anywhere else a Skip. Returns (ok, message)."""
+    if config.PAYMENT_MODE == "off":
+        return False, "There is no paid queue while the show is free-only."
+    if sub.status != "approved" or sub.tier != "free" or sub.show_id != shows.current_id(db):
+        return False, "Only an approved song in tonight's free queue can be moved."
+    paid = paid_queue(db)
+    n = len(paid)
+    pos = n + 1 if position is None or position > n + 1 else max(1, position)
+    prev = paid[pos - 2] if pos >= 2 else None
+    nxt = paid[pos - 1] if pos - 1 < n else None
+    tier = "super" if nxt is not None and nxt.tier == "super" else "skip"
+    lo = _sort_ts(prev) if prev is not None and prev.tier == tier else None
+    hi = _sort_ts(nxt) if nxt is not None and nxt.tier == tier else None
+    if lo is not None and hi is not None and hi - lo < _MIN_GAP:
+        # neighbours are (almost) tied: space the whole tier out again, keeping its order, then slot in
+        base = _sort_ts(next(x for x in paid if x.tier == tier))
+        for i, x in enumerate(x for x in paid if x.tier == tier):
+            x.queue_ts = base + i * 0.01
+        lo, hi = _sort_ts(prev), _sort_ts(nxt)
+    if lo is not None and hi is not None:
+        ts = (lo + hi) / 2
+    elif lo is not None:
+        ts = lo + PROMOTE_STEP
+    elif hi is not None:
+        ts = hi - PROMOTE_STEP
+    else:
+        ts = _ts(utcnow())
+    sub.tier, sub.queue_ts, sub.promoted_by, sub.promoted_at = tier, ts, who[:80], utcnow()
+    sub.updated_at = utcnow()
+    db.commit()
+    where = "the end of the paid queue" if pos == n + 1 else f"position {pos} of the paid queue"
+    return True, f"Moved \u201c{sub.title or 'Untitled'}\u201d to {where}."
 
 
 def paid_queue(db: Session) -> list[Submission]:

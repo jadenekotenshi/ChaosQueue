@@ -10,7 +10,7 @@ HEADERS = [
     "Show", "ID", "Submitted (UTC)", "Name", "Email", "YouTube username", "First-time submitter", "Title", "Artist", "Note",
     "Type", "Link / File", "Tier", "Price", "Payment", "Status",
     "Moderator note", "Flashing warning", "Warning note", "Edits", "Terms accepted (UTC)", "Terms version",
-    "Approved (UTC)", "Started (UTC)", "Played (UTC)", "Carried over from show",
+    "Approved (UTC)", "Started (UTC)", "Played (UTC)", "Carried over from show", "Moved to paid queue by",
 ]
 
 
@@ -34,7 +34,7 @@ def _rows(db: Session, show_id: int | None = None) -> list[list]:
             s.approved_at.strftime("%Y-%m-%d %H:%M:%S") if s.approved_at else "",
             s.started_at.strftime("%Y-%m-%d %H:%M:%S") if s.started_at else "",
             s.played_at.strftime("%Y-%m-%d %H:%M:%S") if s.played_at else "",
-            names.get(s.carried_from, "") if s.carried_from else "",
+            names.get(s.carried_from, "") if s.carried_from else "", s.promoted_by,
         ])
     return out
 
