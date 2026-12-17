@@ -10,7 +10,7 @@
 <form method="post" action="/submit" enctype="multipart/form-data" class="card">
   <fieldset class="bare" {{ 'disabled' if closed }}>
   <label>Your name <input name="name" required maxlength="120" value="{{ form.name or '' }}"></label>
-  <label>Email {% if show.payments_enabled %}<small>(required for paid options)</small>{% else %}<small>(optional)</small>{% endif %}
+  <label>Email {% if show.payments_enabled %}<small>(required for paid options)</small>{% else %}<small>(optional)</small>{% endif %}{% if email_notices() %} <small>We'll email you if the moderators need you to change something.</small>{% endif %}
     <input type="email" name="email" maxlength="254" value="{{ form.email or '' }}"></label>
   <label>YouTube username <small>(required: the name you use in the live chat, so we can find you)</small>
     <input name="youtube_username" required maxlength="100" autocomplete="off" placeholder="@yourname" value="{{ form.youtube_username or '' }}"></label>

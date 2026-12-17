@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, audit, config, db as dbmod, deck, export, payments, queues, shows, logmask
+from . import accounts, audit, config, db as dbmod, deck, export, notify, payments, queues, shows, logmask
 from . import terms as terms_mod
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
@@ -32,6 +32,7 @@ log = logging.getLogger("chaosqueue")
 logmask.install()                       # uvicorn's access log must not record the player key or submitters' edit links
 BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=BASE / "templates")
+templates.env.globals["email_notices"] = notify.enabled      # the submit form mentions email only when it works
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 
 
@@ -299,6 +300,18 @@ def require_operator(user: dbmod.User = Depends(current_user)) -> dbmod.User:
     return user
 
 
+def require_order(user: dbmod.User = Depends(current_user)) -> dbmod.User:
+    """The free queue's order (first-come or random, and reshuffling): anyone who moderates or runs the queue."""
+    if user.role not in accounts.MOD_ROLES + accounts.OPERATE_ROLES:
+        raise HTTPException(403, "Moderators and operators only")
+    return user
+
+
+def _order_home(user: dbmod.User) -> RedirectResponse:
+    """Back to the console the person actually uses (operator-only accounts can't open the moderator console)."""
+    return RedirectResponse("/operator#controls" if user.role == "operator" else "/admin#order", status_code=303)
+
+
 def require_admin(user: dbmod.User = Depends(current_user)) -> dbmod.User:
     if user.role != "administrator":
         raise HTTPException(403, "Administrator only")
@@ -482,6 +495,11 @@ async def submit(
         if not name.strip():
             raise ValueError("Please enter your name.")
         yt = youtube.clean(youtube_username)
+        cap = queues.user_limit(db)
+        if cap and queues.user_count(db, youtube.key(yt)) >= cap:
+            raise ValueError(f"You already have {cap} song{'s' if cap != 1 else ''} in tonight's show, which is the most "
+                             f"one YouTube username can have. Please try again at the next show, or ask the hosts "
+                             f"if you need to change something.")
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
             stored, original = await save_upload(audio)
@@ -1003,7 +1021,8 @@ def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(requi
            "played": queues.recently_played(db), "show": queues.show_state(db),
            "refunds": db.query(Submission).filter(
                Submission.status == "rejected", Submission.payment_status == "paid").all(),
-           "removed": queues.removed_recent(db), "held": queues.held_here(db), "held_total": shows.held_count(db)}
+           "removed": queues.removed_recent(db), "held": queues.held_here(db), "held_total": shows.held_count(db),
+           "shuffle_ago": _shuffle_ago(db)}
     subs = (ctx["pending"] + ctx["awaiting"] + ctx["paid"] + ctx["free"] + ctx["played"]
             + [x for x in (ctx["now"],) if x] + ctx["refunds"] + ctx["removed"] + ctx["held"])
     ctx["shield"] = shield_rows(db, subs)
@@ -1090,8 +1109,9 @@ def set_warning(sub_id: int, action: str = Form(...), warning_note: str = Form("
 
 
 @app.post("/admin/{sub_id}/send-back", dependencies=[Depends(require_mod)])
-def send_back(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)):
-    """Ask the submitter to fix and resubmit instead of rejecting outright."""
+def send_back(sub_id: int, background: BackgroundTasks, reason: str = Form(""), db: Session = Depends(get_db)):
+    """Ask the submitter to fix and resubmit instead of rejecting outright. If the submitter left an email address
+    (and email is set up) they are told by email; the request is always on their private status page too."""
     sub = get_sub(db, sub_id)
     if sub.status not in ("pending", "approved"):
         raise HTTPException(409, "Cannot send this submission back")
@@ -1101,6 +1121,10 @@ def send_back(sub_id: int, reason: str = Form(""), db: Session = Depends(get_db)
     queues.unpromote(sub)
     sub.moderator_note = reason.strip()[:1000]
     db.commit()
+    if sub.submitter_email and notify.enabled():
+        background.add_task(notify.send_back_notice, sub.submitter_email, config.SHOW_NAME,
+                            sub.title or sub.original_filename or "", sub.moderator_note,
+                            f"{config.BASE_URL}/s/{sub.edit_token}")
     return back()
 
 
@@ -1297,11 +1321,22 @@ def terms_admin_save(request: Request, action: str = Form("save"), checkbox_text
     return RedirectResponse("/admin/terms?msg=" + quote(note), status_code=303)
 
 
-@app.post("/admin/shuffle", dependencies=[Depends(require_operator)])
-def shuffle(db: Session = Depends(get_db)):
+@app.post("/admin/shuffle")
+def shuffle(db: Session = Depends(get_db), me=Depends(require_order)):
     queues.reshuffle(db)
     set_setting(db, "last_shuffle", utcnow().isoformat())      # so the console can confirm it happened
-    return RedirectResponse("/operator#controls", status_code=303)
+    return _order_home(me)
+
+
+@app.post("/admin/order")
+def set_order(request: Request, action: str = Form(...), db: Session = Depends(get_db), me=Depends(require_order)):
+    """First-come or random order for the free queue. Lives on the moderator console."""
+    if action not in ("order_fifo", "order_random"):
+        raise HTTPException(400, "Unknown action")
+    key, value = SETTING_ACTIONS[action]
+    audit_detail(request, f"{action} ({key} = {value})")
+    set_setting(db, key, value)
+    return _order_home(me)
 
 
 def _limit_value(raw: str, label: str) -> str:
@@ -1314,16 +1349,21 @@ def _limit_value(raw: str, label: str) -> str:
 
 
 @app.post("/admin/limits", dependencies=[Depends(require_operator)])
-def set_limits(request: Request, free_max: str = Form(""), max_queue: str = Form(""), db: Session = Depends(get_db)):
-    """Free-queue and total-queue length limits (0 = unlimited)."""
-    audit_detail(request, f"free max {free_max[:8] or '-'}, total max {max_queue[:8] or '-'}")
+def set_limits(request: Request, free_max: str = Form(""), max_queue: str = Form(""),
+               user_max: str | None = Form(None), db: Session = Depends(get_db)):
+    """Free-queue, total-queue and per-YouTube-username limits (0 = unlimited)."""
+    audit_detail(request, f"free max {free_max[:8] or '-'}, total max {max_queue[:8] or '-'}"
+                          + ("" if user_max is None else f", per username {user_max[:8] or '-'}"))
     try:
         f, t = _limit_value(free_max, "The free queue limit"), _limit_value(max_queue, "The total queue limit")
+        u = None if user_max is None else _limit_value(user_max, "The per-username limit")
     except ValueError as e:
         from urllib.parse import quote
         return RedirectResponse(f"/operator?error={quote(str(e))}#controls", status_code=303)
     set_setting(db, "free_max", f)
     set_setting(db, "max_queue", t)
+    if u is not None:
+        set_setting(db, "user_max", u)
     return RedirectResponse("/operator#controls", status_code=303)
 
 

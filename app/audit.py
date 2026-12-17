@@ -33,6 +33,7 @@ LABELS = {
     "/operator/{sub_id}/open": "Opened a song's link",
     "/admin/settings": "Changed a queue setting",
     "/admin/shuffle": "Reshuffled the free queue",
+    "/admin/order": "Changed the free queue order",
     "/admin/limits": "Changed the queue limits",
     "/admin/prices": "Changed the prices",
     "/operator/test-alert": "Sent a test alert",

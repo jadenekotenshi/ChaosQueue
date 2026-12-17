@@ -89,7 +89,14 @@
     <span class="pill">{{ 'Queue full: no new submissions' if show.total_full else ('Free submissions only (paid options off)' if not show.payments_enabled else ('Free queue full: paid only' if (show.free_full and not show.paid_only_manual) else ('Paid submissions only' if show.paid_only else 'Free + paid submissions'))) }}</span>
     <span class="pill">Free order: {{ 'random' if show.free_order == 'random' else 'first come' }}</span>
     {% if is_admin %}<a class="pill" href="/admin/users">Users &amp; permissions</a> <a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a> <a class="pill" href="/admin/terms">Terms</a>{% endif %}
-    {% if can_operate %}<a class="pill" href="/operator">Operator console (run the queue)</a>{% else %}<small>Queue controls are on the operator console.</small>{% endif %}
+    {% if can_operate %}<a class="pill" href="/operator">Operator console (run the queue)</a>{% else %}<small>Other queue controls are on the operator console.</small>{% endif %}
+  </div>
+  <div class="status" id="order">
+    <form method="post" action="/admin/order"><input type="hidden" name="action" value="{{ 'order_fifo' if show.free_order == 'random' else 'order_random' }}">
+      <button class="txt {{ 'on' if show.free_order == 'random' }}">{{ 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: switch to randomize' }}</button></form>
+    {% set fresh = shuffle_ago is not none and shuffle_ago < 10 %}
+    <form method="post" action="/admin/shuffle" class="shuffle-form"><button class="txt {{ 'done' if fresh }}" title="Re-roll the random order">{{ '✓ Free queue reshuffled' if fresh else 'Reshuffle free queue' }}</button>
+      {% if shuffle_ago is not none %}<small class="shuffled" role="status">Last reshuffled {{ 'just now' if shuffle_ago < 5 else (shuffle_ago ~ ' s ago' if shuffle_ago < 60 else ((shuffle_ago // 60) ~ ' min ago' if shuffle_ago < 3600 else 'over an hour ago')) }}{% if show.free_order != 'random' %} (no visible change while the free order is first-come){% endif %}</small>{% endif %}</form>
   </div>
 </div>
 

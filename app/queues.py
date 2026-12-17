@@ -268,6 +268,23 @@ def limits(db: Session) -> tuple[int, int]:
     return val("free_max", config.FREE_QUEUE_MAX), val("max_queue", config.MAX_QUEUE_LENGTH)
 
 
+def user_limit(db: Session) -> int:
+    """Most songs one YouTube username may have in a show; 0 = unlimited. Blank setting = the .env starting value."""
+    raw = get_setting(db, "user_max")
+    return max(0, int(raw)) if raw.strip().isdigit() else config.USER_SUBMISSION_MAX
+
+
+def user_count(db: Session, youtube_key: str) -> int:
+    """Songs this person has in tonight's show. Rejected and removed songs don't count (so a removal frees the slot),
+    and neither does a paid checkout that was never completed."""
+    from sqlalchemy import func
+    if not youtube_key:
+        return 0
+    return db.scalar(select(func.count()).select_from(Submission).where(
+        Submission.youtube_key == youtube_key, Submission.status.notin_(("rejected", "removed")),
+        Submission.payment_status != "pending", _here(db))) or 0
+
+
 MIN_PRICE_CENTS, MAX_PRICE_CENTS = 100, 50000        # $1.00 - $500.00 (Stripe's own minimum is lower)
 
 
@@ -347,5 +364,6 @@ def show_state(db: Session) -> dict:
         "free_order": get_setting(db, "free_order"),   # fifo | random
         "free_max": free_max, "free_used": free_used, "free_full": free_full,
         "total_max": total_max, "total_used": total_used, "total_full": total_full,
+        "user_max": user_limit(db),
         "skip_price": prices(db)[0], "super_price": prices(db)[1],
     }

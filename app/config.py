@@ -25,6 +25,18 @@ SUBMIT_MIN_INTERVAL_S = _int("SUBMIT_MIN_INTERVAL_S", 5)
 # control panel. FREE_QUEUE_MAX caps free songs waiting; MAX_QUEUE_LENGTH caps ALL songs waiting (free + paid).
 FREE_QUEUE_MAX = _int("FREE_QUEUE_MAX", 0)
 MAX_QUEUE_LENGTH = _int("MAX_QUEUE_LENGTH", 0)
+# Most songs one YouTube username may have in a show (0 = unlimited). Rejected and removed songs don't count.
+# The operator can change it on the control panel; this is the starting value.
+USER_SUBMISSION_MAX = _int("USER_SUBMISSION_MAX", 0)
+
+# Optional email, used to tell a submitter their song was sent back. Leave SMTP_HOST empty to turn email off
+# (submitters can still see the request on their private status page).
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = _int("SMTP_PORT", 587)
+SMTP_USER = os.environ.get("SMTP_USER", "").strip()
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
+SMTP_SECURITY = os.environ.get("SMTP_SECURITY", "starttls").strip().lower()      # starttls | ssl | none
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac"}
 
 # Accounts live in the database. If no user exists yet and ADMIN_PASSWORD is set, an initial

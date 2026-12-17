@@ -128,11 +128,7 @@
     <button class="imgbtn" title="End the show"><img src="/static/img/end_show.png" alt="End show"></button><small class="cap">End show</small></form>
   {% endif %}
   <div class="status">
-    <form method="post" action="/admin/settings"><input type="hidden" name="action" value="{{ 'order_fifo' if show.free_order == 'random' else 'order_random' }}">
-      <button class="txt {{ 'on' if show.free_order == 'random' }}">{{ 'Free queue: switch to first-come' if show.free_order == 'random' else 'Free queue: switch to randomize' }}</button></form>
-    {% set fresh = shuffle_ago is not none and shuffle_ago < 10 %}
-    <form method="post" action="/admin/shuffle" class="shuffle-form"><button class="txt {{ 'done' if fresh }}" title="Re-roll the random order">{{ '✓ Free queue reshuffled' if fresh else 'Reshuffle free queue' }}</button>
-      {% if shuffle_ago is not none %}<small class="shuffled" role="status">Last reshuffled {{ 'just now' if shuffle_ago < 5 else (shuffle_ago ~ ' s ago' if shuffle_ago < 60 else ((shuffle_ago // 60) ~ ' min ago' if shuffle_ago < 3600 else 'over an hour ago')) }}{% if show.free_order != 'random' %} (no visible change while the free order is first-come){% endif %}</small>{% endif %}</form>
+    {% if is_admin %}<small>Free queue order ({{ 'random' if show.free_order == 'random' else 'first come' }}) is set on the <a href="/admin#order">moderator console</a>.</small>{% endif %}
     <small>{{ 'Paid-only is ON: free submissions are blocked.' if show.paid_only else '' }}</small>
   </div>
 </div>
@@ -151,8 +147,9 @@
   <strong>Queue limits</strong>
   <label>Free queue max <input type="number" name="free_max" min="0" max="10000" value="{{ show.free_max if show.free_max else 0 }}" aria-describedby="limits-help"></label>
   <label>Total queue max <input type="number" name="max_queue" min="0" max="10000" value="{{ show.total_max if show.total_max else 0 }}" aria-describedby="limits-help"></label>
+  <label>Songs per YouTube username <input type="number" name="user_max" min="0" max="10000" value="{{ show.user_max if show.user_max else 0 }}" aria-describedby="limits-help"></label>
   <button class="txt">Save limits</button>
-  <small id="limits-help">0 = unlimited. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
+  <small id="limits-help">0 = unlimited. The per-username limit counts every song a YouTube username has in this show except rejected or removed ones. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
     (includes songs awaiting moderation). When the free queue is full the queue becomes paid-only by itself and reopens as songs play; when the total is full all new submissions are refused.</small>
 </form>
 

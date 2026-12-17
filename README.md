@@ -21,7 +21,7 @@ Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is 
 - **Close queue / Open** — temporarily stop (or resume) all new submissions.
 - **Paid only** — block free submissions; Skip and Priority Skip stay open.
 - **End show** — closes submissions and edits (asks to confirm). Open reopens.
-- **Free queue: randomize** — free songs play in random order (**Reshuffle** re-rolls it); off = first come, first served.
+- **Free queue: randomize** — free songs play in random order (**Reshuffle** re-rolls it); off = first come, first served. These two controls are on the **moderator console** (`/admin`), so moderators, operators' accounts that also moderate, and administrators can use them.
 - **Next track** — finishes the current song and starts the next. The song playing is never displaced by new arrivals.
 
 ## Submitters
@@ -41,6 +41,8 @@ In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 19
 ## Queue limits and spam protection
 - **One submission per 5 seconds per visitor** (and the existing 6 per 10 minutes). A visitor who submits again too soon sees "Please wait 5 seconds..." with their entries kept; nothing is stored. Change it with `SUBMIT_MIN_INTERVAL_S` (0 = off). This limits submissions per visitor, not total traffic or upload bandwidth: also add a Cloudflare rate-limiting rule on `/submit` (see the Cloudflare guide).
 - **Free queue max / Total queue max** (operator console -> *Queue limits*; 0 = unlimited, the default; starting values from `FREE_QUEUE_MAX` and `MAX_QUEUE_LENGTH` in `.env`; a blank field goes back to the `.env` value). "Waiting" means songs awaiting moderation, sent back for edits, or queued; paid songs not yet paid for take no slot.
+- **Songs per YouTube username** (same form; 0 = unlimited, the default; starting value `USER_SUBMISSION_MAX`) — the most songs one username may have in a show, counted case-insensitively. Rejected and removed songs don't count, so removing a song frees the slot. The next show starts everyone at zero.
+- **Send-back email** — set `SMTP_HOST` (see `.env.example`) and a submitter who left an email address is emailed the moderator's request and their private edit link when a song is sent back. It is sent in the background, so a mail problem never delays the moderator, and the request is always shown on the submitter's status page too.
   - **Free queue full:** the queue becomes paid-only by itself and new free submissions get "The free queue is full right now"; Skip and Priority Skip stay open. It reopens on its own as songs play or are rejected. The paid-only button then reads "Free queue full: paid only for now"; clicking it keeps paid-only on until you allow free again.
   - **Total queue full:** every new submission (free and paid) is refused before any payment is taken.
   - The overlay chip reads "FREE QUEUE FULL: PAID ONLY" or "QUEUE FULL". Limits are checked when a submission arrives, so a few simultaneous submissions can slightly overshoot.

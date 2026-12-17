@@ -129,7 +129,7 @@ def test_moderator_permissions():
                               ("post", "/admin/settings", {"action": "end"}),
                               ("post", "/admin/settings", {"action": "close"}),
                               ("post", "/admin/settings", {"action": "paid_only_on"}),
-                              ("post", "/admin/next", {}), ("post", "/admin/shuffle", {}),
+                              ("post", "/admin/next", {}),
                               ("post", "/admin/shows/new", {"name": "x"})):
         r = c.get(url) if method == "get" else c.post(url, data=data, headers=H)
         assert r.status_code == 403, (url, r.status_code)
@@ -454,17 +454,20 @@ def test_reshuffle_button_confirms_it_was_clicked(operator_user):
     from app import db as dbm
     s = d.SessionLocal(); dbm.set_setting(s, "last_shuffle", ""); dbm.set_setting(s, "free_order", "fifo"); s.close()
     o = op_login()
-    before = o.get("/operator").text
+    m = client(LAN); ok_login(m, "mod1")                       # the order controls live on the moderator console
+    before = m.get("/admin").text
     assert "Reshuffle free queue" in before and "Last reshuffled" not in before
-    assert o.post("/admin/shuffle", headers=H, follow_redirects=False).headers["location"] == "/operator#controls"   # lands on the controls, not the page top
-    after = o.get("/operator").text
+    assert "Reshuffle free queue" not in o.get("/operator").text
+    assert m.post("/admin/shuffle", headers=H, follow_redirects=False).headers["location"] == "/admin#order"   # lands on the controls, not the page top
+    assert o.post("/admin/shuffle", headers=H, follow_redirects=False).headers["location"] == "/operator#controls"
+    after = m.get("/admin").text
     assert "✓ Free queue reshuffled" in after and 'class="txt done"' in after
     assert "Last reshuffled just now" in after and "no visible change while the free order is first-come" in after
     s = d.SessionLocal(); dbm.set_setting(s, "free_order", "random"); s.close()
-    assert "no visible change" not in o.get("/operator").text
+    assert "no visible change" not in m.get("/admin").text
     from datetime import timedelta
     s = d.SessionLocal(); dbm.set_setting(s, "last_shuffle", (dbm.utcnow() - timedelta(seconds=90)).isoformat()); s.close()
-    later = o.get("/operator").text
+    later = m.get("/admin").text
     assert "Last reshuffled 1 min ago" in later and "✓ Free queue reshuffled" not in later and "Reshuffle free queue" in later
     s = d.SessionLocal(); dbm.set_setting(s, "free_order", "fifo"); s.close()
 
