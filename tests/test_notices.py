@@ -61,38 +61,57 @@ def mail(monkeypatch):
     return FakeSMTP
 
 
-def test_send_back_emails_the_submitter_with_the_reason_and_their_private_link(c, mail):
+def owned_song(c, email="owner@example.com", verified=1, name="mail_owner"):
+    """A song submitted by a signed-in submitter account (made directly in the database: login is tested elsewhere)."""
+    s = d.SessionLocal()
+    u = s.query(d.User).filter_by(username=name).first()
+    if not u:
+        u = accounts.create_user(s, name, PW + "!", "submitter")
+    u.email, u.email_verified = email, verified
+    s.commit(); s.close()
     assert sub(c).status_code == 303
-    s = latest()
-    r = c.post(f"/admin/{s.id}/send-back", data={"reason": "Please add the artist name"}, headers=H, follow_redirects=False)
+    s = d.SessionLocal(); row = s.query(d.Submission).order_by(d.Submission.id.desc()).first()
+    row.user_id = s.query(d.User).filter_by(username=name).one().id
+    s.commit(); sid = row.id; s.close()
+    return sid
+
+
+def test_send_back_emails_the_signed_in_owner_with_the_reason_and_a_link_to_my_songs(c, mail):
+    sid = owned_song(c)
+    r = c.post(f"/admin/{sid}/send-back", data={"reason": "Please add the artist name"}, headers=H, follow_redirects=False)
     assert r.status_code == 303
     assert len(mail.sent) == 1
     m = mail.sent[0]
-    assert m["To"] == "ann@example.com" and "queue@example.test" in m["From"]
+    assert m["To"] == "owner@example.com" and "queue@example.test" in m["From"]
     body = m.get_content()
-    assert "Please add the artist name" in body and f"{config.BASE_URL}/s/{s.edit_token}" in body
+    assert "Please add the artist name" in body and f"{config.BASE_URL}/my" in body
+    assert "/s/" not in body                                                          # no secret link in an email
     assert ("starttls", True) in mail.calls and ("login", "mailer") in mail.calls       # verified TLS, then login
     assert "changes needed" in m["Subject"]
 
 
-def test_no_email_when_off_or_no_address_and_the_request_is_always_on_the_status_page(c, mail, monkeypatch):
-    sub(c, email=""); s = latest()
-    assert c.post(f"/admin/{s.id}/send-back", data={"reason": "Fix the link"}, headers=H, follow_redirects=False).status_code == 303
-    assert mail.sent == []                                                            # no address: nothing to send
-    assert "Fix the link" in c.get(f"/s/{s.edit_token}").text                         # still visible to them
-    sub(c); s2 = latest()
+def test_guests_and_unconfirmed_addresses_are_never_emailed_but_can_still_see_the_request(c, mail, monkeypatch):
+    assert sub(c, email="guest@example.com").status_code == 303
+    g = latest()
+    assert c.post(f"/admin/{g.id}/send-back", data={"reason": "Fix the link"}, headers=H, follow_redirects=False).status_code == 303
+    assert mail.sent == []                                                            # a guest has no account to notify
+    assert "Fix the link" in c.get(f"/s/{g.edit_token}").text                         # still visible on their status page
+    sid = owned_song(c, verified=0, name="unconfirmed")
+    c.post(f"/admin/{sid}/send-back", data={"reason": "Nope"}, headers=H, follow_redirects=False)
+    assert mail.sent == []
+    sid2 = owned_song(c, name="mail_owner2", email="o2@example.com")
     monkeypatch.setattr(config, "SMTP_HOST", "")                                       # email switched off
-    assert c.post(f"/admin/{s2.id}/send-back", data={"reason": "Nope"}, headers=H, follow_redirects=False).status_code == 303
+    assert c.post(f"/admin/{sid2}/send-back", data={"reason": "Nope"}, headers=H, follow_redirects=False).status_code == 303
     assert mail.sent == []
 
 
 def test_a_broken_mail_server_never_breaks_the_moderators_click(c, mail, monkeypatch):
     def boom(*a, **k): raise OSError("mail server down")
     monkeypatch.setattr(notify.smtplib, "SMTP", boom)
-    sub(c); s = latest()
-    r = c.post(f"/admin/{s.id}/send-back", data={"reason": "Fix it"}, headers=H, follow_redirects=False)
+    sid = owned_song(c, name="boom_owner", email="b@example.com")
+    r = c.post(f"/admin/{sid}/send-back", data={"reason": "Fix it"}, headers=H, follow_redirects=False)
     assert r.status_code == 303
-    s2 = d.SessionLocal().get(d.Submission, s.id)
+    s2 = d.SessionLocal().get(d.Submission, sid)
     assert s2.status == "needs_edit"
 
 
@@ -105,10 +124,11 @@ def test_email_headers_cannot_be_injected():
     assert "\n" not in m["From"].replace("\r\n ", "")
 
 
-def test_submit_form_mentions_email_only_when_it_works(c, mail, monkeypatch):
-    assert "email you if the moderators" in c.get("/").text
+def test_submit_page_offers_email_notices_only_when_email_works(c, mail, monkeypatch):
+    g = TestClient(app, base_url="http://localhost:8000", client=("203.0.113.50", 50000))     # a guest, not the signed-in admin
+    assert "emailed if the moderators" in g.get("/").text
     monkeypatch.setattr(config, "SMTP_HOST", "")
-    assert "email you if the moderators" not in c.get("/").text
+    assert "emailed if the moderators" not in g.get("/").text
 
 
 # ------------------------------------------------------------------ per-username limit

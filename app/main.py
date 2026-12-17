@@ -18,6 +18,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
@@ -32,7 +33,6 @@ log = logging.getLogger("chaosqueue")
 logmask.install()                       # uvicorn's access log must not record the player key or submitters' edit links
 BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=BASE / "templates")
-templates.env.globals["email_notices"] = notify.enabled      # the submit form mentions email only when it works
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 
 
@@ -282,7 +282,27 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> dbmod.User:
 
 
 def require_user(user: dbmod.User = Depends(current_user)) -> dbmod.User:
-    """Any signed-in account (used for the safety stop and read-only status)."""
+    """Any signed-in account INCLUDING submitters: only for the person's own account pages (password, home)."""
+    return user
+
+
+def require_staff(user: dbmod.User = Depends(current_user)) -> dbmod.User:
+    """Any moderator, operator or administrator. A public "submitter" account is NOT staff: use this (never
+    require_user) for anything that touches the show."""
+    if user.role not in accounts.STAFF_ROLES:
+        raise HTTPException(403, "Staff only")
+    return user
+
+
+def optional_user(request: Request, db: Session) -> dbmod.User | None:
+    """The signed-in account, or None for a guest. Never redirects or raises (the submit page is public)."""
+    uid = request.session.get("uid")
+    user = db.get(dbmod.User, uid) if uid else None
+    if user is None or not user.active or not hmac.compare_digest(
+            str(request.session.get("pws", "")), accounts.session_stamp(user)):
+        return None
+    if accounts.local_only(user.role) and not accounts.admin_network_ok(client_ip(request), request.headers):
+        return None
     return user
 
 
@@ -431,10 +451,15 @@ def remove_file(name: str) -> None:
 
 
 def _submit_page(request, db, error=None, form=None, status=200):
+    acct = optional_user(request, db)
+    if not form and acct:                 # signed in: start from what we already know about them
+        last = db.scalars(select(Submission).where(Submission.user_id == acct.id).order_by(Submission.id.desc())).first()
+        form = {"name": (last.submitter_name if last else acct.username), "email": acct.email,
+                "youtube_username": last.youtube_username if last else ""}
     return templates.TemplateResponse(
         request, "submit.html",
         {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": queues.available_tiers(db),
-         **_terms_ctx(db)},
+         "acct": acct, "can_register": config.ALLOW_REGISTRATION, "email_on": notify.enabled(), **_terms_ctx(db)},
         status_code=status)
 
 
@@ -468,6 +493,7 @@ async def submit(
 ):
     form = dict(name=name, email=email, youtube_username=youtube_username, title=title, artist=artist, note=note,
                 source_type=source_type, url=url, tier=tier)
+    acct = optional_user(request, db)
     too_soon = throttle_submission(request)
     if too_soon:
         resp = _submit_page(request, db, too_soon, form, 429)
@@ -511,6 +537,7 @@ async def submit(
     sub = Submission(
         submitter_name=name.strip()[:120],
         submitter_email=email.strip()[:254],
+        user_id=acct.id if acct else 0,
         youtube_username=yt,
         youtube_key=youtube.key(yt),
         first_time=0 if youtube.seen_before(db, yt) else 1,
@@ -798,13 +825,18 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
     if user is None:
         note("failure", reason, account)
         return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR}, status_code=401)
-    request.session.clear()                       # fresh session on privilege change
-    request.session["uid"] = user.id
-    request.session["pws"] = accounts.session_stamp(user)
+    _start_session(request, user)
     user.last_login_at = utcnow()
     db.commit()
     note("success", "ok", user)
     return RedirectResponse("/home", status_code=303)
+
+
+def _start_session(request: Request, user: dbmod.User) -> None:
+    request.session.clear()                       # fresh session on privilege change
+    request.session["uid"] = user.id
+    request.session["pws"] = accounts.session_stamp(user)
+    request.session["role"] = user.role           # cosmetic only (which header buttons to draw); never used to authorize
 
 
 password_limiter = RateLimiter(5, 15 * 60)          # per account: a stolen session cannot be used to guess the password
@@ -851,8 +883,126 @@ def change_password(request: Request, current_password: str = Form(""), new_pass
 
 @app.get("/home")
 def home(user=Depends(require_user)):
-    """Send each account to its own console: operators to the operator console, everyone else to moderation."""
-    return RedirectResponse("/operator" if user.role == "operator" else "/admin", status_code=303)
+    """Send each account to its own page: submitters to My songs, operators to the operator console, everyone else
+    to moderation."""
+    return RedirectResponse({"submitter": "/my", "operator": "/operator"}.get(user.role, "/admin"), status_code=303)
+
+
+# ------------------------------------------------------------------ self-service accounts (submitters)
+register_ip_limiter = RateLimiter(10, 60 * 60)      # sign-up attempts per visitor address
+register_all_limiter = RateLimiter(200, 60 * 60)    # and overall, so a flood can't burn the server's CPU on password hashing
+verify_limiter = RateLimiter(30, 10 * 60)
+email_limiter = RateLimiter(3, 60 * 60)             # per account: confirmation emails (stops using us to mail someone)
+
+MY_NOTES = {"bademail": "That doesn't look like a valid email address.", "welcome": "Your account is ready. Songs you submit while signed in appear here, and you can edit them.",
+            "sent": "We sent a confirmation link to your email address.",
+            "saved": "Your email address was changed. We sent a confirmation link to the new address.",
+            "toosoon": "A confirmation email was sent recently. Please check your inbox (and spam), or try again later.",
+            "noemail": "Email isn't set up on this server, so no confirmation can be sent."}
+
+
+def _register_page(request: Request, error: str = "", form: dict | None = None, status: int = 200):
+    return templates.TemplateResponse(request, "register.html", {
+        "error": error, "form": form or {}, "min_pw": accounts.MIN_PASSWORD, "open": config.ALLOW_REGISTRATION,
+        "email_on": notify.enabled()}, status_code=status)
+
+
+def _send_verification(background: BackgroundTasks, db: Session, user: dbmod.User) -> None:
+    token = accounts.new_email_token(db, user)
+    background.add_task(notify.send_verification, user.email, config.SHOW_NAME, user.username,
+                        f"{config.BASE_URL}/verify/{token}")
+
+
+@app.get("/register")
+def register_page(request: Request, db: Session = Depends(get_db)):
+    if optional_user(request, db):
+        return RedirectResponse("/home", status_code=303)
+    return _register_page(request)
+
+
+@app.post("/register")
+def register(request: Request, background: BackgroundTasks, username: str = Form(""), email: str = Form(""),
+             password: str = Form(""), confirm_password: str = Form(""), website: str = Form(""),
+             db: Session = Depends(get_db)):
+    """Anyone can create a submitter account (no administrator needed). The role is fixed here, never read from the
+    form. Rate limited, with a hidden field that only bots fill in."""
+    if not config.ALLOW_REGISTRATION:
+        return _register_page(request, status=403)
+    ip = client_ip(request)
+    register_ip_limiter.check(ip)
+    register_all_limiter.check("all")
+    if website.strip():                                   # honeypot: pretend it worked, create nothing
+        return RedirectResponse("/", status_code=303)
+    form = {"username": username[:40], "email": email[:254]}
+    try:
+        if password != confirm_password:
+            raise ValueError("The two passwords don't match.")
+        user = accounts.register(db, username, password, email)
+    except ValueError as e:
+        return _register_page(request, str(e), form, 400)
+    log.info("new submitter account %r registered from %s", user.username, ip)
+    accounts.record_login(db, username=user.username, outcome="success", reason="registered", ip=ip,
+                          via_cloudflare=any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS), account=user,
+                          user_agent=request.headers.get("user-agent", ""))
+    _start_session(request, user)
+    user.last_login_at = utcnow()
+    db.commit()
+    if notify.enabled():
+        _send_verification(background, db, user)
+    return RedirectResponse("/my?note=welcome", status_code=303)
+
+
+@app.get("/verify/{token}")
+def verify_email_link(token: str, request: Request, db: Session = Depends(get_db)):
+    """The link in the confirmation email. One use; the token is only ever stored as a hash."""
+    verify_limiter.check(client_ip(request))
+    user = accounts.verify_email(db, token)
+    resp = templates.TemplateResponse(request, "verified.html", {"ok": user is not None},
+                                      status_code=200 if user else 400)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
+@app.get("/my")
+def my_songs(request: Request, db: Session = Depends(get_db), user=Depends(require_user), note: str = ""):
+    """The signed-in person's own songs, with a link to edit each one that can still be edited."""
+    rows = list(db.scalars(select(Submission).where(Submission.user_id == user.id).order_by(Submission.id.desc()).limit(200)))
+    resp = templates.TemplateResponse(request, "my.html", {
+        "me": user, "items": [(s, can_edit(db, s)) for s in rows], "note": MY_NOTES.get(note, ""),
+        "email_on": notify.enabled(), "is_admin": user.role == "administrator",
+        "can_operate": user.role in accounts.OPERATE_ROLES})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/my/email")
+def my_change_email(request: Request, background: BackgroundTasks, email: str = Form(""),
+                    db: Session = Depends(get_db), user=Depends(require_user)):
+    email = email.strip()
+    if not notify.valid_address(email):
+        return RedirectResponse("/my?note=bademail", status_code=303)
+    user.email, user.email_verified, user.email_token_hash, user.email_token_at = email, 0, "", None
+    db.commit()
+    if not notify.enabled():
+        return RedirectResponse("/my?note=noemail", status_code=303)
+    email_limiter.check(str(user.id))
+    _send_verification(background, db, user)
+    return RedirectResponse("/my?note=saved", status_code=303)
+
+
+@app.post("/my/verify-email")
+def my_resend_verification(background: BackgroundTasks, db: Session = Depends(get_db), user=Depends(require_user)):
+    if user.email_verified or not user.email:
+        return RedirectResponse("/my", status_code=303)
+    if not notify.enabled():
+        return RedirectResponse("/my?note=noemail", status_code=303)
+    from datetime import timedelta
+    if user.email_token_at and utcnow() - user.email_token_at < timedelta(minutes=5):
+        return RedirectResponse("/my?note=toosoon", status_code=303)
+    email_limiter.check(str(user.id))
+    _send_verification(background, db, user)
+    return RedirectResponse("/my?note=sent", status_code=303)
 
 
 @app.post("/logout")
@@ -868,9 +1018,13 @@ def logout(request: Request, db: Session = Depends(get_db)):
 # ---- user management (administrators only)
 @app.get("/admin/users")
 def users_page(request: Request, db: Session = Depends(get_db), me=Depends(require_admin), error: str = ""):
-    users = db.query(dbmod.User).order_by(dbmod.User.id).all()
-    return templates.TemplateResponse(request, "users.html", {"users": users, "me": me, "error": error,
-                                                              "min_pw": accounts.MIN_PASSWORD})
+    from sqlalchemy import func
+    U = dbmod.User
+    staff = list(db.scalars(select(U).where(U.role != "submitter").order_by(U.id)))
+    subs = list(db.scalars(select(U).where(U.role == "submitter").order_by(U.id.desc()).limit(100)))
+    count = db.scalar(select(func.count()).select_from(U).where(U.role == "submitter")) or 0
+    return templates.TemplateResponse(request, "users.html", {"staff": staff, "submitters": subs, "submitter_count": count,
+                                                              "me": me, "error": error, "min_pw": accounts.MIN_PASSWORD})
 
 
 AUDIT_PAGE = 100
@@ -1121,10 +1275,11 @@ def send_back(sub_id: int, background: BackgroundTasks, reason: str = Form(""), 
     queues.unpromote(sub)
     sub.moderator_note = reason.strip()[:1000]
     db.commit()
-    if sub.submitter_email and notify.enabled():
-        background.add_task(notify.send_back_notice, sub.submitter_email, config.SHOW_NAME,
-                            sub.title or sub.original_filename or "", sub.moderator_note,
-                            f"{config.BASE_URL}/s/{sub.edit_token}")
+    owner = db.get(dbmod.User, sub.user_id) if sub.user_id else None
+    if owner and owner.active and owner.email and owner.email_verified and notify.enabled():
+        # Only a signed-in submitter's confirmed address is ever emailed; guests see the request on their status page.
+        background.add_task(notify.send_back_notice, owner.email, config.SHOW_NAME,
+                            sub.title or sub.original_filename or "", sub.moderator_note, f"{config.BASE_URL}/my")
     return back()
 
 
@@ -1151,7 +1306,7 @@ def _staff_back(back_to: str, msg: str = "") -> RedirectResponse:
 
 @app.post("/admin/{sub_id}/remove")
 def remove_from_queue(sub_id: int, reason: str = Form(""), back_to: str = Form(""),
-                      db: Session = Depends(get_db), me=Depends(require_user)):
+                      db: Session = Depends(get_db), me=Depends(require_staff)):
     """Take a song out of the queue so the slot goes to someone else (the submitter asked to be removed, can't be
     there, etc.). The record is kept (status "removed", with the note) and can be put back; this is not a rejection."""
     sub = get_sub(db, sub_id)
@@ -1193,7 +1348,7 @@ HOLDABLE = ("pending", "approved", "needs_edit")
 
 @app.post("/admin/{sub_id}/hold")
 def hold_for_next_show(sub_id: int, reason: str = Form(""), back_to: str = Form(""),
-                       db: Session = Depends(get_db), me=Depends(require_user)):
+                       db: Session = Depends(get_db), me=Depends(require_staff)):
     """Set a song aside for a future show: it leaves tonight's queue now (its slot is freed) and is carried into the
     next show that is started, back in the same state (approved songs stay approved, paid songs stay paid)."""
     sub = get_sub(db, sub_id)
@@ -1212,7 +1367,7 @@ def hold_for_next_show(sub_id: int, reason: str = Form(""), back_to: str = Form(
 
 
 @app.post("/admin/{sub_id}/unhold")
-def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_user)):
+def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
     """Change of plan: put a held song back where it was in tonight's queue."""
     sub = get_sub(db, sub_id)
     if sub.status != "held" or sub.show_id != shows.current_id(db):
@@ -1225,7 +1380,7 @@ def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), 
 
 
 @app.post("/admin/{sub_id}/restore")
-def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_user)):
+def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
     """Undo a removal: the song goes back to moderation (a moderator approves it again)."""
     sub = get_sub(db, sub_id)
     if sub.status != "removed" or sub.show_id != shows.current_id(db):
@@ -1590,8 +1745,8 @@ def _obs_status(db: Session) -> dict:
     return dict(st, configured=True, fresh=fresh, url=config.SHIELD_OBS_URL, cover=config.SHIELD_OBS_COVER_SOURCE)
 
 
-@app.get("/admin/shield", dependencies=[Depends(require_user)])
-def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(require_user)):
+@app.get("/admin/shield", dependencies=[Depends(require_staff)])
+def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(require_staff)):
     from sqlalchemy import select
     from .db import Screening
     running = db.scalars(select(Screening).where(Screening.status.in_(("ACQUIRING_MEDIA", "SCANNING")))).first()
@@ -1616,7 +1771,7 @@ def _kill(db: Session) -> None:
     set_setting(db, "shield_armed", "0")
 
 
-@app.post("/admin/shield/kill", dependencies=[Depends(require_user)])
+@app.post("/admin/shield/kill", dependencies=[Depends(require_staff)])
 def shield_kill(back_to: str = Form(""), db: Session = Depends(get_db)):
     """Emergency Kill Video: any signed-in account may use it (it only ever makes things safer)."""
     _kill(db)

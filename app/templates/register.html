@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Create an account · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1>Create an account</h1>
+{% if not open %}
+<p class="notice" role="status">Sign-up is closed right now. You can still <a href="/">submit a song</a> without an account.</p>
+{% else %}
+<p><small>An account lets you see and edit your submissions, and{% if email_on %} we'll email you if the moderators need you to change something{% else %} see any requests from the moderators{% endif %}. You don't need one to submit a song.</small></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/register" class="card">
+  <label>Username <small>(3-40 characters: letters, digits, dot, dash, underscore)</small>
+    <input name="username" required maxlength="40" autocomplete="username" autofocus value="{{ form.username or '' }}"></label>
+  <label>Email <small>(only used to tell you when a song of yours needs changes; we'll ask you to confirm it)</small>
+    <input type="email" name="email" required maxlength="254" autocomplete="email" value="{{ form.email or '' }}"></label>
+  <label>Password <small>(at least {{ min_pw }} characters)</small>
+    <input type="password" name="password" required minlength="{{ min_pw }}" autocomplete="new-password"></label>
+  <label>Password again <input type="password" name="confirm_password" required minlength="{{ min_pw }}" autocomplete="new-password"></label>
+  <div class="hp" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+  <button class="txt">Create account</button>
+</form>
+<p><small>Already have an account? <a href="/login">Log in</a>.</small></p>
+{% endif %}
+{% endblock %}

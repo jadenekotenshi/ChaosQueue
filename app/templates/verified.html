@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Email confirmation · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+{% if ok %}
+<h1>Email confirmed</h1>
+<p class="notice" role="status">Thanks! We'll email you if a moderator needs you to change one of your songs.</p>
+{% else %}
+<h1>That link didn't work</h1>
+<p class="error" role="alert">This confirmation link is wrong, already used, or has expired. Sign in and ask for a new one on the <a href="/my">My songs</a> page.</p>
+{% endif %}
+<p><a href="/my">My songs</a> &middot; <a href="/">Submit a song</a></p>
+{% endblock %}

@@ -28,6 +28,7 @@ class Submission(Base):
     submitter_email: Mapped[str] = mapped_column(String(254), default="")
     youtube_username: Mapped[str] = mapped_column(String(100), default="")       # as typed, without a leading "@"
     youtube_key: Mapped[str] = mapped_column(String(100), default="", index=True)  # case-insensitive, for recognising people
+    user_id: Mapped[int] = mapped_column(Integer, default=0, index=True)           # the signed-in account that submitted it (0 = a guest)
     first_time: Mapped[int] = mapped_column(Integer, default=0)                  # 1 = never seen this username before
     title: Mapped[str] = mapped_column(String(200), default="")
     artist: Mapped[str] = mapped_column(String(200), default="")
@@ -135,8 +136,12 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     username: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(300))
-    role: Mapped[str] = mapped_column(String(20), default="moderator")     # moderator | administrator
+    role: Mapped[str] = mapped_column(String(20), default="moderator")     # submitter | moderator | operator | administrator
     active: Mapped[int] = mapped_column(Integer, default=1)
+    email: Mapped[str] = mapped_column(String(254), default="")            # where "your song was sent back" notices go
+    email_verified: Mapped[int] = mapped_column(Integer, default=0)       # notices are only sent once this is 1
+    email_token_hash: Mapped[str] = mapped_column(String(64), default="") # SHA-256 of the one-time verification link token
+    email_token_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -201,6 +206,11 @@ def set_setting(db, key: str, value: str) -> None:
     db.commit()
 
 
+_NEW_USER_COLUMNS = {
+    "email": "VARCHAR(254) DEFAULT ''", "email_verified": "INTEGER DEFAULT 0",
+    "email_token_hash": "VARCHAR(64) DEFAULT ''", "email_token_at": "DATETIME",
+}
+
 _NEW_COLUMNS = {
     "edit_token": "VARCHAR(64) DEFAULT ''", "edit_count": "INTEGER DEFAULT 0",
     "updated_at": "DATETIME", "terms_accepted_at": "DATETIME",
@@ -209,6 +219,7 @@ _NEW_COLUMNS = {
     "youtube_username": "VARCHAR(100) DEFAULT ''", "youtube_key": "VARCHAR(100) DEFAULT ''", "first_time": "INTEGER DEFAULT 0",
     "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
     "queue_ts": "FLOAT", "promoted_by": "VARCHAR(80) DEFAULT ''", "promoted_at": "DATETIME",
+    "user_id": "INTEGER DEFAULT 0",
 }
 
 
@@ -220,6 +231,12 @@ def _migrate(eng) -> None:
             if name not in have:
                 conn.execute(text(f"ALTER TABLE submissions ADD COLUMN {name} {ddl}"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_submissions_youtube_key ON submissions (youtube_key)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_submissions_user_id ON submissions (user_id)"))
+        if inspect(eng).has_table("users"):
+            have_users = {c["name"] for c in inspect(eng).get_columns("users")}
+            for name, ddl in _NEW_USER_COLUMNS.items():
+                if name not in have_users:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
         for sid, in conn.execute(text("SELECT id FROM submissions WHERE edit_token IS NULL OR edit_token = ''")).all():
             conn.execute(text("UPDATE submissions SET edit_token=:t WHERE id=:i"),
                          {"t": secrets.token_urlsafe(24), "i": sid})

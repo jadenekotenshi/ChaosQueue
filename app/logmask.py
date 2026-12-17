@@ -23,7 +23,7 @@ SECRET_PARAMS = (
 )
 _QUERY = re.compile(r"([?&;](?:" + "|".join(SECRET_PARAMS) + r")=)[^&;\s\"'#]*", re.IGNORECASE)
 # A submitter's private link: /s/<token>, /s/<token>/edit (only at the start of a path or request line).
-_EDIT_LINK = re.compile(r"(^|[\s\"'])(/s/)[^/?#\s\"']+")
+_EDIT_LINK = re.compile(r"(^|[\s\"'])(/(?:s|verify)/)[^/?#\s\"']+")
 
 
 def mask(text: str) -> str:

@@ -29,6 +29,10 @@ MAX_QUEUE_LENGTH = _int("MAX_QUEUE_LENGTH", 0)
 # The operator can change it on the control panel; this is the starting value.
 USER_SUBMISSION_MAX = _int("USER_SUBMISSION_MAX", 0)
 
+# People can create their own "submitter" account (to see and edit their songs and be emailed when one is sent back).
+# Set ALLOW_REGISTRATION=0 to close sign-up (existing accounts keep working).
+ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip() not in ("0", "false", "no", "off")
+
 # Optional email, used to tell a submitter their song was sent back. Leave SMTP_HOST empty to turn email off
 # (submitters can still see the request on their private status page).
 SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()

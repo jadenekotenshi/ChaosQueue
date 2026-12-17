@@ -74,12 +74,14 @@ ChaosShield playback, but **Play** opens a link in *their* browser, not the wind
 
 **Recommended now that operators can sign in remotely: put staff behind Cloudflare Access (an extra login layer in
 front of the app's own, with a one-time code to the person's email).** Zero Trust -> Access -> Applications -> Add ->
-**Self-hosted**: hostname `queue.example.com`, with these paths as destinations: `login`, `home`, `account`, `admin`,
-`operator`; policy **Allow** only the moderators' and operators' emails. That way a stranger can't even reach the
-sign-in form. Leave `/`, `/submit`, `/s/*`, `/queue`,
-`/overlay*`, `/queueoverlay`, `/nowoverlay`, `/alertoverlay` and **`/stripe/webhook` public** (Stripe cannot log in to Access).
+**Self-hosted**: hostname `queue.example.com`, with these paths as destinations: `admin`, `operator`; policy **Allow**
+only the moderators' and operators' emails. That protects the staff consoles themselves. Do **not** put `login`,
+`register`, `my`, `verify`, `account` or `home` behind Access: ordinary submitters create accounts and sign in there
+(they have no access to any console, which the app enforces on every staff route). Leave `/`, `/submit`, `/s/*`,
+`/queue`, `/login`, `/register`, `/my*`, `/verify/*`, `/account/*`, `/overlay*`, `/queueoverlay`, `/nowoverlay`,
+`/alertoverlay` and **`/stripe/webhook` public** (Stripe cannot log in to Access).
 
-**c) Add a rate-limit rule** on `/submit` and `/admin/login` (WAF -> Rate limiting rules) as a second layer;
+**c) Add a rate-limit rule** on `/submit`, `/login` and `/register` (WAF -> Rate limiting rules) as a second layer;
 the app already limits these per visitor IP, using the real visitor IP from `CF-Connecting-IP`.
 
 ## 5. Stripe (when you go live; skip for a free-only launch with `PAYMENT_MODE=off`)

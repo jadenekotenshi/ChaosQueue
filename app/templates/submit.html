@@ -2,6 +2,8 @@
 {% block body %}
 <h1>Submit music for the show</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if acct %}<p class="notice" role="status">Signed in as <strong>{{ acct.username }}</strong>. Songs you submit appear under <a href="/my">My songs</a>, where you can edit them{% if email_on %}{% if acct.email_verified %}, and we'll email you if the moderators need a change{% else %}. <a href="/my">Confirm your email</a> to be told if a moderator needs a change{% endif %}{% endif %}.</p>
+{% elif can_register %}<p><small>Optional: <a href="/login">log in</a> or <a href="/register">create an account</a> to edit your songs later{% if email_on %} and be emailed if the moderators need you to change something{% endif %}. You can also submit without one.</small></p>{% endif %}
 {% if show.state == 'closed' %}<div class="notice">The queue is closed for the moment. Check back soon!</div>
 {% elif show.state == 'ended' %}<div class="notice">Tonight's show has ended. Thanks for joining the chaos!</div>
 {% elif show.total_full %}<div class="notice">The queue is full right now &mdash; please try again after a few songs have played.</div>{% elif show.free_full and not show.paid_only_manual %}<div class="notice">The free queue is full right now &mdash; Skip and Priority Skip are still open.</div>{% elif show.paid_only %}<div class="notice">Free submissions are paused right now &mdash; Skip and Priority Skip are still open.</div>{% endif %}
@@ -10,7 +12,7 @@
 <form method="post" action="/submit" enctype="multipart/form-data" class="card">
   <fieldset class="bare" {{ 'disabled' if closed }}>
   <label>Your name <input name="name" required maxlength="120" value="{{ form.name or '' }}"></label>
-  <label>Email {% if show.payments_enabled %}<small>(required for paid options)</small>{% else %}<small>(optional)</small>{% endif %}{% if email_notices() %} <small>We'll email you if the moderators need you to change something.</small>{% endif %}
+  <label>Email {% if show.payments_enabled %}<small>(required for paid options)</small>{% else %}<small>(optional)</small>{% endif %}
     <input type="email" name="email" maxlength="254" value="{{ form.email or '' }}"></label>
   <label>YouTube username <small>(required: the name you use in the live chat, so we can find you)</small>
     <input name="youtube_username" required maxlength="100" autocomplete="off" placeholder="@yourname" value="{{ form.youtube_username or '' }}"></label>

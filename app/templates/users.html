@@ -1,24 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Users · {{ config.SHOW_NAME }}{% endblock %}
 {% block body %}
-<h1>Users &amp; permissions</h1>
-<p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a></p>
-<p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links.{% if config.OPERATOR_REMOTE_LOGIN %} They can sign in from anywhere too, so a co-host can take over remotely.{% endif %} <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Administrators{% if not config.OPERATOR_REMOTE_LOGIN %} and operators{% endif %} can <strong>only sign in from the local network</strong>.</small></p>
-{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-<table class="t perm" aria-label="What each role can do">
-<tr><th>What they can do</th><th>Moderator</th><th>Operator</th><th>Administrator</th></tr>
-<tr><td>Review, approve (with warning), reject and send back submissions; see submitted links</td><td>Yes</td><td>No</td><td>Yes</td></tr>
-<tr><td>Run the queue: next track, open/close, paid-only, end/new show, queue limits</td><td>No</td><td>Yes</td><td>Yes</td></tr>
-<tr><td>Change the free queue order (first-come or random) and reshuffle it</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-<tr><td>Move a free song into the paid queue, at any position</td><td>No</td><td>Yes</td><td>Yes</td></tr>
-<tr><td>Kill Video and see ChaosShield status</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
-<tr><td>Manage users, exports, refunds, recall shows, ChaosShield settings</td><td>No</td><td>No</td><td>Yes</td></tr>
-<tr><td>Sign in from the internet (over Cloudflare)</td><td>Yes</td><td>{{ 'Yes' if config.OPERATOR_REMOTE_LOGIN else 'No (local network only)' }}</td><td>No (local network only)</td></tr>
-</table>
-
-<table class="t">
-<tr><th>User</th><th>Role (permissions)</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
-{% for u in users %}
+{% macro urow(u) %}
 <tr>
   <td>
     <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
@@ -31,6 +14,7 @@
     <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
       <input type="hidden" name="action" value="role">
       <select name="value" aria-label="Role for {{ u.username }}">
+        <option value="submitter" {{ 'selected' if u.role == 'submitter' }}>submitter</option>
         <option value="moderator" {{ 'selected' if u.role == 'moderator' }}>moderator</option>
         <option value="operator" {{ 'selected' if u.role == 'operator' }}>operator</option>
         <option value="administrator" {{ 'selected' if u.role == 'administrator' }}>administrator</option>
@@ -54,14 +38,42 @@
     </form>{% endif %}
   </td>
 </tr>
-{% endfor %}
+{% endmacro %}
+<h1>Users &amp; permissions</h1>
+<p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a></p>
+<p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links.{% if config.OPERATOR_REMOTE_LOGIN %} They can sign in from anywhere too, so a co-host can take over remotely.{% endif %} <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Administrators{% if not config.OPERATOR_REMOTE_LOGIN %} and operators{% endif %} can <strong>only sign in from the local network</strong>.</small></p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<table class="t perm" aria-label="What each role can do">
+<tr><th>What they can do</th><th>Submitter</th><th>Moderator</th><th>Operator</th><th>Administrator</th></tr>
+<tr><td>Review, approve (with warning), reject and send back submissions; see submitted links</td><td>No</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+<tr><td>Run the queue: next track, open/close, paid-only, end/new show, queue limits</td><td>No</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Change the free queue order (first-come or random) and reshuffle it</td><td>No</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Move a free song into the paid queue, at any position</td><td>No</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Create their own account, submit songs while signed in, see and edit their own songs, be emailed when one is sent back (confirmed email only)</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Kill Video and see ChaosShield status</td><td>No</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td>Manage users, exports, refunds, recall shows, ChaosShield settings</td><td>No</td><td>No</td><td>No</td><td>Yes</td></tr>
+<tr><td>Sign in from the internet (over Cloudflare)</td><td>Yes</td><td>Yes</td><td>{{ 'Yes' if config.OPERATOR_REMOTE_LOGIN else 'No (local network only)' }}</td><td>No (local network only)</td></tr>
 </table>
+
+<table class="t">
+<tr><th>User</th><th>Role (permissions)</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
+{% for u in staff %}{{ urow(u) }}{% endfor %}
+</table>
+
+<h2>Submitter accounts ({{ submitter_count }})</h2>
+<p><small>People who signed up themselves. They have no access to any console. {{ 'Showing the newest ' ~ submitters|length ~ '.' if submitter_count > submitters|length }} Sign-up is {{ 'open' if config.ALLOW_REGISTRATION else 'closed (ALLOW_REGISTRATION=0)' }}.</small></p>
+{% if submitters %}
+<table class="t">
+<tr><th>User</th><th>Role (permissions)</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
+{% for u in submitters %}{{ urow(u) }}{% endfor %}
+</table>
+{% endif %}
 
 <h2>Add a user</h2>
 <form method="post" action="/admin/users/create" class="card">
   <label>Username <input name="username" required maxlength="40" autocomplete="off"></label>
   <label>Password (at least {{ min_pw }} characters) <input type="password" name="password" minlength="{{ min_pw }}" required autocomplete="new-password"></label>
-  <label>Role <select name="role"><option value="moderator">moderator</option><option value="operator">operator</option><option value="administrator">administrator</option></select></label>
+  <label>Role <select name="role"><option value="submitter">submitter</option><option value="moderator">moderator</option><option value="operator">operator</option><option value="administrator">administrator</option></select></label>
   <button class="txt">Create user</button>
 </form>
 <p><a href="/admin">&larr; Back to moderator</a></p>

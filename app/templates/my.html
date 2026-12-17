@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}My songs · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+{% set labels = {'pending':'Awaiting moderation','needs_edit':'Changes requested','approved':'Approved – in the queue','playing':'Playing now!','rejected':'Not accepted','removed':'Removed from the queue','held':'Held for a future show','played':'Played'} %}
+<div class="bar"><h1>My songs</h1>
+  <span><a class="pill" href="/">Submit a song</a> <a class="pill" href="/account/password">Change password</a></span></div>
+{% if note %}<p class="notice" role="status">{{ note }}</p>{% endif %}
+
+<section class="card" aria-label="Your account">
+  <p>Signed in as <strong>{{ me.username }}</strong>.</p>
+  <p>Email: <strong>{{ me.email or 'none' }}</strong>
+    {% if me.email %}{% if me.email_verified %}<span class="badge pay-paid">confirmed</span>{% else %}<span class="badge pay-pending">not confirmed</span>{% endif %}{% endif %}</p>
+  {% if me.email and not me.email_verified %}
+    {% if email_on %}
+    <p><small>We only email you once your address is confirmed.</small></p>
+    <form method="post" action="/my/verify-email" class="inline-form"><button class="txt">Send the confirmation email again</button></form>
+    {% else %}<p><small>Email isn't set up on this server, so no notices are sent. Any request from a moderator will show on this page.</small></p>{% endif %}
+  {% endif %}
+  <form method="post" action="/my/email" class="inline-form">
+    <label>Change email <input type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com"></label>
+    <button class="txt">Save</button>
+  </form>
+</section>
+
+{% if items %}
+<ul class="list">
+{% for s, editable in items %}
+  <li class="row"><div>
+    <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} <small>by {{ s.artist }}</small>{% endif %}
+    <span class="badge {{ s.tier }}">{{ s.tier_label }}</span><br>
+    Status: <strong>{{ labels.get(s.status, s.status) }}</strong>
+    {% if s.status == 'needs_edit' and s.moderator_note %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ s.moderator_note }}</div>
+    {% elif s.status in ('rejected', 'removed') and s.moderator_note %}<br><small>Note: {{ s.moderator_note }}</small>{% endif %}
+  </div>
+  <div class="actions">
+    {% if editable %}<a class="pill" href="/s/{{ s.edit_token }}/edit">{{ 'Fix and resubmit' if s.status == 'needs_edit' else 'Edit' }}</a>{% endif %}
+    <a class="pill" href="/s/{{ s.edit_token }}">Details</a>
+  </div></li>
+{% endfor %}
+</ul>
+{% else %}
+<p>You haven't submitted a song while signed in yet. <a href="/">Submit one</a> and it will appear here.</p>
+{% endif %}
+{% endblock %}

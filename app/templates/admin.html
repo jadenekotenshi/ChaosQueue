@@ -35,7 +35,9 @@
         </div>
       </details>
     </div>
-    {% if s.status in ('pending', 'approved', 'playing') %}
+    {# Not yet approved: "Approve with warning" covers adding one, so this form is only for songs already in the queue (or an
+       unapproved song that already carries a warning, so it can still be cleared). #}
+    {% if s.status in ('approved', 'playing') or (s.status == 'pending' and s.warning) %}
     <form class="inline-form warnform" method="post" action="/admin/{{ s.id }}/warning">
       <input name="warning_note" value="{{ s.warning_note }}" placeholder="Flashing lights note (optional)" maxlength="200" aria-label="Flashing lights note for #{{ s.id }}">
       {% if s.warning %}<button class="txt" name="action" value="set">Update note</button><button class="txt" name="action" value="clear">Clear warning</button>
@@ -51,11 +53,11 @@
 {% endmacro %}
 {% macro modform(s, label='Reason / message') %}
 <form method="post">
-  <input name="reason" placeholder="{{ label }}">
   <button class="txt" formaction="/admin/{{ s.id }}/send-back" title="Send back to the submitter to edit">Send back</button>
   {% if s.status in ('pending', 'approved') and s.payment_status != 'pending' %}<button class="txt holdbtn" formaction="/admin/{{ s.id }}/hold" title="Set this song aside for a future show: it leaves tonight's queue now and is added to the next show automatically. The reason (optional) is shown to the submitter.">Hold for next show</button>{% endif %}
   {% if s.status == 'approved' %}<button class="txt rmbtn" formaction="/admin/{{ s.id }}/remove" title="Take it out of the queue (e.g. the submitter asked to be removed). The reason is optional; you can put it back.">Remove</button>{% endif %}
   <button class="imgbtn icon" formaction="/admin/{{ s.id }}/reject" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button>
+  <input name="reason" class="reasonbox" placeholder="{{ label }}" aria-label="{{ label }}">
 </form>
 {% endmacro %}
 {% macro setting(action, label, on=false) %}

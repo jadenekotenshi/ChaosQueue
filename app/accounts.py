@@ -14,7 +14,10 @@ from sqlalchemy.orm import Session
 from . import config
 from .db import LoginAttempt, User, utcnow
 
-ROLES = ("moderator", "operator", "administrator")
+STAFF_ROLES = ("moderator", "operator", "administrator")
+ROLES = ("submitter",) + STAFF_ROLES
+# submitter: a public self-registered account. Submits songs, sees and edits its own, gets emailed when one is sent
+#   back. Has NO access to any moderator, operator or administrator page.
 # moderator: review/approve/reject submissions, from anywhere.
 # operator: runs the queue (next track, open/close, paid-only, order, end/new show). Local network only.
 # administrator: everything (includes operator and moderator abilities). Local network only.
@@ -137,6 +140,54 @@ def create_user(db: Session, username: str, password: str, role: str) -> User:
         raise ValueError("That username is taken.")
     user = User(username=u, password_hash=hash_password(password), role=role, active=1)
     db.add(user)
+    db.commit()
+    return user
+
+
+EMAIL_TOKEN_DAYS = 3
+
+
+def register(db: Session, username: str, password: str, email: str) -> User:
+    """A new self-service account. The role is always "submitter": it can never come from the form."""
+    from . import notify
+    u = check_username(username)
+    check_password(password)
+    if normalize(password) == u:
+        raise ValueError("Your password can't be the same as your username.")
+    email = (email or "").strip()
+    if not notify.valid_address(email):
+        raise ValueError("Please enter a valid email address.")
+    if db.scalars(select(User).where(User.username == u)).first():
+        raise ValueError("That username is taken.")
+    user = User(username=u, password_hash=hash_password(password), role="submitter", active=1, email=email)
+    db.add(user)
+    db.commit()
+    return user
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_email_token(db: Session, user: User) -> str:
+    """Start (or restart) verifying the account's email: a one-time token, stored only as a hash."""
+    token = secrets.token_urlsafe(32)
+    user.email_token_hash = _hash_token(token)
+    user.email_token_at = utcnow()
+    user.email_verified = 0
+    db.commit()
+    return token
+
+
+def verify_email(db: Session, token: str) -> User | None:
+    """The account whose email this token confirms (now marked verified), or None if it is wrong, used or old."""
+    from datetime import timedelta
+    if not token or len(token) > 100:
+        return None
+    user = db.scalars(select(User).where(User.email_token_hash == _hash_token(token))).first()
+    if user is None or not user.email_token_at or utcnow() - user.email_token_at > timedelta(days=EMAIL_TOKEN_DAYS):
+        return None
+    user.email_verified, user.email_token_hash, user.email_token_at = 1, "", None
     db.commit()
     return user
 
