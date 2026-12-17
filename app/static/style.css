@@ -160,3 +160,6 @@ form.pwform input[readonly]{opacity:.7}
 
 .showsummary{border:1px solid #5a3d85;max-width:34rem}
 .showsummary p{font-size:1.3rem;margin:.3rem 0}
+
+.okmsg{border-color:#3a8f6a;background:#10261d;color:#bfeeda}
+tr.logfail td{background:#2a1020}

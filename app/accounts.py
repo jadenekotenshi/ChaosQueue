@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import config
-from .db import User, utcnow
+from .db import LoginAttempt, User, utcnow
 
 ROLES = ("moderator", "operator", "administrator")
 # moderator: review/approve/reject submissions, from anywhere.
@@ -62,11 +62,64 @@ def check_password(password: str) -> str:
     return password
 
 
+def check_login(db: Session, username: str, password: str) -> tuple[User | None, str, User | None]:
+    """(user, reason, account): `user` is the active account if the credentials are right, else None; `reason` is
+    ok | unknown_user | bad_password | disabled; `account` is the matching account even when the attempt failed.
+    The same work is done whether or not the account exists (timing), and a disabled account only reports "disabled"
+    after the password was right, so the log never says more than the person at the keyboard could learn."""
+    account = db.scalars(select(User).where(User.username == normalize(username))).first()
+    ok = verify_password(password, account.password_hash if account else _DUMMY)
+    if account is None:
+        return None, "unknown_user", None
+    if not ok:
+        return None, "bad_password", account
+    if not account.active:
+        return None, "disabled", account
+    return account, "ok", account
+
+
 def authenticate(db: Session, username: str, password: str) -> User | None:
     """Return the active user if the credentials are right. Same work whether or not the user exists."""
-    user = db.scalars(select(User).where(User.username == normalize(username))).first()
-    ok = verify_password(password, user.password_hash if user else _DUMMY)
-    return user if (user and user.active and ok) else None
+    return check_login(db, username, password)[0]
+
+
+# ---- login log
+LOG_KEEP_DAYS = 180
+LOG_MAX_ROWS = 20000          # hard cap so a flood of attempts can never grow the database without limit
+_log_writes = 0
+
+
+def _clean(text: str, n: int) -> str:
+    return "".join(ch for ch in (text or "") if ch.isprintable())[:n]
+
+
+def record_login(db: Session, *, username: str, outcome: str, reason: str, ip: str, via_cloudflare: bool,
+                 account: User | None = None, user_agent: str = "") -> None:
+    """Write one row to the login log. Never raises: a logging problem must not stop anyone signing in (or out)."""
+    global _log_writes
+    try:
+        db.add(LoginAttempt(username=_clean(username, 40), user_id=account.id if account else 0,
+                            role=account.role if account else "", ip=_clean(ip, 64), via_cloudflare=int(via_cloudflare),
+                            outcome=outcome, reason=reason, user_agent=_clean(user_agent, 200)))
+        db.commit()
+        _log_writes += 1
+        if _log_writes % 100 == 0:
+            prune_login_log(db)
+    except Exception:       # noqa: BLE001
+        db.rollback()
+
+
+def prune_login_log(db: Session) -> None:
+    """Drop rows older than LOG_KEEP_DAYS, and the oldest rows beyond LOG_MAX_ROWS."""
+    from datetime import timedelta
+    from sqlalchemy import delete
+    db.execute(delete(LoginAttempt).where(LoginAttempt.at < utcnow() - timedelta(days=LOG_KEEP_DAYS)))
+    total = db.scalar(select(func.count()).select_from(LoginAttempt)) or 0
+    if total > LOG_MAX_ROWS:
+        cutoff = db.scalars(select(LoginAttempt.id).order_by(LoginAttempt.id.desc()).offset(LOG_MAX_ROWS - 1).limit(1)).first()
+        if cutoff:
+            db.execute(delete(LoginAttempt).where(LoginAttempt.id < cutoff))
+    db.commit()
 
 
 def create_user(db: Session, username: str, password: str, role: str) -> User:

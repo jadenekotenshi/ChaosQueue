@@ -36,12 +36,13 @@
   <small>Signed in as {{ me.username }} ({{ me.role }})</small>
   <form method="post" action="/logout" class="inline-form"><button class="imgbtn small" title="Log out"><img src="/static/img/log_out.png" alt="Log out"></button></form>
   <a class="pill" href="/account/password">Change password</a>
-  {% if is_admin %}<a class="pill" href="/admin">Moderation</a> <a class="pill" href="/admin/shows">All shows</a> <a class="pill" href="/admin/users">Users &amp; permissions</a> <a class="pill" href="/admin/terms">Terms</a>{% endif %}
+  {% if is_admin %}<a class="pill" href="/admin">Moderation</a> <a class="pill" href="/admin/shows">All shows</a> <a class="pill" href="/admin/users">Users &amp; permissions</a> <a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a> <a class="pill" href="/admin/terms">Terms</a>{% endif %}
   <a class="pill" href="/admin/shield">ChaosShield</a>
   <a class="pill litepill" href="/operator/lite" target="_blank" rel="noopener" title="Previous / Play / Next only, safe to show on stream">Lite view (for stream)</a>
 </div>
 
 {% if msg %}<p class="error" role="alert">{{ msg }}</p>{% endif %}
+{% if ok %}<p class="notice okmsg" role="status">{{ ok }}</p>{% endif %}
 <div class="showbar">
   <strong>Current show:</strong> {{ cur_show.name }}
   <form method="post" action="/admin/shows/new" class="inline-form"

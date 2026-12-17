@@ -19,9 +19,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, config, db as dbmod, export, payments, queues, shows
+from . import accounts, audit, config, db as dbmod, export, payments, queues, shows
 from . import terms as terms_mod
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
@@ -170,6 +171,47 @@ def content_security_policy() -> str:
     return ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
             f"media-src 'self'; connect-src 'self'; form-action {form_action}; "
             "base-uri 'none'; frame-ancestors 'none'")
+
+
+def _match_route(scope):
+    from starlette.routing import Match
+    for r in app.router.routes:
+        m, child = r.matches(scope)
+        if m == Match.FULL:
+            return r, child.get("path_params", {})
+    return None, {}
+
+
+def audit_detail(request: Request, text: str) -> None:
+    """A short note for the audit trail. Never put a password or secret in it."""
+    request.state.audit_detail = " ".join(str(text).split())[:300]
+
+
+@app.middleware("http")
+async def audit_trail(request: Request, call_next):
+    """Record every state-changing staff action (and reads of submitter data): who, what, to what, from where, result."""
+    if request.method in ("HEAD", "OPTIONS"):
+        return await call_next(request)
+    route, params = _match_route(request.scope)
+    tpl = getattr(route, "path", "")
+    if not tpl or tpl in audit.EXEMPT or (request.method == "GET" and tpl not in audit.AUDIT_GETS):
+        return await call_next(request)
+    target = await run_in_threadpool(audit.target_text, params)       # named before the handler can change or delete it
+    resp = await call_next(request)
+    user = getattr(request.state, "user", None)
+    actor = role = ""
+    if user is None and tpl == "/shield/kill" and resp.status_code == 200:
+        actor, role = "(kill-video token)", "token"                   # the hotkey / Stream Deck call has no sign-in
+    if user is None and not actor:
+        return resp                                                   # not a signed-in person: nothing to attribute
+    loc = resp.headers.get("location", "")
+    refused = resp.status_code >= 400 or "error=" in loc or "msg=" in loc     # redirects that carry a refusal message
+    ip = client_ip(request)
+    via_cf = any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS)
+    await run_in_threadpool(lambda: audit.record(
+        user=user, actor=actor, role=role, route=tpl, method=request.method, target=target,
+        detail=getattr(request.state, "audit_detail", ""), status=resp.status_code, refused=refused, ip=ip, via_cloudflare=via_cf))
+    return resp
 
 
 @app.middleware("http")
@@ -707,20 +749,32 @@ def login_page_legacy():
 @app.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
     ip = client_ip(request)
-    login_limiter.check(ip)                       # per visitor address
-    user_login_limiter.check(accounts.normalize(username)[:40])   # per account, against distributed guessing
-    user = accounts.authenticate(db, username, password)
+    via_cf = any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS)
+    ua = request.headers.get("user-agent", "")
+
+    def note(outcome: str, reason: str, account=None) -> None:
+        accounts.record_login(db, username=accounts.normalize(username), outcome=outcome, reason=reason, ip=ip,
+                              via_cloudflare=via_cf, account=account, user_agent=ua)
+    try:
+        login_limiter.check(ip)                   # per visitor address
+        user_login_limiter.check(accounts.normalize(username)[:40])   # per account, against distributed guessing
+    except HTTPException:
+        note("failure", "rate_limited")
+        raise
+    user, reason, account = accounts.check_login(db, username, password)
     if user is not None and user.role in accounts.LOCAL_ONLY_ROLES and not accounts.admin_network_ok(ip, request.headers):
         log.warning("%s login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare)", user.role,
                     user.username, ip)
-        user = None                               # same response as a wrong password: reveals nothing
+        user, reason = None, "network_refused"    # same response as a wrong password: reveals nothing to the visitor
     if user is None:
+        note("failure", reason, account)
         return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR}, status_code=401)
     request.session.clear()                       # fresh session on privilege change
     request.session["uid"] = user.id
     request.session["pws"] = accounts.session_stamp(user)
     user.last_login_at = utcnow()
     db.commit()
+    note("success", "ok", user)
     return RedirectResponse("/home", status_code=303)
 
 
@@ -774,7 +828,10 @@ def home(user=Depends(require_user)):
 
 @app.post("/logout")
 @app.post("/admin/logout")
-def logout(request: Request):
+def logout(request: Request, db: Session = Depends(get_db)):
+    uid = request.session.get("uid")
+    if uid:
+        request.state.user = db.get(dbmod.User, uid)          # for the audit trail
     request.session.clear()
     return RedirectResponse("/", status_code=303)
 
@@ -787,14 +844,85 @@ def users_page(request: Request, db: Session = Depends(get_db), me=Depends(requi
                                                               "min_pw": accounts.MIN_PASSWORD})
 
 
+AUDIT_PAGE = 100
+
+
+@app.get("/admin/audit")
+def audit_page(request: Request, user: str = "", action: str = "", outcome: str = "", q: str = "", page: int = 1,
+               db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Which user did what (administrators only, local network only). Read-only."""
+    from datetime import timedelta
+    from sqlalchemy import func, select
+    A = dbmod.AuditEntry
+    base = select(A)
+    if user:
+        base = base.where(A.username == user[:40])
+    if action in audit.LABELS:
+        base = base.where(A.action == action)
+    if outcome in ("done", "refused"):
+        base = base.where(A.outcome == outcome)
+    q = q.strip()[:60]
+    if q:
+        like = f"%{q.lower().replace('%', '').replace('_', '')}%"
+        base = base.where(func.lower(A.target).like(like) | func.lower(A.detail).like(like) | A.ip.like(like))
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    pages = max(1, -(-total // AUDIT_PAGE))
+    page = min(max(1, page), pages)
+    rows = list(db.scalars(base.order_by(A.id.desc()).offset((page - 1) * AUDIT_PAGE).limit(AUDIT_PAGE)))
+    names = [r for (r,) in db.execute(select(A.username).distinct().order_by(A.username)) if r]
+    day = db.scalar(select(func.count()).select_from(A).where(A.at >= dbmod.utcnow() - timedelta(hours=24))) or 0
+    resp = templates.TemplateResponse(request, "audit.html", {
+        "me": me, "is_admin": True, "rows": rows, "labels": audit.LABELS, "names": names, "user": user, "action": action,
+        "outcome": outcome, "q": q, "page": page, "pages": pages, "total": total, "day": day, "keep_days": audit.KEEP_DAYS})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+REASONS = {"ok": "Signed in", "unknown_user": "No such account", "bad_password": "Wrong password",
+           "disabled": "Account disabled (right password)", "network_refused": "Refused: local-network account used from outside",
+           "rate_limited": "Blocked: too many attempts"}
+LOG_PAGE = 100
+
+
+@app.get("/admin/logins")
+def login_log(request: Request, show: str = "all", q: str = "", page: int = 1, db: Session = Depends(get_db),
+              me=Depends(require_admin)):
+    """Who tried to sign in, from where, and what happened (administrators only, local network only)."""
+    from datetime import timedelta
+    from sqlalchemy import func, select
+    L = dbmod.LoginAttempt
+    base = select(L)
+    if show == "failed":
+        base = base.where(L.outcome == "failure")
+    elif show == "success":
+        base = base.where(L.outcome == "success")
+    q = q.strip()[:60]
+    if q:
+        like = f"%{q.lower().replace('%', '').replace('_', '')}%"
+        base = base.where(func.lower(L.username).like(like) | L.ip.like(like))
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    pages = max(1, -(-total // LOG_PAGE))
+    page = min(max(1, page), pages)
+    rows = list(db.scalars(base.order_by(L.id.desc()).offset((page - 1) * LOG_PAGE).limit(LOG_PAGE)))
+    since = dbmod.utcnow() - timedelta(hours=24)
+    day = dict(db.execute(select(L.outcome, func.count()).where(L.at >= since).group_by(L.outcome)).all())
+    resp = templates.TemplateResponse(request, "logins.html", {
+        "me": me, "is_admin": True, "rows": rows, "show": show if show in ("failed", "success") else "all", "q": q,
+        "page": page, "pages": pages, "total": total, "reasons": REASONS,
+        "ok24": day.get("success", 0), "fail24": day.get("failure", 0), "keep_days": accounts.LOG_KEEP_DAYS})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 def _users_back(err: str = "") -> RedirectResponse:
     from urllib.parse import quote
     return RedirectResponse("/admin/users" + (f"?error={quote(err)}" if err else ""), status_code=303)
 
 
 @app.post("/admin/users/create")
-def users_create(username: str = Form(...), password: str = Form(...), role: str = Form(...),
+def users_create(request: Request, username: str = Form(...), password: str = Form(...), role: str = Form(...),
                  db: Session = Depends(get_db), me=Depends(require_admin)):
+    audit_detail(request, f"new user {accounts.normalize(username)[:40]!r} as {role[:20]}")      # never the password
     try:
         accounts.create_user(db, username, password, role)
     except ValueError as e:
@@ -803,8 +931,11 @@ def users_create(username: str = Form(...), password: str = Form(...), role: str
 
 
 @app.post("/admin/users/{uid}/update")
-def users_update(uid: int, action: str = Form(...), value: str = Form(""),
+def users_update(request: Request, uid: int, action: str = Form(...), value: str = Form(""),
                  db: Session = Depends(get_db), me=Depends(require_admin)):
+    # what changed, never the new password itself
+    audit_detail(request, {"password": "password reset", "role": f"role -> {value[:20]}", "rename": f"renamed to {value[:40]!r}",
+                           "disable": "disabled", "enable": "enabled"}.get(action, action[:20]))
     u = db.get(dbmod.User, uid)
     if u is None:
         raise HTTPException(404)
@@ -875,7 +1006,7 @@ def back() -> RedirectResponse:
 
 @app.get("/operator")
 def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator), error: str = "",
-                     msg: str = ""):
+                     msg: str = "", ok: str = ""):
     """Run the show: now playing, next track, queue controls and the safety stop. No links or moderator notes."""
     queues.ensure_playing(db)                    # also picks up songs whose screening finished since the last look
     paid, free = queues.paid_queue(db), queues.free_queue(db)
@@ -887,6 +1018,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
     return templates.TemplateResponse(request, "operator.html", {
         "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
         "show": queues.show_state(db), "totals": queues.skip_totals(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
+        "ok": ok[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
         "held": queues.held_here(db), "held_total": shows.held_count(db), "autostart_hold": queues.autostart_held(db),
         "link_playback": queues.link_playback_allowed(db),
@@ -1114,6 +1246,7 @@ def terms_admin(request: Request, msg: str = "", db: Session = Depends(get_db), 
 def terms_admin_save(request: Request, action: str = Form("save"), checkbox_text: str = Form(""),
                      page_text: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
     """save: new revision | preview: show it without saving | reset: back to the built-in wording."""
+    audit_detail(request, f"action: {action[:20]}")
     if action == "reset":
         _, note = terms_mod.reset(db, me.username)
         log.warning("administrator %s reset the terms to the default wording", me.username)
@@ -1147,8 +1280,9 @@ def _limit_value(raw: str, label: str) -> str:
 
 
 @app.post("/admin/limits", dependencies=[Depends(require_operator)])
-def set_limits(free_max: str = Form(""), max_queue: str = Form(""), db: Session = Depends(get_db)):
+def set_limits(request: Request, free_max: str = Form(""), max_queue: str = Form(""), db: Session = Depends(get_db)):
     """Free-queue and total-queue length limits (0 = unlimited)."""
+    audit_detail(request, f"free max {free_max[:8] or '-'}, total max {max_queue[:8] or '-'}")
     try:
         f, t = _limit_value(free_max, "The free queue limit"), _limit_value(max_queue, "The total queue limit")
     except ValueError as e:
@@ -1160,11 +1294,12 @@ def set_limits(free_max: str = Form(""), max_queue: str = Form(""), db: Session 
 
 
 @app.post("/admin/prices")
-def set_prices(skip_price: str = Form(""), super_price: str = Form(""), db: Session = Depends(get_db),
+def set_prices(request: Request, skip_price: str = Form(""), super_price: str = Form(""), db: Session = Depends(get_db),
                me=Depends(require_admin)):
     """What Skip and Super Skip cost for NEW submissions (administrators only: it is money). Songs already submitted keep
     the price they were charged. A blank field goes back to the .env value."""
     from urllib.parse import quote
+    audit_detail(request, f"Skip {skip_price[:12] or 'default'}, Super Skip {super_price[:12] or 'default'}")
     try:
         skip = queues.parse_price(skip_price, "The Skip price") if skip_price.strip() else None
         sup = queues.parse_price(super_price, "The Super Skip price") if super_price.strip() else None
@@ -1177,7 +1312,7 @@ def set_prices(skip_price: str = Form(""), super_price: str = Form(""), db: Sess
     set_setting(db, "skip_price_cents", "" if skip is None else str(skip))
     set_setting(db, "super_price_cents", "" if sup is None else str(sup))
     log.warning("%s set prices: Skip %s, Super Skip %s", me.username, eff_skip, eff_sup)
-    return RedirectResponse("/operator?msg=" + quote("Prices saved. They apply to new submissions.") + "#prices", status_code=303)
+    return RedirectResponse("/operator?ok=" + quote("Prices saved. They apply to new submissions.") + "#prices", status_code=303)
 
 
 def _shuffle_ago(db: Session) -> int | None:
@@ -1198,10 +1333,11 @@ SETTING_ACTIONS = {
 
 
 @app.post("/admin/settings", dependencies=[Depends(require_operator)])
-def change_settings(action: str = Form(...), db: Session = Depends(get_db)):
+def change_settings(request: Request, action: str = Form(...), db: Session = Depends(get_db)):
     if action not in SETTING_ACTIONS:
         raise HTTPException(400, "Unknown action")
     key, value = SETTING_ACTIONS[action]
+    audit_detail(request, f"{action} ({key} = {value})")
     set_setting(db, key, value)
     return RedirectResponse("/operator#controls", status_code=303)
 
@@ -1439,8 +1575,9 @@ def shield_disarm(db: Session = Depends(get_db)):
 
 
 @app.post("/admin/shield/profile", dependencies=[Depends(require_admin)])
-def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
+def shield_profile(request: Request, profile: str = Form(...), db: Session = Depends(get_db)):
     from .chaosshield import standards as S
+    audit_detail(request, f"profile -> {profile[:20]}")
     if profile not in S.PROFILES:
         raise HTTPException(400, "Unknown profile")
     set_setting(db, "shield_profile", profile)
@@ -1452,6 +1589,7 @@ def shield_profile(profile: str = Form(...), db: Session = Depends(get_db)):
 def shield_links(request: Request, allow: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
     """Allow (or stop allowing) playback of manually-vetted link submissions."""
     on = allow == "1"
+    audit_detail(request, "link playback ALLOWED" if on else "link playback stopped")
     set_setting(db, "link_playback", "1" if on else "0")
     log.warning("administrator %s %s playback of manually-vetted link submissions", me.username,
                 "ALLOWED" if on else "stopped")

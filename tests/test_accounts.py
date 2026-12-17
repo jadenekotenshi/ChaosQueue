@@ -1598,3 +1598,284 @@ def test_totals_are_per_show_and_hidden_in_free_only_mode(operator_user, pclean,
     monkeypatch.setattr(config, "PAYMENT_MODE", "off")
     assert "Show ended" not in op_login().get("/operator").text
     s = d.SessionLocal(); d.set_setting(s, "queue_state", "open"); s.close()
+
+
+# ------------------------------------------------- login log
+def _log(**kw):
+    s = d.SessionLocal(); q = s.query(d.LoginAttempt)
+    for k, v in kw.items():
+        q = q.filter(getattr(d.LoginAttempt, k) == v)
+    rows = q.order_by(d.LoginAttempt.id).all(); s.close(); return rows
+
+
+@pytest.fixture()
+def lclean():
+    s = d.SessionLocal(); s.query(d.LoginAttempt).delete(); s.commit(); s.close()
+    yield
+    s = d.SessionLocal(); s.query(d.LoginAttempt).delete(); s.commit(); s.close()
+
+
+def test_every_outcome_is_logged_with_a_reason_and_never_the_password(lclean):
+    c = client("198.51.100.5")
+    ok_login(c, "mod1")
+    login(client("198.51.100.6"), "mod1", "this is the secret guess")
+    login(client("198.51.100.7"), "nobody-here", "another secret guess")
+    s = d.SessionLocal(); uid = s.query(d.User).filter_by(username="mod1").one().id
+    accounts.create_user(s, "gone", PW + "!", "moderator"); s.query(d.User).filter_by(username="gone").update({"active": 0}); s.commit(); s.close()
+    login(client("198.51.100.8"), "gone", PW + "!"); login(client("198.51.100.9"), "gone", "wrong one")
+    rows = _log()
+    assert [(r.username, r.outcome, r.reason) for r in rows] == [
+        ("mod1", "success", "ok"), ("mod1", "failure", "bad_password"), ("nobody-here", "failure", "unknown_user"),
+        ("gone", "failure", "disabled"), ("gone", "failure", "bad_password")]
+    assert rows[0].user_id == uid and rows[0].role == "moderator" and rows[0].ip == "198.51.100.5" and rows[0].via_cloudflare == 0
+    assert rows[2].user_id == 0 and rows[2].role == ""
+    s = d.SessionLocal()
+    dump = " ".join(str(v) for r in s.query(d.LoginAttempt).all() for v in (r.username, r.ip, r.reason, r.user_agent, r.role)); s.close()
+    assert "secret guess" not in dump and PW not in dump                                       # passwords are never stored
+
+
+def test_local_only_roles_from_outside_and_cloudflare_are_logged(operator_user, lclean):
+    r = login(client(PUBLIC), "adm2"); assert r.status_code == 401
+    r = login(client(PUBLIC), "mod1", headers=CF); assert r.status_code == 303
+    login(client(LAN), "adm2", headers={"cf-ray": "x"})
+    rows = _log()
+    assert [(x.username, x.outcome, x.reason, x.via_cloudflare) for x in rows] == [
+        ("adm2", "failure", "network_refused", 0), ("mod1", "success", "ok", 1), ("adm2", "failure", "network_refused", 1)]
+    assert rows[0].role == "administrator"
+
+
+def test_rate_limited_attempts_are_logged_too(lclean):
+    c = client("198.51.100.30")
+    codes = [login(c, "mod1", "bad password here").status_code for _ in range(6)]
+    assert codes[:5] == [401] * 5 and codes[5] == 429
+    assert [r.reason for r in _log()] == ["bad_password"] * 5 + ["rate_limited"]
+
+
+def test_username_is_cleaned_and_cut_so_nothing_odd_is_stored(lclean):
+    login(client("198.51.100.40"), "x" * 80 + "\x00\x1b[31m")
+    login(client("198.51.100.41"), "mod1", "nope", headers={"user-agent": "UA" * 300})
+    r1, r2 = _log()
+    assert len(r1.username) == 40 and r1.username == "x" * 40
+    assert len(r2.user_agent) == 200
+
+
+def test_login_log_page_is_for_local_administrators_only(operator_user, lclean):
+    ok_login(client(LAN), "adm2")
+    login(client("198.51.100.50"), "<script>alert(1)</script>", "pw pw pw pw pw")
+    login(client("198.51.100.51"), "mod1", "wrong")
+    adm = client(LAN); ok_login(adm, "adm2")
+    r = adm.get("/admin/logins")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert "<script>alert(1)</script>" not in r.text and "&lt;script&gt;" in r.text                     # escaped
+    assert "No such account" in r.text and "Wrong password" in r.text and "Signed in" in r.text
+    assert "1 signed in" not in r.text and "2 signed in" in r.text and "2 failed" in r.text
+    assert "No such account" not in adm.get("/admin/logins?show=success").text
+    f = adm.get("/admin/logins?show=failed").text; assert "Wrong password" in f and "Signed in</td>" not in f.split("<table")[1]
+    assert "Wrong password" not in adm.get("/admin/logins?q=script").text
+    assert "198.51.100.51" in adm.get("/admin/logins?q=198.51.100.51").text
+    assert adm.get("/admin/logins?page=999").status_code == 200                                        # out-of-range page is clamped
+    assert 'href="/admin/logins"' in adm.get("/admin/users").text and 'href="/admin/logins"' in adm.get("/admin").text
+    m = client(PUBLIC); ok_login(m, "mod1")
+    assert m.get("/admin/logins").status_code in (401, 403)
+    r = client(PUBLIC).get("/admin/logins", follow_redirects=False); assert r.status_code == 303 and "/login" in r.headers["location"]
+    assert adm.get("/admin/logins", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)   # not via Cloudflare
+    assert client(PUBLIC).post("/admin/logins", headers=H).status_code in (404, 405)                    # read-only
+
+
+def test_log_is_pruned_by_age_and_by_count(lclean, monkeypatch):
+    from datetime import timedelta
+    s = d.SessionLocal()
+    s.add(d.LoginAttempt(username="old", outcome="failure", reason="bad_password", at=d.utcnow() - timedelta(days=accounts.LOG_KEEP_DAYS + 5)))
+    s.add(d.LoginAttempt(username="recent", outcome="failure", reason="bad_password")); s.commit()
+    accounts.prune_login_log(s); assert [r.username for r in s.query(d.LoginAttempt).all()] == ["recent"]
+    monkeypatch.setattr(accounts, "LOG_MAX_ROWS", 10)
+    for i in range(25):
+        s.add(d.LoginAttempt(username=f"u{i}", outcome="failure", reason="bad_password"))
+    s.commit(); accounts.prune_login_log(s)
+    names = [r.username for r in s.query(d.LoginAttempt).order_by(d.LoginAttempt.id)]
+    assert len(names) == 10 and names[-1] == "u24"                                                     # newest kept
+    s.close()
+
+
+def test_a_logging_failure_never_blocks_signing_in(lclean, monkeypatch):
+    def boom(*a, **k): raise RuntimeError("disk full")
+    monkeypatch.setattr(accounts, "LoginAttempt", boom)
+    ok_login(client("198.51.100.60"), "mod1")                                                          # still signs in
+    assert login(client("198.51.100.61"), "mod1", "wrong").status_code == 401
+
+
+def test_success_message_is_calm_and_errors_stay_red(operator_user):
+    o = op_login()
+    html = o.get("/operator?ok=Prices%20saved.%20They%20apply%20to%20new%20submissions.").text
+    assert 'class="notice okmsg" role="status">Prices saved.' in html and 'role="alert">Prices saved' not in html
+    html = o.get("/operator?msg=That%20song%20cannot%20be%20held").text
+    assert 'class="error" role="alert">That song cannot be held' in html and "okmsg" not in html
+    html = o.get("/operator?ok=<b>x</b>").text; assert "<b>x</b>" not in html and "&lt;b&gt;x" in html
+    adm = client(LAN); ok_login(adm, "adm2")
+    r = adm.post("/admin/prices", data={"skip_price": "7", "super_price": "15"}, headers=H, follow_redirects=False)
+    assert r.headers["location"].startswith("/operator?ok=Prices%20saved")
+
+
+# ------------------------------------------------- audit trail
+def _audit(**kw):
+    s = d.SessionLocal(); q = s.query(d.AuditEntry)
+    for k, v in kw.items():
+        q = q.filter(getattr(d.AuditEntry, k) == v)
+    rows = q.order_by(d.AuditEntry.id).all(); s.close(); return rows
+
+
+@pytest.fixture()
+def aclean():
+    s = d.SessionLocal(); s.query(d.AuditEntry).delete(); s.commit(); s.close()
+    yield
+    s = d.SessionLocal(); s.query(d.AuditEntry).delete(); s.commit(); s.close()
+
+
+def test_every_state_changing_route_is_labelled_or_deliberately_exempt():
+    from app import audit
+    from app.main import app
+    missing = [(r.path, sorted(r.methods)) for r in app.routes if getattr(r, "methods", None) and not r.path.startswith("/static")
+               and not audit.covered(r.path, set(r.methods))]
+    assert missing == []                                         # a new POST route must get a label in app/audit.py
+
+
+def test_moderator_actions_are_attributed_to_the_user(operator_user, aclean, hclean):
+    m = _mod(); a = _song("Midnight Static", status="pending")
+    m.post(f"/admin/{a}/approve", headers=H, data={})
+    m.post(f"/admin/{a}/hold", headers=H, data={"reason": "next week"})
+    rows = _audit()
+    assert [(r.username, r.role, r.action, r.outcome, r.status) for r in rows] == [
+        ("mod1", "moderator", "/admin/{sub_id}/approve", "done", 303), ("mod1", "moderator", "/admin/{sub_id}/hold", "done", 303)]
+    assert rows[0].target == f'"Midnight Static" (#{a})' and rows[0].ip == "192.168.1.20" or rows[0].ip
+    assert rows[0].via_cloudflare == 0
+
+
+def test_refused_actions_are_logged_as_refused(operator_user, aclean, hclean):
+    m = _mod(); a = _song("x", minutes=1)
+    assert m.post("/admin/prices", headers=H, data={"skip_price": "5", "super_price": "9"}).status_code in (403, 303)
+    r = m.post("/admin/users/create", headers=H, data={"username": "sneaky", "password": "a long password 1", "role": "administrator"})
+    assert r.status_code == 403
+    m.post(f"/admin/{a}/refund", headers=H)                      # moderators cannot refund
+    rows = _audit(username="mod1")
+    assert [x.outcome for x in rows] == ["refused", "refused", "refused"] and rows[1].status == 403
+    assert rows[1].action == "/admin/users/create" and rows[1].detail == ""             # blocked before the handler: no detail
+    assert _row(a)["status"] == "approved"
+    assert "a long password 1" not in " ".join(x.detail + x.target for x in rows)                 # never a password
+
+
+def test_a_soft_refusal_message_counts_as_refused(operator_user, aclean, hclean):
+    o = op_login(); on_air = _song("on air", status="playing")
+    o.post(f"/admin/{on_air}/hold", data={"back_to": "/operator"}, headers=H)
+    r = _audit(username="op1")[-1]
+    assert r.action == "/admin/{sub_id}/hold" and r.outcome == "refused" and r.status == 303
+
+
+def test_user_management_is_recorded_without_passwords(operator_user, aclean):
+    adm = client(LAN); ok_login(adm, "adm2")
+    adm.post("/admin/users/create", headers=H, data={"username": "newbie", "password": "super secret pass 1", "role": "moderator"})
+    s = d.SessionLocal(); uid = s.query(d.User).filter_by(username="newbie").one().id; s.close()
+    adm.post(f"/admin/users/{uid}/update", headers=H, data={"action": "password", "value": "another secret pass 2"})
+    adm.post(f"/admin/users/{uid}/update", headers=H, data={"action": "role", "value": "operator"})
+    adm.post(f"/admin/users/{uid}/delete", headers=H, data={})
+    rows = _audit(username="adm2")
+    assert [(x.action, x.detail) for x in rows] == [
+        ("/admin/users/create", "new user 'newbie' as moderator"), ("/admin/users/{uid}/update", "password reset"),
+        ("/admin/users/{uid}/update", "role -> operator"), ("/admin/users/{uid}/delete", "")]
+    assert rows[3].target == f"newbie (#{uid}, operator)"                                        # named even though it is gone now
+    dump = " ".join(f"{x.target} {x.detail}" for x in rows); assert "secret pass" not in dump
+
+
+def test_settings_prices_limits_and_shows_are_recorded(operator_user, aclean, hclean):
+    adm = client(LAN); ok_login(adm, "adm2")
+    adm.post("/admin/settings", headers=H, data={"action": "close"})
+    adm.post("/admin/settings", headers=H, data={"action": "open"})
+    adm.post("/admin/limits", headers=H, data={"free_max": "5", "max_queue": "0"})
+    adm.post("/admin/prices", headers=H, data={"skip_price": "9.50", "super_price": "20"})
+    adm.post("/admin/shows/new", headers=H, data={"name": "Night Two"})
+    got = [(x.action, x.detail) for x in _audit(username="adm2")]
+    assert ("/admin/settings", "close (queue_state = closed)") in got and ("/admin/limits", "free max 5, total max 0") in got
+    assert ("/admin/prices", "Skip 9.50, Super Skip 20") in got and ("/admin/shows/new", "") in got
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "open"); d.set_setting(s, "free_max", ""); d.set_setting(s, "skip_price_cents", ""); d.set_setting(s, "super_price_cents", ""); s.close()
+
+
+def test_reads_of_submitter_data_and_exports_are_recorded_but_ordinary_pages_are_not(operator_user, aclean, hclean):
+    adm = client(LAN); ok_login(adm, "adm2")
+    adm.get("/admin"); adm.get("/operator"); adm.get("/queue"); adm.get("/admin/shows"); adm.get("/admin/users")
+    assert _audit() == []                                                                          # plain page views are not actions
+    adm.get("/admin/export.csv")
+    r = _audit()[-1]
+    assert (r.action, r.target, r.username, r.outcome) == ("/admin/export.{fmt}", "CSV", "adm2", "done")
+    link = _song("linky", minutes=1)
+    s = d.SessionLocal(); s.get(d.Submission, link).url = "https://example.com/a"; s.commit(); s.close()
+    adm.post(f"/operator/{link}/start", headers=H)
+    adm.get(f"/operator/{link}/open", follow_redirects=False)
+    assert [x.action for x in _audit()][-2:] == ["/operator/{sub_id}/start", "/operator/{sub_id}/open"]
+
+
+def test_the_public_and_anonymous_requests_are_not_in_the_staff_trail(aclean):
+    c = client(PUBLIC)
+    c.get("/"); c.post("/admin/1/approve", headers=H, follow_redirects=False); c.post("/admin/next", headers=H, follow_redirects=False)
+    c.post("/stripe/webhook", headers=H, content=b"{}"); c.post("/login", data={"username": "x", "password": "y" * 14}, headers=H)
+    assert _audit() == []
+
+
+def test_sign_out_and_password_change_and_kill_token_are_recorded(operator_user, aclean, monkeypatch):
+    c = client(PUBLIC); ok_login(c, "mod1")
+    c.post("/logout", headers=H)
+    assert [(x.username, x.action) for x in _audit()] == [("mod1", "/logout")]
+    monkeypatch.setattr(config, "SHIELD_API_TOKEN", "kill-token-for-tests")
+    r = client(PUBLIC).post("/shield/kill", headers={"authorization": "Bearer kill-token-for-tests"})
+    assert r.status_code == 200
+    k = _audit()[-1]; assert (k.username, k.role, k.action, k.outcome) == ("(kill-video token)", "token", "/shield/kill", "done")
+    assert client(PUBLIC).post("/shield/kill", headers={"authorization": "Bearer wrong"}).status_code == 401
+    assert len(_audit()) == 2                                                                      # a bad token is not an attributed action
+    adm = client(LAN); ok_login(adm, "adm2"); adm.post("/admin/shield/arm", headers=H)
+    s = d.SessionLocal(); d.set_setting(s, "shield_killed", "0"); s.close()
+
+
+def test_audit_page_is_for_local_administrators_and_filters(operator_user, aclean, hclean):
+    m = _mod(); a = _song("Findable Song", status="pending"); m.post(f"/admin/{a}/approve", headers=H, data={})
+    m.post("/admin/users/create", headers=H, data={"username": "zzz", "password": "x" * 14, "role": "moderator"})
+    adm = client(LAN); ok_login(adm, "adm2"); adm.post("/admin/limits", headers=H, data={"free_max": "0", "max_queue": "0"})
+    r = adm.get("/admin/audit")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert "Approved a submission" in r.text and "Findable Song" in r.text and "mod1" in r.text and "adm2" in r.text
+    assert "Findable Song" not in adm.get("/admin/audit?user=adm2").text and "Findable Song" in adm.get("/admin/audit?user=mod1").text
+    assert "Findable Song" in adm.get("/admin/audit?q=findable").text and "Findable Song" not in adm.get("/admin/audit?q=nomatch").text
+    ref = adm.get("/admin/audit?outcome=refused").text.split("<table")[1]; assert "Created a user" in ref and "Approved a submission" not in ref
+    by_action = adm.get("/admin/audit?action=/admin/{sub_id}/approve").text.split("<table")[1]
+    assert "Approved a submission" in by_action and "Created a user" not in by_action
+    assert adm.get("/admin/audit?page=99").status_code == 200 and adm.get("/admin/audit?user=" + "x" * 500).status_code == 200
+    page = adm.get("/admin/audit").text
+    for nav in (adm.get("/admin").text, adm.get("/operator").text, adm.get("/admin/users").text):
+        assert 'href="/admin/audit"' in nav
+    mm = client(PUBLIC); ok_login(mm, "mod1"); assert mm.get("/admin/audit").status_code in (401, 403)
+    r = client(PUBLIC).get("/admin/audit", follow_redirects=False); assert r.status_code == 303 and "/login" in r.headers["location"]
+    assert adm.get("/admin/audit", headers={"cf-ray": "x"}, follow_redirects=False).status_code in (303, 401, 403)
+    assert client(PUBLIC).post("/admin/audit", headers=H).status_code in (404, 405)
+    s = d.SessionLocal(); s.query(d.User).filter_by(username="zzz").delete(); s.commit(); s.close()
+
+
+def test_audit_entries_are_escaped_and_pruned(aclean, monkeypatch, operator_user):
+    from datetime import timedelta
+    from app import audit
+    s = d.SessionLocal()
+    s.add(d.AuditEntry(username="mod1", action="/admin/{sub_id}/approve", target='"<script>alert(1)</script>" (#1)', detail="<b>x</b>"))
+    s.add(d.AuditEntry(username="old", action="/admin/next", at=d.utcnow() - timedelta(days=audit.KEEP_DAYS + 3)))
+    s.commit()
+    adm = client(LAN); ok_login(adm, "adm2"); html = adm.get("/admin/audit").text
+    assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html and "<b>x</b>" not in html
+    audit.prune(s); assert [r.username for r in s.query(d.AuditEntry).all() if r.username in ("old", "mod1")] == ["mod1"]
+    monkeypatch.setattr(audit, "MAX_ROWS", 5)
+    for i in range(12):
+        s.add(d.AuditEntry(username=f"u{i}", action="/admin/next"))
+    s.commit(); audit.prune(s)
+    assert s.query(d.AuditEntry).count() == 5 and s.query(d.AuditEntry).order_by(d.AuditEntry.id.desc()).first().username == "u11"
+    s.close()
+
+
+def test_a_logging_failure_never_blocks_a_staff_action(operator_user, aclean, hclean, monkeypatch):
+    from app import audit
+    monkeypatch.setattr(audit, "AuditEntry", lambda **k: (_ for _ in ()).throw(RuntimeError("disk full")))
+    m = _mod(); a = _song("still works", status="pending")
+    assert m.post(f"/admin/{a}/approve", headers=H, data={}, follow_redirects=False).status_code == 303 and _row(a)["status"] == "approved"

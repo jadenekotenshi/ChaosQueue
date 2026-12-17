@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Audit trail · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<div class="bar"><h1>Audit trail</h1>
+  <a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/users">Users &amp; permissions</a>
+  <a class="pill" href="/operator">Operator console</a> <a class="pill" href="/admin">Moderation</a></div>
+<p><small>Which signed-in user did what, newest first: approvals, queue controls, settings, user changes, exports and more.
+"Refused" means the action was blocked or didn't go through. Passwords are never recorded. Times are UTC. Entries are kept
+{{ keep_days }} days. Sign-ins are in the <a href="/admin/logins">login log</a>.</small></p>
+<p><strong>Last 24 hours:</strong> {{ day }} action{{ '' if day == 1 else 's' }}</p>
+<form method="get" action="/admin/audit" class="limits-form" aria-label="Filter the audit trail">
+  <label>User
+    <select name="user"><option value="">Everyone</option>
+      {% for n in names %}<option value="{{ n }}" {{ 'selected' if n == user }}>{{ n }}</option>{% endfor %}</select></label>
+  <label>Action
+    <select name="action"><option value="">Any</option>
+      {% for k, v in labels.items() %}{% if k not in ('/admin/logout',) %}<option value="{{ k }}" {{ 'selected' if k == action }}>{{ v }}{{ ' (' ~ k ~ ')' if labels.values()|select('equalto', v)|list|length > 1 }}</option>{% endif %}{% endfor %}</select></label>
+  <label>Result
+    <select name="outcome"><option value="">Any</option>
+      <option value="done" {{ 'selected' if outcome == 'done' }}>Done</option>
+      <option value="refused" {{ 'selected' if outcome == 'refused' }}>Refused</option></select></label>
+  <label>Song, user or address <input name="q" value="{{ q }}" maxlength="60"></label>
+  <button class="txt">Filter</button>
+</form>
+<table class="t">
+<tr><th>When (UTC)</th><th>User</th><th>Action</th><th>On</th><th>Details</th><th>Result</th><th>From</th></tr>
+{% for r in rows %}
+<tr class="{{ 'logfail' if r.outcome == 'refused' else '' }}">
+  <td>{{ r.at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+  <td>{{ r.username or '(unknown)' }}{% if r.role %} <small>({{ r.role }})</small>{% endif %}</td>
+  <td>{{ labels.get(r.action, r.action) }}</td>
+  <td>{{ r.target }}</td>
+  <td>{{ r.detail }}</td>
+  <td>{{ '✕ Refused' if r.outcome == 'refused' else '✓ Done' }}{% if r.outcome == 'refused' and r.status >= 400 %} <small>({{ r.status }})</small>{% endif %}</td>
+  <td>{{ r.ip }}{{ ' · Cloudflare' if r.via_cloudflare }}</td>
+</tr>
+{% else %}<tr><td colspan="7">Nothing recorded{{ ' for this filter' if user or action or outcome or q }}.</td></tr>{% endfor %}
+</table>
+<p>{{ total }} entr{{ 'y' if total == 1 else 'ies' }}.
+  {% if page > 1 %}<a href="/admin/audit?user={{ user|urlencode }}&amp;action={{ action|urlencode }}&amp;outcome={{ outcome }}&amp;q={{ q|urlencode }}&amp;page={{ page - 1 }}">&larr; Newer</a>{% endif %}
+  {% if pages > 1 %} Page {{ page }} of {{ pages }}{% endif %}
+  {% if page < pages %}<a href="/admin/audit?user={{ user|urlencode }}&amp;action={{ action|urlencode }}&amp;outcome={{ outcome }}&amp;q={{ q|urlencode }}&amp;page={{ page + 1 }}">Older &rarr;</a>{% endif %}</p>
+{% endblock %}

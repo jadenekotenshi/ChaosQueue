@@ -2,6 +2,7 @@
 {% block title %}Users · {{ config.SHOW_NAME }}{% endblock %}
 {% block body %}
 <h1>Users &amp; permissions</h1>
+<p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a></p>
 <p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links. <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Operators and administrators can <strong>only sign in from the local network</strong>.</small></p>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <table class="t perm" aria-label="What each role can do">

@@ -137,3 +137,16 @@ paid, and blank fields go back to `SKIP_PRICE_CENTS` / `SUPER_SKIP_PRICE_CENTS` 
 operator console shows how many Skips and Super Skips were paid for in it (payments taken and not refunded, so the
 numbers line up with Stripe, where the dollar amounts live). The Shows page and each show's page list the same totals
 for every saved show.
+
+## Login log and audit trail (administrators)
+**Login log** (`/admin/logins`): every sign-in attempt with the time, the username typed (cut to 40 characters; never the
+password), the address, whether it came through Cloudflare, and why it failed (no such account, wrong password, account
+disabled, a local-network account used from outside, or too many attempts). Filter by failures or by username/address.
+Kept 180 days, at most 20,000 entries.
+
+**Audit trail** (`/admin/audit`): which signed-in user did what, to which song/user/show, from where, and whether it
+went through or was refused. A middleware records every state-changing staff route automatically (approvals, queue
+controls, settings, prices, user changes, shows, ChaosShield, password changes, sign-outs), plus exports, uploaded-file
+playback and opening a song's link. Passwords are never recorded. Plain page views, public submissions, payments and the
+webhook are not staff actions and are not in it. A test fails if a new state-changing route is added without a label in
+`app/audit.py`. Kept 365 days, at most 100,000 entries. Both pages are administrator-only and local-network-only.

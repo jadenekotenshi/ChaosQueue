@@ -136,6 +136,40 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class LoginAttempt(Base):
+    """One row per sign-in attempt (never the password). The username is what was typed, cut short, because people
+    sometimes type something else into that box."""
+    __tablename__ = "login_attempts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    username: Mapped[str] = mapped_column(String(40), default="")
+    user_id: Mapped[int] = mapped_column(Integer, default=0)                  # 0 = no such account
+    role: Mapped[str] = mapped_column(String(20), default="")
+    ip: Mapped[str] = mapped_column(String(64), default="", index=True)
+    via_cloudflare: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[str] = mapped_column(String(8), default="failure")        # success | failure
+    reason: Mapped[str] = mapped_column(String(20), default="")
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+
+
+class AuditEntry(Base):
+    """Which signed-in user did what (see audit.py). Usernames are copied in so entries survive renames and deletions."""
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    username: Mapped[str] = mapped_column(String(40), default="")
+    role: Mapped[str] = mapped_column(String(20), default="")
+    action: Mapped[str] = mapped_column(String(80), default="", index=True)     # the route, e.g. /admin/{sub_id}/approve
+    method: Mapped[str] = mapped_column(String(6), default="")
+    target: Mapped[str] = mapped_column(String(200), default="")
+    detail: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[str] = mapped_column(String(8), default="done")             # done | refused
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    via_cloudflare: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Setting(Base):
     __tablename__ = "settings"
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
