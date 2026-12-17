@@ -2,11 +2,16 @@
 #   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --build
 # The app stays bound to 127.0.0.1:8000 (OBS and Stream Deck use localhost). The public reaches it only
 # through the outbound tunnel. See docs/DEPLOY_CLOUDFLARE_TUNNEL.md.
+# Container logs are capped (3 files of 10 MB per service, oldest dropped) so they can never fill the disk.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
 services:
   app:
     environment:
       TRUST_CF_CONNECTING_IP: "1"
   cloudflared:
+    logging: *logging
     image: cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run
     env_file: .env.tunnel        # contains TUNNEL_TOKEN only; kept out of the app container

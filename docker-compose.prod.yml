@@ -1,7 +1,12 @@
 # Production on the VPS: docker compose -f docker-compose.prod.yml up -d --build
 # Only Caddy (TLS, auto Let's Encrypt) is public; the app has no published port.
+# Container logs are capped (3 files of 10 MB per service, oldest dropped) so they can never fill the disk.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
 services:
   app:
+    logging: *logging
     build: .
     env_file: .env
     expose: ["8000"]
@@ -12,6 +17,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
   caddy:
+    logging: *logging
     image: caddy:2
     ports: ["80:80", "443:443"]
     environment: [DOMAIN]

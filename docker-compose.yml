@@ -1,6 +1,11 @@
 # Local/dev: app on http://localhost:8000 only (not exposed to the network).
+# Container logs are capped (3 files of 10 MB per service, oldest dropped) so they can never fill the disk.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
 services:
   app:
+    logging: *logging
     build: .
     env_file: .env
     ports: ["127.0.0.1:8000:8000"]
