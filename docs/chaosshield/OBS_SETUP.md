@@ -56,6 +56,23 @@ The kill endpoint is blocked at the public hostname by design; the script talks 
 
 Studio Mode: the cover is in the scene, so Preview and Program are both covered together.
 
+## Keeping the player key out of logs (and what to do if it leaks)
+The OBS Browser Source URL carries the key (`/player?key=...`), and the player page repeats it on every poll and media
+request. The app's access log used to record those URLs. It now masks secrets before writing them: `key=`, `g=`
+(media grants), `token=` and similar query values become `***`, and a submitter's private link `/s/<token>` becomes
+`/s/***`. Everything else on the line stays readable, so troubleshooting still works. If masking ever failed, the line
+would be withheld rather than written unmasked. (`app/logmask.py`; Caddy keeps no access log, and cloudflared does not
+log URLs.)
+
+Masking only covers lines written from now on. Log lines written by an older version still contain the key until that
+container is recreated (a normal deploy does this). If the key was ever pasted, screenshared or shown anywhere, rotate it:
+
+1. In `.env` set `SHIELD_PLAYER_TOKEN` to a new random value, e.g. `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
+2. Restart the app (`docker compose up -d`).
+3. Update the OBS Browser Source URL with the new key (re-run `app.chaosshield.obs_setup` or edit the URL by hand).
+
+Until step 3 the player shows its backdrop only, which is the safe state.
+
 ## Limits (read these)
 - The guard is an independent watchdog, but it cannot hide video **after it has itself crashed**; the
   player page's own fail-closed logic is the second layer (it hides video whenever the app does not confirm).
