@@ -47,7 +47,7 @@ def c(monkeypatch):
 
 
 def upload(c, data, name, tier="free", **kw):
-    r = c.post("/submit", data=dict(name="Z", email="z@z.z", source_type="file", tier=tier, agree="yes", **kw),
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="Z", email="z@z.z", source_type="file", tier=tier, agree="yes", **kw),
                headers=H, files={"audio": (name, io.BytesIO(data), "application/octet-stream")}, follow_redirects=False)
     assert r.status_code == 303, r.text[:300]
     loc = r.headers["location"]
@@ -126,7 +126,7 @@ def test_corrupt_upload_fails_closed(c, clips):
 
 
 def test_links_cannot_be_screened_but_are_clickable_in_a_new_tab_for_moderators(c):
-    r = c.post("/submit", data=dict(name="L", email="l@l.l", source_type="link", url="https://youtu.be/xyz",
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="L", email="l@l.l", source_type="link", url="https://youtu.be/xyz",
                                     tier="free", agree="yes"), headers=H, follow_redirects=False)
     assert r.status_code == 303
     html = c.get("/admin").text
@@ -263,7 +263,7 @@ def test_concurrent_requests_after_kill_all_denied(c, clips, monkeypatch):
 # ------------------------------------------------------------------ queue behaviour
 def test_paid_skip_does_not_bypass_screening_or_start_unsafe_media(c, clips, monkeypatch):
     monkeypatch.setattr(config, "LINK_PLAYBACK", False)      # strict mode: link songs can never be started
-    link = c.post("/submit", data=dict(name="P", email="p@p.p", source_type="link", url="https://example.com/v",
+    link = c.post("/submit", data=dict(youtube_username="yt_tester", name="P", email="p@p.p", source_type="link", url="https://example.com/v",
                                        tier="super", agree="yes"), headers=H, follow_redirects=False)
     loc = c.post(link.headers["location"].replace("http://localhost:8000", ""), headers=H, follow_redirects=False)
     s = d.SessionLocal(); super_id = s.query(d.Submission).filter_by(tier="super").one().id; s.close()

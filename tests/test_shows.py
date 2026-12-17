@@ -26,7 +26,7 @@ def c(monkeypatch):
 
 
 def submit(c, title, tier="free"):
-    r = c.post("/submit", data=dict(name="Ann", email="a@b.c", title=title, artist="A", source_type="link",
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="Ann", email="a@b.c", title=title, artist="A", source_type="link",
                                     url="https://example.com/" + title, tier=tier, agree="yes"),
                headers=H, follow_redirects=False)
     assert r.status_code == 303, r.text[:200]
@@ -138,9 +138,10 @@ def test_exports_are_per_show_with_show_column_and_all(c):
     def rows(url):
         r = c.get(url); assert r.status_code == 200
         return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
-    cur = rows("/admin/export.csv"); assert [r[5] for r in cur[1:]] == ["bravo"] and cur[1][0] == "Show B"
-    old = rows(f"/admin/export.csv?show={first}"); assert [r[5] for r in old[1:]] == ["alpha"]
-    both = rows("/admin/export.csv?show=all"); assert sorted(r[5] for r in both[1:]) == ["alpha", "bravo"]
+    cur = rows("/admin/export.csv"); T = cur[0].index("Title")
+    assert [r[T] for r in cur[1:]] == ["bravo"] and cur[1][0] == "Show B"
+    old = rows(f"/admin/export.csv?show={first}"); assert [r[T] for r in old[1:]] == ["alpha"]
+    both = rows("/admin/export.csv?show=all"); assert sorted(r[T] for r in both[1:]) == ["alpha", "bravo"]
     assert c.get("/admin/export.csv?show=9999").status_code == 404
     for fmt in ("xlsx", "ods"):
         assert c.get(f"/admin/export.{fmt}?show=all").status_code == 200

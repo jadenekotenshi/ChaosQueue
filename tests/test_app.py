@@ -26,7 +26,7 @@ def mod(c):
 
 
 def sub(c, agree="yes", **kw):
-    data = dict(name="Ann", email="a@b.c", title="T", artist="A", source_type="link",
+    data = dict(youtube_username="yt_tester", name="Ann", email="a@b.c", title="T", artist="A", source_type="link",
                 url="https://example.com/x", tier="free", agree=agree)
     data.update(kw)
     return c.post("/submit", data=data, headers=H, follow_redirects=False)
@@ -76,10 +76,10 @@ def test_login_rate_limit(c):
 
 def test_rejects_bad_urls_and_files(c):
     assert sub(c, url="javascript:alert(1)").status_code == 400
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("x.mp3", io.BytesIO(b"<html>not audio"), "audio/mpeg")})
     assert r.status_code == 400
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("x.exe", io.BytesIO(MP3), "audio/mpeg")})
     assert r.status_code == 400
 
@@ -198,7 +198,7 @@ def test_user_edit_returns_to_moderation_and_keeps_payment(c):
 
 
 def test_edit_replaces_file_and_cannot_edit_after_played(c):
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("a.mp3", io.BytesIO(MP3), "audio/mpeg")}, follow_redirects=False)
     tok = r.headers["location"].split("/s/")[1]
     s = d.SessionLocal(); sid = s.query(d.Submission).filter_by(edit_token=tok).one().id; old = row(sid).file_name; s.close()
@@ -242,7 +242,7 @@ def test_reject_is_final_for_users(c):
 
 # ------------------------------------------------------------ files
 def test_file_upload_roundtrip_and_traversal(c):
-    r = c.post("/submit", data=dict(name="A", source_type="file", tier="free", agree="yes"), headers=H,
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="A", source_type="file", tier="free", agree="yes"), headers=H,
                files={"audio": ("../../evil.mp3", io.BytesIO(MP3), "audio/mpeg")}, follow_redirects=False)
     assert r.status_code == 303
     tok = r.headers["location"].split("/s/")[1]
@@ -345,7 +345,7 @@ def test_one_submission_per_five_seconds_per_visitor(c, monkeypatch):
     assert r.headers["retry-after"] == "5"
     assert len(__import__("app.db", fromlist=["x"]).SessionLocal().query(d.Submission).all()) == 1   # nothing stored
     other = TestClient(app, base_url="http://localhost:8000", client=("203.0.113.77", 50000))
-    assert other.post("/submit", data=dict(name="B", email="", title="T", artist="", source_type="link",
+    assert other.post("/submit", data=dict(youtube_username="yt_tester", name="B", email="", title="T", artist="", source_type="link",
                                            url="https://example.com/y", tier="free", agree="yes"),
                       headers=H, follow_redirects=False).status_code == 303          # another visitor is unaffected
     burst_limiter.hits.clear()                                        # five seconds later

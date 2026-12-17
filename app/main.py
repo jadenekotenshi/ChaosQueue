@@ -23,6 +23,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, config, db as dbmod, export, payments, queues, shows
 from . import terms as terms_mod
+from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
 
@@ -388,6 +389,7 @@ async def submit(
     db: Session = Depends(get_db),
     name: str = Form(...),
     email: str = Form(""),
+    youtube_username: str = Form(""),
     title: str = Form(""),
     artist: str = Form(""),
     note: str = Form(""),
@@ -398,7 +400,7 @@ async def submit(
     terms_version: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
-    form = dict(name=name, email=email, title=title, artist=artist, note=note,
+    form = dict(name=name, email=email, youtube_username=youtube_username, title=title, artist=artist, note=note,
                 source_type=source_type, url=url, tier=tier)
     too_soon = throttle_submission(request)
     if too_soon:
@@ -426,6 +428,7 @@ async def submit(
             raise ValueError("An email address is required for paid options (for your receipt).")
         if not name.strip():
             raise ValueError("Please enter your name.")
+        yt = youtube.clean(youtube_username)
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
             stored, original = await save_upload(audio)
@@ -437,6 +440,9 @@ async def submit(
     sub = Submission(
         submitter_name=name.strip()[:120],
         submitter_email=email.strip()[:254],
+        youtube_username=yt,
+        youtube_key=youtube.key(yt),
+        first_time=0 if youtube.seen_before(db, yt) else 1,
         title=title.strip()[:200],
         artist=artist.strip()[:200],
         note=note.strip()[:2000],

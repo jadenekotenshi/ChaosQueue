@@ -5,8 +5,8 @@
 <p><small>Read-only. Started {{ sh.created_at.strftime('%Y-%m-%d %H:%M') }} UTC{% if sh.ended_at %}, ended {{ sh.ended_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}.</small></p>
 {% if not current %}<form method="post" action="/admin/shows/{{ sh.id }}/recall" data-confirm="Recall this show? The current show is saved and this one becomes current."><button class="txt">Recall this show</button></form>{% endif %}
 <table class="t">
-<tr><th>#</th><th>Title</th><th>Artist</th><th>From</th><th>Tier</th><th>Payment</th><th>Status</th></tr>
-{% for s in subs %}<tr><td>{{ s.id }}</td><td>{{ s.title or 'Untitled' }}</td><td>{{ s.artist }}</td><td>{{ s.submitter_name }}</td><td>{{ s.tier_label }}</td><td>{{ s.payment_status }}</td><td>{{ s.status }}</td></tr>
+<tr><th>#</th><th>Title</th><th>Artist</th><th>From</th><th>YouTube</th><th>Tier</th><th>Payment</th><th>Status</th></tr>
+{% for s in subs %}<tr><td>{{ s.id }}</td><td>{{ s.title or 'Untitled' }}</td><td>{{ s.artist }}</td><td>{{ s.submitter_name }}</td><td>{% if s.youtube_username %}@{{ s.youtube_username }}{% if s.first_time %} ★{% endif %}{% endif %}</td><td>{{ s.tier_label }}</td><td>{{ s.payment_status }}</td><td>{{ s.status }}</td></tr>
 {% else %}<tr><td colspan="7">No submissions.</td></tr>{% endfor %}
 </table>
 <p><a href="/admin/shows">&larr; All shows</a></p>

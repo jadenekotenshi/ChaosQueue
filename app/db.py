@@ -26,6 +26,9 @@ class Submission(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     submitter_name: Mapped[str] = mapped_column(String(120))
     submitter_email: Mapped[str] = mapped_column(String(254), default="")
+    youtube_username: Mapped[str] = mapped_column(String(100), default="")       # as typed, without a leading "@"
+    youtube_key: Mapped[str] = mapped_column(String(100), default="", index=True)  # case-insensitive, for recognising people
+    first_time: Mapped[int] = mapped_column(Integer, default=0)                  # 1 = never seen this username before
     title: Mapped[str] = mapped_column(String(200), default="")
     artist: Mapped[str] = mapped_column(String(200), default="")
     note: Mapped[str] = mapped_column(Text, default="")
@@ -162,6 +165,7 @@ _NEW_COLUMNS = {
     "updated_at": "DATETIME", "terms_accepted_at": "DATETIME",
     "terms_version": "VARCHAR(20) DEFAULT ''", "started_at": "DATETIME",
     "shuffle_key": "FLOAT DEFAULT 0.5", "show_id": "INTEGER DEFAULT 0", "warning": "INTEGER DEFAULT 0", "warning_note": "VARCHAR(200) DEFAULT ''",
+    "youtube_username": "VARCHAR(100) DEFAULT ''", "youtube_key": "VARCHAR(100) DEFAULT ''", "first_time": "INTEGER DEFAULT 0",
 }
 
 
@@ -172,6 +176,7 @@ def _migrate(eng) -> None:
         for name, ddl in _NEW_COLUMNS.items():
             if name not in have:
                 conn.execute(text(f"ALTER TABLE submissions ADD COLUMN {name} {ddl}"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_submissions_youtube_key ON submissions (youtube_key)"))
         for sid, in conn.execute(text("SELECT id FROM submissions WHERE edit_token IS NULL OR edit_token = ''")).all():
             conn.execute(text("UPDATE submissions SET edit_token=:t WHERE id=:i"),
                          {"t": secrets.token_urlsafe(24), "i": sid})

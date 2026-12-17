@@ -25,7 +25,7 @@ def c(monkeypatch):
 
 
 def submit(c, title, tier="free"):
-    r = c.post("/submit", data=dict(name="Ann", email="a@b.c", title=title, artist="A", source_type="link",
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="Ann", email="a@b.c", title=title, artist="A", source_type="link",
                                     url="https://example.com/" + title, tier=tier, agree="yes"),
                headers=H, follow_redirects=False)
     loc = r.headers["location"]

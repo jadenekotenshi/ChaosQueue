@@ -678,7 +678,7 @@ def _admin():
 
 
 def _form_post(c, version=None, title="song", agree="yes", **extra):
-    data = dict(name="Pat", email="", title=title, source_type="link", url="https://example.com/x", tier="free", agree=agree, **extra)
+    data = dict(youtube_username="yt_tester", name="Pat", email="", title=title, source_type="link", url="https://example.com/x", tier="free", agree=agree, **extra)
     if version is not None:
         data["terms_version"] = version
     return c.post("/submit", data=data, headers=H, follow_redirects=False)
@@ -739,7 +739,7 @@ def test_a_form_opened_before_the_terms_changed_must_be_read_and_ticked_again(tc
     c, a = client(PUBLIC), _admin()
     v1 = c.get("/").text.split('name="terms_version" value="')[1].split('"')[0]
     a.post("/admin/terms", data={"action": "save", "checkbox_text": "New sentence.", "page_text": "New page."}, headers=H)
-    r = c.post("/submit", data=dict(name="Pat", title="stale", source_type="link", url="https://example.com/x", tier="free",
+    r = c.post("/submit", data=dict(youtube_username="yt_tester", name="Pat", title="stale", source_type="link", url="https://example.com/x", tier="free",
                                     agree="yes", terms_version=v1), headers=H)
     assert r.status_code == 400 and "terms were just updated" in r.text and "New sentence." in r.text
     s = d.SessionLocal(); assert s.query(d.Submission).filter_by(title="stale").count() == 0; s.close()   # nothing stored
@@ -1025,11 +1025,130 @@ def test_paid_submit_redirects_to_stripe_checkout(operator_user, qclean, monkeyp
     class Fake:
         id, url = "cs_test_fake1", "https://checkout.stripe.com/c/pay/cs_test_fake1"
     monkeypatch.setattr(payments.stripe.checkout.Session, "create", staticmethod(lambda **kw: Fake()))
-    r = client(PUBLIC).post("/submit", data=dict(name="Pat", email="pat@example.test", title="paid song", source_type="link",
+    r = client(PUBLIC).post("/submit", data=dict(youtube_username="yt_tester", name="Pat", email="pat@example.test", title="paid song", source_type="link",
                             url="https://example.com/x", tier="skip", agree="yes", terms_version="2026-12-12"), headers=H, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == Fake.url
     s = d.SessionLocal(); sub = s.query(d.Submission).filter_by(title="paid song").one()
     assert (sub.payment_status, sub.price_cents, sub.stripe_session_id) == ("pending", 700, "cs_test_fake1"); s.close()
-    r = client(PUBLIC).post("/submit", data=dict(name="Pat", title="no email", source_type="link", url="https://example.com/y",
+    r = client(PUBLIC).post("/submit", data=dict(youtube_username="yt_tester", name="Pat", title="no email", source_type="link", url="https://example.com/y",
                             tier="skip", agree="yes", terms_version="2026-12-12"), headers=H)
     assert r.status_code == 400                                                                   # email is required for a paid tier
+
+
+# ------------------------------------------------- YouTube username (required) and first-time flag
+@pytest.fixture()
+def yclean(monkeypatch):
+    def wipe():
+        s = d.SessionLocal(); s.query(d.Submission).delete(); s.commit(); s.close()
+    wipe(); monkeypatch.setattr(config, "SUBMIT_MIN_INTERVAL_S", 0); yield; wipe()
+
+
+_yt_ip = [0]
+
+
+def _fresh():
+    """A client with its own address each time, so the per-visitor submission limit doesn't interfere."""
+    _yt_ip[0] += 1
+    return client(f"198.51.100.{(_yt_ip[0] % 250) + 1}")
+
+
+def _yt_post(c, yt, title="song", **extra):
+    c = _fresh()
+    data = dict(name="Pat", title=title, source_type="link", url="https://example.com/x", tier="free", agree="yes", **extra)
+    if yt is not None:
+        data["youtube_username"] = yt
+    return c.post("/submit", data=data, headers=H, follow_redirects=False)
+
+
+def _yt(title):
+    s = d.SessionLocal(); r = s.query(d.Submission).filter_by(title=title).one(); out = (r.youtube_username, r.first_time); s.close(); return out
+
+
+def test_youtube_username_is_required_and_cleaned(yclean):
+    c = client(PUBLIC)
+    assert 'name="youtube_username" required' in c.get("/").text
+    for bad in (None, "", "   ", "@", "@@  "):
+        r = _yt_post(c, bad)
+        assert r.status_code == 400 and "YouTube username" in r.text
+    r = _yt_post(c, "x" * 101); assert r.status_code == 400 and "too long" in r.text
+    r = _yt_post(c, "bad\x00name"); assert r.status_code == 400
+    r = _yt_post(c, "https://example.com/@someone"); assert r.status_code == 400 and "not a link" in r.text
+    r = _yt_post(c, "https://youtube.com/watch?v=abc"); assert r.status_code == 400
+    s = d.SessionLocal(); assert s.query(d.Submission).count() == 0; s.close()                  # nothing stored on a refusal
+    for typed, stored in (("@AngelFan", "AngelFan"), ("  Angel   Fan  ", "Angel Fan"), ("https://www.youtube.com/@Cool_Name?si=1", "Cool_Name"),
+                          ("youtube.com/@Other", "Other"), ("Ünïcode ✓", "Ünïcode ✓")):
+        assert _yt_post(c, typed, title="t-" + stored).status_code == 303 and _yt("t-" + stored)[0] == stored
+    bad = _yt_post(c, "", title="x")                                                            # the form comes back, still filled in
+    assert bad.status_code == 400 and 'name="youtube_username"' in bad.text and 'value="Pat"' in bad.text
+
+
+def test_first_time_flag_is_set_until_the_username_has_been_seen(yclean):
+    c = client(PUBLIC)
+    assert _yt_post(c, "@NewViewer", title="one").status_code == 303 and _yt("one") == ("NewViewer", 1)
+    assert _yt_post(c, "newviewer", title="two").status_code == 303 and _yt("two") == ("newviewer", 0)     # case-insensitive
+    assert _yt_post(c, "  @NEWVIEWER ", title="three").status_code == 303 and _yt("three")[1] == 0          # @ and spacing ignored
+    assert _yt_post(c, "SomeoneElse", title="four").status_code == 303 and _yt("four") == ("SomeoneElse", 1)
+    s = d.SessionLocal(); first = s.query(d.Submission).filter_by(title="one").one(); first.status = "rejected"; s.commit(); s.close()
+    assert _yt_post(c, "NewViewer", title="five").status_code == 303 and _yt("five")[1] == 0               # rejected still counts as seen
+
+
+def test_an_abandoned_paid_checkout_does_not_count_as_seen(yclean, monkeypatch):
+    from app import payments
+    _stripe_on(monkeypatch)
+    class Fake:
+        id, url = "cs_test_1", "https://checkout.stripe.com/c/pay/cs_test_1"
+    monkeypatch.setattr(payments.stripe.checkout.Session, "create", staticmethod(lambda **kw: Fake()))
+    c = client(PUBLIC)
+    r = _fresh().post("/submit", data=dict(
+        name="Pat", email="a@b.test", youtube_username="PayerOne", title="unpaid try", source_type="link", url="https://example.com/x",
+        tier="skip", agree="yes"), headers=H, follow_redirects=False)
+    assert r.status_code == 303 and _yt("unpaid try") == ("PayerOne", 1)
+    monkeypatch.setattr(config, "PAYMENT_MODE", "off")
+    assert _yt_post(c, "PayerOne", title="free try").status_code == 303 and _yt("free try")[1] == 1        # the unpaid one never counted
+    assert _yt_post(c, "PayerOne", title="free again").status_code == 303 and _yt("free again")[1] == 0
+
+
+def test_staff_see_the_username_and_first_time_badge_but_the_public_does_not(operator_user, yclean):
+    c = client(PUBLIC)
+    _yt_post(c, "@Regular", title="r1"); _yt_post(c, "Regular", title="r2"); _yt_post(c, "Fresh", title="f1")
+    s = d.SessionLocal()
+    for r in s.query(d.Submission).all():
+        r.status = "approved"; r.approved_at = d.utcnow()
+    s.commit(); s.close()
+    m = _mod()
+    html = m.get("/admin").text
+    assert "@<!-- -->" not in html and "<strong>@Regular</strong>" in html and "<strong>@Fresh</strong>" in html
+    assert html.count("★ First-time") == 2                                                         # r1 and f1, not r2
+    o = op_login()
+    oh = o.get("/operator").text
+    assert "@Regular" in oh and "@Fresh" in oh and oh.count("★ First-time") == 2
+    for page in ("/queue", "/", "/overlay/data", "/queueoverlay", "/nowoverlay"):
+        body = client(PUBLIC).get(page).text
+        assert "Regular" not in body.replace("Regulars", "") and "Fresh" not in body and "First-time" not in body, page
+
+
+def test_export_has_username_and_first_time_columns(operator_user, yclean):
+    c = client(PUBLIC)
+    _yt_post(c, "@Zed", title="e1"); _yt_post(c, "zed", title="e2")
+    rows = list(__import__("csv").reader(__import__("io").StringIO(_admin().get("/admin/export.csv").content.decode("utf-8-sig"))))
+    h = rows[0]; r1 = [r for r in rows if "e1" in r][0]; r2 = [r for r in rows if "e2" in r][0]
+    assert r1[h.index("YouTube username")] == "Zed" and r1[h.index("First-time submitter")] == "YES"
+    assert r2[h.index("YouTube username")] == "zed" and r2[h.index("First-time submitter")] == ""
+    _yt_post(c, "=cmd|' /C calc'!A0", title="evil")
+    assert any(cell.startswith("'=") for r in list(__import__("csv").reader(__import__("io").StringIO(_admin().get("/admin/export.csv").content.decode("utf-8-sig")))) for cell in r if "cmd" in cell)
+
+
+def test_existing_database_rows_get_the_new_columns_without_data_loss(tmp_path):
+    import sqlite3
+    from sqlalchemy import create_engine, inspect
+    from app import db as dbm
+    f = tmp_path / "old.db"; con = sqlite3.connect(f)
+    con.execute("CREATE TABLE submissions (id INTEGER PRIMARY KEY, submitter_name VARCHAR(120), source_type VARCHAR(10), title VARCHAR(200))")
+    con.execute("INSERT INTO submissions (submitter_name, source_type, title) VALUES ('Old Timer', 'link', 'old song')"); con.commit(); con.close()
+    eng = create_engine(f"sqlite:///{f}"); dbm._migrate(eng)
+    cols = {c["name"] for c in inspect(eng).get_columns("submissions")}
+    assert {"youtube_username", "youtube_key", "first_time"} <= cols
+    with eng.connect() as conn:
+        row = conn.exec_driver_sql("SELECT title, youtube_username, first_time FROM submissions").one()
+    assert tuple(row) == ("old song", "", 0)
+    dbm._migrate(eng)                                                                              # idempotent

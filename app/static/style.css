@@ -134,3 +134,7 @@ details.card summary{cursor:pointer}
 form.rmform{margin:0;align-self:center;flex:none}
 button.rmbtn{background:#3a1020;color:#fff;border:1px solid #c0394f}
 button.rmbtn:hover,button.rmbtn:focus-visible{background:#5a1830;outline:none}
+
+/* YouTube username + first-time marker */
+.ytname{white-space:nowrap}
+.badge.firsttime{background:#173a2a;color:#7ee2a8;border:1px solid #2f8f5f;font-weight:800}

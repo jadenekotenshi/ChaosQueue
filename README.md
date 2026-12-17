@@ -102,3 +102,11 @@ the record is kept with status "removed" and the note (default: "Removed from th
 the submitter's status page says so, and it appears in the exports. The moderator page lists recent removals with
 **Put back for moderation**; administrators can refund a removed paid song there. The song on air and played songs
 cannot be removed (use Next track).
+
+## YouTube username and first-time flag
+The submission form requires a **YouTube username** (the name used in the live chat), so staff can tell who a song
+is from. It is shown to moderators and the operator (never on public pages or overlays) and exported as "YouTube
+username". A **★ First-time** badge (export column "First-time submitter") marks a submission whose username has
+never been seen before: matching ignores case, a leading "@" and extra spaces, looks across all shows, and counts any
+earlier submission whatever its outcome, except a paid checkout that was never completed. The username cannot be
+changed by the submitter afterwards. Songs submitted before this feature have no username.
