@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import os
 import re
@@ -34,6 +35,23 @@ log = logging.getLogger("chaosqueue")
 logmask.install()                       # uvicorn's access log must not record the player key or submitters' edit links
 BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=BASE / "templates")
+_asset_versions: dict[str, str] = {}
+
+
+def asset(name: str) -> str:
+    """URL of a CSS/JS file with a short content hash, so a changed file is fetched afresh. Without it browsers and
+    Cloudflare keep serving the old file for hours (static files are cached for 4 hours) and a deploy looks broken."""
+    v = _asset_versions.get(name)
+    if v is None:
+        try:
+            v = hashlib.sha1((BASE / "static" / name).read_bytes()).hexdigest()[:10]
+        except OSError:
+            v = "0"
+        _asset_versions[name] = v
+    return f"/static/{name}?v={v}"
+
+
+templates.env.globals["asset"] = asset
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 
 
@@ -523,9 +541,9 @@ async def submit(
             raise ValueError("Please enter your name.")
         yt = youtube.clean(youtube_username)
         cap = queues.user_limit(db)
-        if cap and queues.user_count(db, youtube.key(yt)) >= cap:
+        if cap and queues.user_count(db, youtube.key(yt), acct.id if acct else 0) >= cap:
             raise ValueError(f"You already have {cap} song{'s' if cap != 1 else ''} in tonight's show, which is the most "
-                             f"one YouTube username can have. Please try again at the next show, or ask the hosts "
+                             f"one person can have. Please try again at the next show, or ask the hosts "
                              f"if you need to change something.")
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
@@ -1265,11 +1283,14 @@ def set_warning(sub_id: int, action: str = Form(...), warning_note: str = Form("
 
 @app.post("/admin/{sub_id}/send-back", dependencies=[Depends(require_mod)])
 def send_back(sub_id: int, background: BackgroundTasks, reason: str = Form(""), db: Session = Depends(get_db)):
-    """Ask the submitter to fix and resubmit instead of rejecting outright. If the submitter left an email address
-    (and email is set up) they are told by email; the request is always on their private status page too."""
+    """Ask a signed-in submitter to fix and resubmit instead of rejecting outright. Only submissions made while signed
+    in can be sent back (a guest has no account to reach); the request shows on My songs and the status page, and a
+    confirmed email address is also told, if email is set up."""
     sub = get_sub(db, sub_id)
     if sub.status not in ("pending", "approved"):
         raise HTTPException(409, "Cannot send this submission back")
+    if not sub.user_id:
+        raise HTTPException(409, "A guest submission has no account to send it back to. Reject it with a note, or approve it.")
     if not reason.strip():
         raise HTTPException(400, "Please tell the submitter what to change")
     sub.status, sub.approved_at = "needs_edit", None
@@ -1518,15 +1539,18 @@ def _limit_value(raw: str, label: str) -> str:
     return str(int(raw))
 
 
-@app.post("/admin/limits", dependencies=[Depends(require_operator)])
+@app.post("/admin/limits")
 def set_limits(request: Request, free_max: str = Form(""), max_queue: str = Form(""),
-               user_max: str | None = Form(None), db: Session = Depends(get_db)):
-    """Free-queue, total-queue and per-YouTube-username limits (0 = unlimited)."""
+               user_max: str | None = Form(None), db: Session = Depends(get_db), me=Depends(require_operator)):
+    """Free-queue and total-queue length limits (operators and administrators) and the most songs one person may have
+    in a show (administrators only; operators can see it). 0 = unlimited."""
+    if user_max is not None and me.role != "administrator":
+        raise HTTPException(403, "Only an administrator can change the per-user limit")
     audit_detail(request, f"free max {free_max[:8] or '-'}, total max {max_queue[:8] or '-'}"
-                          + ("" if user_max is None else f", per username {user_max[:8] or '-'}"))
+                          + ("" if user_max is None else f", per user {user_max[:8] or '-'}"))
     try:
         f, t = _limit_value(free_max, "The free queue limit"), _limit_value(max_queue, "The total queue limit")
-        u = None if user_max is None else _limit_value(user_max, "The per-username limit")
+        u = None if user_max is None else _limit_value(user_max, "The per-user limit")
     except ValueError as e:
         from urllib.parse import quote
         return RedirectResponse(f"/operator?error={quote(str(e))}#controls", status_code=303)

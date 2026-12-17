@@ -36,5 +36,5 @@
   <p><label class="agree"><input type="checkbox" disabled> <span>{{ render_inline(r.checkbox_text, show_name) }}</span></label></p>
   <div class="prose">{{ render_page(r.page_text, show_name) }}</div></details>
 {% else %}<p><small>No custom version saved yet: the built-in default wording is in use.</small></p>{% endfor %}
-<script src="/static/admin.js"></script>
+<script src="{{ asset('admin.js') }}"></script>
 {% endblock %}

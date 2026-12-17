@@ -69,5 +69,5 @@
 {% for j in recent %}<tr><td>#{{ j.id }}</td><td>{{ j.submission_id }}</td><td>{{ labels[j.status][0] }} {{ labels[j.status][1] }}</td><td>{{ j.profile_id }}</td><td>{{ j.finished_at.strftime('%H:%M:%S') if j.finished_at else '' }}</td><td>{{ j.error }}</td></tr>{% endfor %}
 </table>
 <p><a href="/home">&larr; Back</a></p>
-<script src="/static/admin.js"></script><script src="/static/shield.js"></script>
+<script src="{{ asset('admin.js') }}"></script><script src="{{ asset('shield.js') }}"></script>
 {% endblock %}

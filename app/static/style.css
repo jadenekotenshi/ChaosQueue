@@ -13,6 +13,7 @@ button.danger{background:var(--bad)}button.link{background:none;color:var(--acc)
 .error{color:var(--bad)}.list{list-style:decimal;padding-left:1.4rem}ul.list{list-style:none;padding:0}
 .row{display:flex;justify-content:space-between;gap:1rem;background:var(--card);padding:.8rem 1rem;border-radius:8px;margin-bottom:.5rem;list-style:none}
 .actions{display:flex;flex-direction:column;gap:.4rem;min-width:170px;max-width:100%}.actions form{display:flex;flex-wrap:wrap;gap:.3rem}
+.guestnote{flex:1 1 100%;color:var(--mut)}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .badge{font-size:.75rem;padding:.1rem .45rem;border-radius:99px;background:#3a3552}
 .badge.super{background:#ffcc4d;color:#222}.badge.skip{background:var(--acc);color:#222}

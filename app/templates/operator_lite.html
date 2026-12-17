@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>ChaosControl Lite</title>
 <link rel="icon" href="/favicon.ico" sizes="any">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="{{ asset('style.css') }}">
 </head>
 <body class="lite">
 <main>
@@ -28,7 +28,7 @@
 </div>
 {% if waiting %}<p class="litenow">Ready: press Next to start the show.</p>{% elif info %}<p class="litenow">{% if ended %}The show has ended.{% elif now %}Now playing: <strong>{{ now.title or 'Untitled' }}</strong>{% if now.artist %} — {{ now.artist }}{% endif %}{% else %}Nothing playing.{% endif %}{% if now and now.warning %} <span class="badge warn">⚠ Flashing lights</span>{% endif %}</p>{% endif %}
 </main>
-<script src="/static/admin.js"></script>
-<script src="/static/operator.js"></script>
+<script src="{{ asset('admin.js') }}"></script>
+<script src="{{ asset('operator.js') }}"></script>
 </body>
 </html>

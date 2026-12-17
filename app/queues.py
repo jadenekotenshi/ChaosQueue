@@ -274,14 +274,20 @@ def user_limit(db: Session) -> int:
     return max(0, int(raw)) if raw.strip().isdigit() else config.USER_SUBMISSION_MAX
 
 
-def user_count(db: Session, youtube_key: str) -> int:
-    """Songs this person has in tonight's show. Rejected and removed songs don't count (so a removal frees the slot),
-    and neither does a paid checkout that was never completed."""
+def user_count(db: Session, youtube_key: str, user_id: int = 0) -> int:
+    """Songs this person has in tonight's show. A signed-in submitter is counted by their ACCOUNT (so changing the
+    YouTube name they type doesn't help); a guest is counted by the YouTube username they gave (which also counts
+    songs that username's owner submitted while signed in). Rejected and removed songs don't count (so a removal
+    frees the slot), and neither does a paid checkout that was never completed."""
     from sqlalchemy import func
-    if not youtube_key:
+    if user_id:
+        who = Submission.user_id == user_id
+    elif youtube_key:
+        who = Submission.youtube_key == youtube_key
+    else:
         return 0
     return db.scalar(select(func.count()).select_from(Submission).where(
-        Submission.youtube_key == youtube_key, Submission.status.notin_(("rejected", "removed")),
+        who, Submission.status.notin_(("rejected", "removed")),
         Submission.payment_status != "pending", _here(db))) or 0
 
 

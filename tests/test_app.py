@@ -220,6 +220,10 @@ def test_edit_replaces_file_and_cannot_edit_after_played(c):
 def test_send_back_then_user_fixes_then_approve(c):
     sid, tok = make(c, tier="super")
     mod(c)
+    assert c.post(f"/admin/{sid}/send-back", data={"reason": "x"}, headers=H).status_code == 409      # a guest has no account to reach
+    assert "/send-back" not in c.get("/admin").text                                                    # so the button isn't offered
+    s = d.SessionLocal(); s.query(d.Submission).filter_by(id=sid).update({"user_id": 1}); s.commit(); s.close()   # now it has an owner
+    assert "/send-back" in c.get("/admin").text
     assert c.post(f"/admin/{sid}/send-back", data={"reason": ""}, headers=H).status_code == 400
     assert c.post(f"/admin/{sid}/send-back", data={"reason": "Contains strobing video"},
                   headers=H, follow_redirects=False).status_code == 303

@@ -91,11 +91,13 @@ def test_send_back_emails_the_signed_in_owner_with_the_reason_and_a_link_to_my_s
 
 
 def test_guests_and_unconfirmed_addresses_are_never_emailed_but_can_still_see_the_request(c, mail, monkeypatch):
-    assert sub(c, email="guest@example.com").status_code == 303
+    guest_client = TestClient(app, base_url="http://localhost:8000", client=("198.51.100.91", 50000))   # `c` is signed in, so its songs are owned
+    assert sub(guest_client, email="guest@example.com").status_code == 303
     g = latest()
-    assert c.post(f"/admin/{g.id}/send-back", data={"reason": "Fix the link"}, headers=H, follow_redirects=False).status_code == 303
-    assert mail.sent == []                                                            # a guest has no account to notify
-    assert "Fix the link" in c.get(f"/s/{g.edit_token}").text                         # still visible on their status page
+    # a guest has no account to reach, so a guest song can't be sent back at all (and nothing is emailed)
+    assert c.post(f"/admin/{g.id}/send-back", data={"reason": "Fix the link"}, headers=H, follow_redirects=False).status_code == 409
+    assert mail.sent == [] and d.SessionLocal().get(d.Submission, g.id).status == "pending"
+    assert f"/admin/{g.id}/send-back" not in c.get("/admin").text and "Guest submission (no account)" in c.get("/admin").text
     sid = owned_song(c, verified=0, name="unconfirmed")
     c.post(f"/admin/{sid}/send-back", data={"reason": "Nope"}, headers=H, follow_redirects=False)
     assert mail.sent == []
@@ -138,11 +140,12 @@ def set_user_limit(c, n):
 
 def test_username_limit_blocks_extra_songs_case_insensitively_and_names_the_limit(c):
     assert set_user_limit(c, 2).status_code == 303
-    assert sub(c, youtube_username="@Fan_One").status_code == 303
-    assert sub(c, youtube_username="fan_one").status_code == 303
-    r = sub(c, youtube_username="FAN_ONE")
+    g = TestClient(app, base_url="http://localhost:8000", client=("198.51.100.90", 50000))    # a guest (the admin would be counted by account)
+    assert sub(g, youtube_username="@Fan_One").status_code == 303
+    assert sub(g, youtube_username="fan_one").status_code == 303
+    r = sub(g, youtube_username="FAN_ONE")
     assert r.status_code == 400 and "already have 2 songs" in r.text
-    assert sub(c, youtube_username="someone_else").status_code == 303                 # others are unaffected
+    assert sub(g, youtube_username="someone_else").status_code == 303                 # others are unaffected
     s = d.SessionLocal(); n = s.query(d.Submission).filter_by(youtube_key="fan_one").count(); s.close()
     assert n == 2
 
@@ -249,3 +252,67 @@ def test_moderator_row_buttons_wrap_instead_of_overhanging_the_card():
     css = open(os.path.join(os.path.dirname(__file__), "..", "app", "static", "style.css"), encoding="utf-8").read()
     assert ".actions form{display:flex;flex-wrap:wrap;" in css
     assert ".actions input[name=reason]{min-width:0;flex:1 1 100%" in css
+
+
+# ------------------------------------------------------------------ cache-busting asset links
+def test_css_and_js_links_carry_a_content_hash_so_deploys_are_picked_up(c, tmp_path, monkeypatch):
+    import hashlib, re
+    from app import main
+    page = c.get("/").text
+    m = re.search(r'href="(/static/style\.css\?v=([0-9a-f]{10}))"', page)
+    assert m, page[:400]
+    css = open(os.path.join(os.path.dirname(__file__), "..", "app", "static", "style.css"), "rb").read()
+    assert m.group(2) == hashlib.sha1(css).hexdigest()[:10]                              # the hash is of the file's content
+    assert c.get(m.group(1)).status_code == 200                                         # and the versioned URL is served
+    assert "/static/" in c.get("/admin").text and "?v=" in c.get("/admin").text
+    for name in ("admin.js", "operator.js", "overlay.js", "player.css"):
+        assert re.fullmatch(r"/static/" + re.escape(name) + r"\?v=[0-9a-f]{10}", main.asset(name)), name
+    # a changed file gets a new URL (browsers and Cloudflare would otherwise keep the old copy for hours)
+    monkeypatch.setattr(main, "BASE", tmp_path); (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "x.css").write_text("a{}"); main._asset_versions.pop("x.css", None)
+    first = main.asset("x.css")
+    (tmp_path / "static" / "x.css").write_text("a{color:red}"); main._asset_versions.pop("x.css", None)
+    assert main.asset("x.css") != first
+    assert main.asset("missing.css").endswith("?v=0")                                    # never an error
+    main._asset_versions.pop("x.css", None); main._asset_versions.pop("missing.css", None)
+
+
+# ------------------------------------------------------------------ per-person limit: admins set it, operators see it
+def test_only_administrators_change_the_per_person_limit_and_operators_can_see_it(c, roles):
+    set_user_limit(c, 3)
+    admin_page = c.get("/operator").text
+    assert 'name="user_max"' in admin_page and 'value="3"' in admin_page
+    o = login_as("ordop")
+    page = o.get("/operator").text
+    assert "Songs per person: 3" in page and "set by an administrator" in page
+    assert 'name="user_max"' not in page                                              # visible, but no way to edit it
+    r = o.post("/admin/limits", data={"free_max": "", "max_queue": "", "user_max": "99"}, headers=H, follow_redirects=False)
+    assert r.status_code == 403
+    s = d.SessionLocal(); assert queues.user_limit(s) == 3; s.close()
+    # the operator can still set the queue-length limits (no per-person field in their form)
+    r = o.post("/admin/limits", data={"free_max": "7", "max_queue": "9"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303
+    s = d.SessionLocal(); assert queues.limits(s) == (7, 9) and queues.user_limit(s) == 3; s.close()
+    set_user_limit(c, 0)
+    assert "Songs per person: no limit" in o.get("/operator").text
+
+
+def test_a_signed_in_submitter_is_counted_by_account_not_by_the_youtube_name_they_type(c):
+    s = d.SessionLocal(); accounts.create_user(s, "acct_cap", PW + "!", "submitter"); s.close()
+    set_user_limit(c, 2)
+    a = login_as("acct_cap", ip="203.0.113.77")
+    assert sub(a, youtube_username="name_one").status_code == 303
+    assert sub(a, youtube_username="name_two").status_code == 303
+    r = sub(a, youtube_username="name_three")
+    assert r.status_code == 400 and "already have 2 songs" in r.text                  # a new YouTube name doesn't help
+    g = TestClient(app, base_url="http://localhost:8000", client=("198.51.100.77", 50000))
+    assert sub(g, youtube_username="name_one").status_code == 303                     # a guest using a name is counted by name:
+    assert sub(g, youtube_username="name_one").status_code == 400                     # the account's own song + this guest's = 2
+    assert sub(g, youtube_username="unrelated_name").status_code == 303
+
+
+def test_guests_are_still_counted_by_youtube_username(c):
+    set_user_limit(c, 1)
+    g = TestClient(app, base_url="http://localhost:8000", client=("198.51.100.78", 50000))
+    assert sub(g, youtube_username="Guest_One").status_code == 303
+    assert sub(g, youtube_username="guest_one").status_code == 400

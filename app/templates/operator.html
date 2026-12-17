@@ -147,9 +147,10 @@
   <strong>Queue limits</strong>
   <label>Free queue max <input type="number" name="free_max" min="0" max="10000" value="{{ show.free_max if show.free_max else 0 }}" aria-describedby="limits-help"></label>
   <label>Total queue max <input type="number" name="max_queue" min="0" max="10000" value="{{ show.total_max if show.total_max else 0 }}" aria-describedby="limits-help"></label>
-  <label>Songs per YouTube username <input type="number" name="user_max" min="0" max="10000" value="{{ show.user_max if show.user_max else 0 }}" aria-describedby="limits-help"></label>
+  {% if is_admin %}<label>Songs per person <input type="number" name="user_max" min="0" max="10000" value="{{ show.user_max if show.user_max else 0 }}" aria-describedby="limits-help"></label>
+  {% else %}<span class="pill" id="user-max-view" title="Set by an administrator">Songs per person: {{ show.user_max if show.user_max else 'no limit' }} <small>(set by an administrator)</small></span>{% endif %}
   <button class="txt">Save limits</button>
-  <small id="limits-help">0 = unlimited. The per-username limit counts every song a YouTube username has in this show except rejected or removed ones. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
+  <small id="limits-help">0 = unlimited. Songs per person (changed by administrators only): a signed-in submitter is counted by account, anyone else by the YouTube username they give; rejected and removed songs don't count. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
     (includes songs awaiting moderation). When the free queue is full the queue becomes paid-only by itself and reopens as songs play; when the total is full all new submissions are refused.</small>
 </form>
 
@@ -167,7 +168,7 @@
 <p><small>They left tonight's queue and join the next show automatically when you start a new show.</small></p>
 <ul class="list">{% for s in held %}<li class="row"><div><span class="badge {{ s.tier }}">{{ s.tier_label }}</span> <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}</div>
   <form method="post" action="/admin/{{ s.id }}/unhold" class="rmform"><input type="hidden" name="back_to" value="/operator"><button class="txt">Put back in tonight's queue</button></form></li>{% endfor %}</ul>{% endif %}
-<script src="/static/admin.js"></script>
-<script src="/static/shield.js"></script>
-<script src="/static/operator.js"></script>
+<script src="{{ asset('admin.js') }}"></script>
+<script src="{{ asset('shield.js') }}"></script>
+<script src="{{ asset('operator.js') }}"></script>
 {% endblock %}

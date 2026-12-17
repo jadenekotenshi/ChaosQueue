@@ -1228,7 +1228,7 @@ def test_lite_view_has_the_three_controls_and_leaks_nothing(operator_user, qclea
     bare = html.replace("/admin/next", "").replace("/static/admin.js", "")
     for fragment in ("/admin", "/logout", "Signed in", "op1", "Users", "Terms", "Kill", "href=\"/queue", "href=\"/\"", "Remove"):
         assert fragment not in bare, fragment                                       # no navigation, account name or admin links
-    assert 'src="/static/admin.js"' in html and "<script>" not in html and "style=" not in html     # fits our strict CSP
+    assert 'src="/static/admin.js?v=' in html and "<script>" not in html and "style=" not in html     # fits our strict CSP
 
 
 def test_lite_view_info_line_can_be_hidden_and_states_are_accurate(operator_user, qclean):
@@ -2302,6 +2302,8 @@ def test_a_moved_song_goes_back_to_free_when_it_leaves_the_queue(operator_user, 
     for name, action in (("F1", "remove"), ("F2", "send-back"), ("F3", "reject")):
         _promote(o, i[name], "1")
         assert _full(i[name])["tier"] != "free"
+        if action == "send-back":                                       # only a signed-in submitter's song can be sent back
+            s = d.SessionLocal(); s.query(d.Submission).filter_by(id=i[name]).update({"user_id": 1}); s.commit(); s.close()
         data = {"reason": "x", "back_to": "/admin"}
         r = (_admin() if action == "remove" else mod).post(f"/admin/{i[name]}/{action}", data=data, headers=H, follow_redirects=False)
         assert r.status_code in (303, 200), (action, r.status_code)

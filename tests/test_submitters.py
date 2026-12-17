@@ -274,9 +274,8 @@ def test_send_back_emails_only_a_signed_in_owner_with_a_confirmed_address(mail):
     sub(u, title="Unconfirmed"); s2 = latest()
     a.post(f"/admin/{s2.id}/send-back", data={"reason": "x"}, headers=H, follow_redirects=False)
     g = guest("198.51.100.44"); sub(g, email="guest@example.com", title="Guest Song"); s3 = latest()
-    a.post(f"/admin/{s3.id}/send-back", data={"reason": "y"}, headers=H, follow_redirects=False)
-    assert mail.sent == []
-    assert "y" in guest("198.51.100.44").get(f"/s/{s3.edit_token}").text                  # the status page still shows it
+    assert a.post(f"/admin/{s3.id}/send-back", data={"reason": "y"}, headers=H, follow_redirects=False).status_code == 409
+    assert mail.sent == []                                                                # a guest song can't be sent back at all
 
 
 def test_a_disabled_account_gets_no_mail(mail):
@@ -334,7 +333,7 @@ def test_a_submitter_can_change_their_own_password_but_cannot_see_staff_links():
 
 
 def test_send_back_text_field_sits_below_the_buttons():
-    c = guest(); sub(c, title="Layout Song"); s = latest()
+    c = guest(); register(c, "layout_user"); sub(c, title="Layout Song"); s = latest()
     html = admin_client().get("/admin").text
     row = html[html.index("Layout Song"):]
     assert row.index(f"/admin/{s.id}/send-back") < row.index('name="reason"')

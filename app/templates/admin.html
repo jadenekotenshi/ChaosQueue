@@ -53,11 +53,12 @@
 {% endmacro %}
 {% macro modform(s, label='Reason / message') %}
 <form method="post">
-  <button class="txt" formaction="/admin/{{ s.id }}/send-back" title="Send back to the submitter to edit">Send back</button>
+  {% if s.user_id %}<button class="txt" formaction="/admin/{{ s.id }}/send-back" title="Send back to the submitter to edit">Send back</button>{% endif %}
   {% if s.status in ('pending', 'approved') and s.payment_status != 'pending' %}<button class="txt holdbtn" formaction="/admin/{{ s.id }}/hold" title="Set this song aside for a future show: it leaves tonight's queue now and is added to the next show automatically. The reason (optional) is shown to the submitter.">Hold for next show</button>{% endif %}
   {% if s.status == 'approved' %}<button class="txt rmbtn" formaction="/admin/{{ s.id }}/remove" title="Take it out of the queue (e.g. the submitter asked to be removed). The reason is optional; you can put it back.">Remove</button>{% endif %}
   <button class="imgbtn icon" formaction="/admin/{{ s.id }}/reject" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button>
   <input name="reason" class="reasonbox" placeholder="{{ label }}" aria-label="{{ label }}">
+  {% if not s.user_id %}<small class="guestnote">Guest submission (no account), so it can't be sent back. Reject it with a note, or approve it.</small>{% endif %}
 </form>
 {% endmacro %}
 {% macro setting(action, label, on=false) %}
@@ -150,6 +151,6 @@
 <h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2>
 {% if is_admin %}<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a> <small>(this show)</small> · <a href="/admin/export.csv?show=all">CSV all shows</a> · <a href="/admin/export.xlsx?show=all">XLSX all</a> · <a href="/admin/export.ods?show=all">ODS all</a> · <a href="/admin/users">Users</a></p>{% endif %}
 <ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
-<script src="/static/admin.js"></script>
-<script src="/static/shield.js"></script>
+<script src="{{ asset('admin.js') }}"></script>
+<script src="{{ asset('shield.js') }}"></script>
 {% endblock %}
