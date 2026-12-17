@@ -81,6 +81,40 @@ def carry_held(db: Session, show: Show) -> int:
     return n
 
 
+MOVABLE = ("pending", "needs_edit", "approved", "held", "removed")       # not played, not on air, not rejected
+
+
+def move_problem(db: Session, sub: Submission) -> str:
+    """Why this song can't be moved into the current show ("" if it can)."""
+    cur = current(db)
+    if sub.show_id == cur.id:
+        return "That song is already in the current show."
+    if sub.status not in MOVABLE:
+        return "Only songs that haven't played, aren't on air and weren't rejected can be moved."
+    if sub.payment_status in ("pending", "refunded"):
+        return "That song's payment was never completed or was refunded, so it can't be moved."
+    if get_setting(db, "queue_state") == "ended":
+        return "The current show has ended. Start a new show first, then move songs into it."
+    return ""
+
+
+def move_to_current(db: Session, sub: Submission) -> str:
+    """Bring a song from a past show into the current one. It keeps its approval, payment and place within its queue
+    (like a held song carried over), except that a removed song goes back to moderation. Returns "" on success or
+    the reason it could not be moved."""
+    why = move_problem(db, sub)
+    if why:
+        return why
+    sub.carried_from, sub.show_id = sub.show_id, current(db).id
+    if sub.status == "held":
+        sub.status, sub.held_status = (sub.held_status or "approved"), ""
+    elif sub.status == "removed":
+        sub.status, sub.moderator_note = "pending", ""
+    sub.updated_at = utcnow()
+    db.commit()
+    return ""
+
+
 def new_show(db: Session, name: str) -> Show:
     name = " ".join((name or "").split())[:120] or default_name()
     _archive(db, current(db))

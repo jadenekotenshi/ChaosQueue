@@ -126,6 +126,13 @@ It needs the same login, role (operator or administrator) and local network as t
 served through Cloudflare. Sign in once in the browser first, then open the lite view in the window you capture (the
 login page itself would show on stream). Songs with a flashing-lights warning still ask for confirmation.
 
+## Moving a song from a past show into the current show
+Open a saved show (**All shows** -> the show) and use **Move to current show** on a song in it. The song keeps its
+approval, payment and place within its queue (as a held song does when carried over) and gets the "carried over"
+badge; a song that was removed goes back to moderation. Songs that have played, are on air, were rejected, or whose
+payment was never completed or was refunded can't be moved, and nothing can be moved into a show that has ended. A moved
+paid Skip counts in the current show's end-of-show skip totals from then on. It's a staff action and is in the audit trail.
+
 ## Holding a song for a future show
 Moderators, operators and administrators can set a song aside for a future show: **Hold for next show** on the
 moderator page (pending and approved songs, with an optional note shown to the submitter) and **Next show** on each

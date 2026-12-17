@@ -1,5 +1,6 @@
 import hmac
 import os
+import re
 import json
 import logging
 import subprocess
@@ -1366,6 +1367,20 @@ def hold_for_next_show(sub_id: int, reason: str = Form(""), back_to: str = Form(
     return _staff_back(back_to)
 
 
+@app.post("/admin/{sub_id}/move-to-current")
+def move_to_current_show(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
+    """Bring a song from a past show into the current show (the opposite of holding one for a future show)."""
+    from urllib.parse import quote
+    sub = get_sub(db, sub_id)
+    origin = sub.show_id
+    why = shows.move_to_current(db, sub)
+    page = back_to if re.fullmatch(r"/admin/shows/\d{1,9}", back_to or "") else "/admin"
+    if why:
+        return RedirectResponse(f"{page}?error={quote(why)}", status_code=303)
+    log.info("%s moved submission %s from show %s into the current show", me.username, sub.id, origin)
+    return RedirectResponse(f"{page}?msg={quote('Moved into the current show.')}", status_code=303)
+
+
 @app.post("/admin/{sub_id}/unhold")
 def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
     """Change of plan: put a held song back where it was in tonight's queue."""
@@ -1653,15 +1668,17 @@ def shows_rename(show_id: int, name: str = Form(...), db: Session = Depends(get_
 
 
 @app.get("/admin/shows/{show_id}")
-def show_detail(show_id: int, request: Request, db: Session = Depends(get_db), me=Depends(require_admin)):
-    """Read-only view of any show's submissions (current or saved)."""
-    from sqlalchemy import select
+def show_detail(show_id: int, request: Request, db: Session = Depends(get_db), me=Depends(require_admin),
+                msg: str = "", error: str = ""):
+    """View of any show's submissions (current or saved). Songs in a past show can be moved into the current one."""
     sh = db.get(dbmod.Show, show_id)
     if sh is None:
         raise HTTPException(404)
     subs = list(db.scalars(select(Submission).where(Submission.show_id == show_id).order_by(Submission.id)))
+    movable = {s.id for s in subs if not shows.move_problem(db, s)}
     return templates.TemplateResponse(request, "show_detail.html", {
-        "sh": sh, "subs": subs, "totals": queues.skip_totals(db, show_id), "current": sh.ended_at is None, "me": me, "is_admin": True})
+        "sh": sh, "subs": subs, "totals": queues.skip_totals(db, show_id), "current": sh.ended_at is None, "me": me, "is_admin": True,
+        "movable": movable, "is_current_show": sh.id == shows.current_id(db), "msg": msg[:200], "error": error[:200]})
 
 
 # ================================================================ ChaosShield
