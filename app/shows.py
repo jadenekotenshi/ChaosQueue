@@ -88,7 +88,8 @@ def new_show(db: Session, name: str) -> Show:
     db.add(show)
     db.commit()
     _apply_settings(db, FRESH)
-    carry_held(db, show)
+    # Carried-over songs wait: nothing is put on air until the operator presses Next track or clicks a song.
+    set_setting(db, "autostart_hold", "1" if carry_held(db, show) else "0")
     return show
 
 
@@ -107,6 +108,7 @@ def recall(db: Session, show_id: int) -> Show:
     except ValueError:
         saved = {}
     _apply_settings(db, saved)
+    set_setting(db, "autostart_hold", "0")
     return target
 
 

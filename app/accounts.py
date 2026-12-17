@@ -139,3 +139,8 @@ def admin_network_ok(ip: str, headers) -> bool:
     if getattr(addr, "ipv4_mapped", None):
         addr = addr.ipv4_mapped
     return any(addr.version == n.version and addr in n for n in _nets())
+
+
+def session_stamp(user: User) -> str:
+    """Tied to the current password: changing or resetting a password signs that account out everywhere else."""
+    return hashlib.sha256(user.password_hash.encode()).hexdigest()[:24]

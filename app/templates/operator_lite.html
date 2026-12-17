@@ -26,7 +26,7 @@
     <input type="hidden" name="back_to" value="/operator/lite">
     <button class="imgbtn" title="Finish the current song and start the next"><img src="/static/img/next_track.png" alt="Next track"></button><small class="cap">Next</small></form>
 </div>
-{% if info %}<p class="litenow">{% if ended %}The show has ended.{% elif now %}Now playing: <strong>{{ now.title or 'Untitled' }}</strong>{% if now.artist %} — {{ now.artist }}{% endif %}{% else %}Nothing playing.{% endif %}{% if now and now.warning %} <span class="badge warn">⚠ Flashing lights</span>{% endif %}</p>{% endif %}
+{% if waiting %}<p class="litenow">Ready: press Next to start the show.</p>{% elif info %}<p class="litenow">{% if ended %}The show has ended.{% elif now %}Now playing: <strong>{{ now.title or 'Untitled' }}</strong>{% if now.artist %} — {{ now.artist }}{% endif %}{% else %}Nothing playing.{% endif %}{% if now and now.warning %} <span class="badge warn">⚠ Flashing lights</span>{% endif %}</p>{% endif %}
 </main>
 <script src="/static/admin.js"></script>
 <script src="/static/operator.js"></script>

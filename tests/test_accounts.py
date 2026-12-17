@@ -1348,3 +1348,134 @@ def test_new_show_confirmation_mentions_held_songs_and_export_has_the_column(ope
     assert h[-1] == "Carried over from show" and r[h.index("Show")] == "Next Night" and r[-1] != "" and r[-1] != "Next Night"
     html = o.get("/operator").text
     assert "export me" in html and 'class="badge carried"' in html and html.count("↪ carried over") == 1
+
+
+# ------------------------------------------------- carried-over songs wait for the operator
+def test_carried_songs_wait_for_next_instead_of_starting_by_themselves(operator_user, hclean, monkeypatch):
+    monkeypatch.setattr(config, "AUTO_START", True)
+    o = op_login()
+    a, b = _song("carried A", minutes=1), _song("carried B", minutes=2)
+    o.post(f"/admin/{a}/hold", headers=H); o.post(f"/admin/{b}/hold", headers=H)
+    o.post("/admin/shows/new", data={"name": "Fresh Show"}, headers=H)
+    for _ in range(2):                                                                     # console loads, even repeatedly
+        html = o.get("/operator").text
+    assert (_status(a), _status(b)) == ("approved", "approved")                             # nothing started by itself
+    assert "Ready when you are" in html and "Nothing playing" in html and "carried A" in html
+    s = d.SessionLocal(); assert d.get_setting(s, "autostart_hold") == "1"; s.close()
+    assert "Ready: press Next to start the show." in o.get("/operator/lite").text
+    late = _song("approved later", status="pending", minutes=3)
+    _mod().post(f"/admin/{late}/approve", headers=H)                                        # a fresh approval doesn't start either
+    assert _status(a) == "approved" and _status(late) == "approved"
+    r = o.post("/admin/next", data={"back_to": "/operator"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and sorted(_status(x) for x in (a, b, late)) == ["approved", "approved", "playing"]   # Next starts the head
+    s = d.SessionLocal(); assert d.get_setting(s, "autostart_hold") == "0"; s.close()
+    assert "Ready when you are" not in o.get("/operator").text
+    o.post("/admin/next", headers=H); o.post("/admin/next", headers=H); o.post("/admin/next", headers=H)   # run the queue dry
+    assert _status(late) == "played"
+    fresh = _song("fresh approval", status="pending", minutes=9)
+    _mod().post(f"/admin/{fresh}/approve", headers=H)
+    assert _status(fresh) == "playing"                                                      # auto-start works as before
+
+
+def test_clicking_a_song_also_releases_the_wait(operator_user, hclean, monkeypatch):
+    monkeypatch.setattr(config, "AUTO_START", True)
+    o = op_login()
+    a, b = _song("one", minutes=1), _song("two", minutes=2)
+    o.post(f"/admin/{a}/hold", headers=H); o.post(f"/admin/{b}/hold", headers=H)
+    o.post("/admin/shows/new", data={"name": "Show X"}, headers=H); o.get("/operator")
+    assert _status(a) == _status(b) == "approved"
+    o.post(f"/operator/{b}/start", headers=H)
+    assert _status(b) == "playing" and _status(a) == "approved"
+    s = d.SessionLocal(); assert d.get_setting(s, "autostart_hold") == "0"; s.close()
+
+
+def test_a_new_show_without_carried_songs_keeps_auto_start(operator_user, hclean, monkeypatch):
+    monkeypatch.setattr(config, "AUTO_START", True)
+    o = op_login(); o.post("/admin/shows/new", data={"name": "Empty Show"}, headers=H)
+    s = d.SessionLocal(); assert d.get_setting(s, "autostart_hold") == "0"; s.close()
+    p = _song("first of the night", status="pending")
+    _mod().post(f"/admin/{p}/approve", headers=H)
+    assert _status(p) == "playing"
+
+
+# ------------------------------------------------- users change their own passwords
+def _pw_user(name, role="moderator", password="old password 123"):
+    from app.main import password_limiter
+    password_limiter.hits.clear()
+    s = d.SessionLocal()
+    if not s.query(d.User).filter_by(username=name).first():
+        accounts.create_user(s, name, password, role)
+    s.close()
+
+
+def _pw_post(c, current="old password 123", new="brand new password 456", again=None, follow=False):
+    return c.post("/account/password", data={"current_password": current, "new_password": new,
+                  "confirm_password": new if again is None else again}, headers=H, follow_redirects=follow)
+
+
+def test_user_changes_their_own_password_and_other_sessions_end():
+    _pw_user("pwmod")
+    here, elsewhere = client(PUBLIC), client("198.51.100.44")
+    ok_login(here, "pwmod", "old password 123"); ok_login(elsewhere, "pwmod", "old password 123")
+    page = here.get("/account/password")
+    assert page.status_code == 200 and page.headers["cache-control"] == "no-store" and 'name="current_password"' in page.text
+    assert "old password 123" not in page.text and 'value="pwmod"' in page.text
+    r = _pw_post(here)
+    assert r.status_code == 303 and r.headers["location"] == "/account/password?changed=1"
+    assert "Your password was changed." in here.get("/account/password?changed=1").text
+    assert here.get("/admin").status_code == 200                                                   # this session carries on
+    r = elsewhere.get("/admin", follow_redirects=False)
+    assert r.status_code == 303 and "/login" in r.headers["location"]                              # every other session is signed out
+    assert login(client(PUBLIC), "pwmod", "old password 123").status_code == 401
+    ok_login(client(PUBLIC), "pwmod", "brand new password 456")
+
+
+def test_wrong_current_password_and_weak_new_passwords_are_refused():
+    _pw_user("pwmod2"); c = client(PUBLIC); ok_login(c, "pwmod2", "old password 123")
+    r = _pw_post(c, current="not the password"); assert r.status_code == 400 and "current password is not right" in r.text
+    for new, again, msg in (("short one", None, "at least 12"), ("brand new password 456", "different password 789", "match"),
+                            ("old password 123", None, "different from your current")):
+        r = _pw_post(c, new=new, again=again)
+        assert r.status_code == 400 and msg in r.text, (new, r.text[:200])
+    ok_login(client(PUBLIC), "pwmod2", "old password 123")                                         # nothing changed
+    assert login(client(PUBLIC), "pwmod2", "brand new password 456").status_code == 401
+
+
+def test_a_session_cannot_be_used_to_guess_the_current_password():
+    _pw_user("pwmod3"); c = client(PUBLIC); ok_login(c, "pwmod3", "old password 123")
+    from app.main import password_limiter
+    password_limiter.hits.clear()
+    for _ in range(5):
+        assert _pw_post(c, current="guess").status_code == 400
+    r = _pw_post(c, current="old password 123")
+    assert r.status_code == 429                                                                    # even the right one is refused for a while
+    ok_login(client(PUBLIC), "pwmod3", "old password 123")                                         # and the password did not change
+    password_limiter.hits.clear()
+
+
+def test_password_page_needs_a_login_and_follows_the_network_rules():
+    anon = client(PUBLIC)
+    r = anon.get("/account/password", follow_redirects=False); assert r.status_code == 303 and "/login" in r.headers["location"]
+    r = anon.post("/account/password", data={"current_password": "x", "new_password": "y" * 14, "confirm_password": "y" * 14}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and "/login" in r.headers["location"]
+    _pw_user("pwop", "operator")
+    op = client(LAN); ok_login(op, "pwop", "old password 123")
+    assert op.get("/account/password").status_code == 200
+    assert op.get("/account/password", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)   # not via Cloudflare
+    assert login(client(PUBLIC), "pwop", "old password 123").status_code == 401                    # a local-only role can't even log in from outside
+    bad = client(LAN); ok_login(bad, "pwop", "old password 123")
+    r = bad.post("/account/password", data={"current_password": "old password 123", "new_password": "z" * 14, "confirm_password": "z" * 14},
+                 headers={"origin": "https://evil.example"}, follow_redirects=False)
+    assert r.status_code == 403                                                                    # cross-site form post refused
+
+
+def test_administrator_reset_also_signs_the_user_out_and_nav_links_exist():
+    _pw_user("pwmod4"); c = client(PUBLIC); ok_login(c, "pwmod4", "old password 123")
+    assert 'href="/account/password"' in c.get("/admin").text
+    adm = client(LAN); ok_login(adm, "adm2")
+    assert 'href="/account/password"' in adm.get("/admin").text and 'href="/account/password"' in adm.get("/operator").text
+    s = d.SessionLocal(); uid = s.query(d.User).filter_by(username="pwmod4").one().id; s.close()
+    r = adm.post(f"/admin/users/{uid}/update", data={"action": "password", "value": "reset by the admin 99"}, headers=H, follow_redirects=False)
+    assert r.status_code in (200, 303)
+    r = c.get("/admin", follow_redirects=False); assert r.status_code == 303 and "/login" in r.headers["location"]
+    ok_login(client(PUBLIC), "pwmod4", "reset by the admin 99")

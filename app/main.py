@@ -218,8 +218,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> dbmod.User:
     unless the request comes from the allowed network."""
     uid = request.session.get("uid")
     user = db.get(dbmod.User, uid) if uid else None
-    if user is None or not user.active:
-        request.session.clear()
+    if user is None or not user.active or not hmac.compare_digest(
+            str(request.session.get("pws", "")), accounts.session_stamp(user)):
+        request.session.clear()                  # also ends sessions that predate a password change or reset
         raise _login_redirect()
     if user.role in accounts.LOCAL_ONLY_ROLES and not accounts.admin_network_ok(client_ip(request), request.headers):
         raise HTTPException(403, "Operator and administrator accounts can only be used from the local network")
@@ -717,9 +718,52 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR}, status_code=401)
     request.session.clear()                       # fresh session on privilege change
     request.session["uid"] = user.id
+    request.session["pws"] = accounts.session_stamp(user)
     user.last_login_at = utcnow()
     db.commit()
     return RedirectResponse("/home", status_code=303)
+
+
+password_limiter = RateLimiter(5, 15 * 60)          # per account: a stolen session cannot be used to guess the password
+
+
+def _password_page(request: Request, user, error: str = "", msg: str = "", status: int = 200):
+    return templates.TemplateResponse(request, "password.html", {
+        "me": user, "is_admin": user.role == "administrator", "can_operate": user.role in accounts.OPERATE_ROLES,
+        "error": error, "msg": msg, "min_pw": accounts.MIN_PASSWORD}, status_code=status)
+
+
+@app.get("/account/password")
+def password_page(request: Request, changed: str = "", user=Depends(require_user)):
+    resp = _password_page(request, user, msg="Your password was changed." if changed == "1" else "")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/account/password")
+def change_password(request: Request, current_password: str = Form(""), new_password: str = Form(""),
+                    confirm_password: str = Form(""), db: Session = Depends(get_db), user=Depends(require_user)):
+    """Any signed-in account changes its own password. The current password is required; the new one must meet the
+    same rule as everywhere else. This session stays signed in; every other session of the account is ended."""
+    password_limiter.check(str(user.id))
+    if not accounts.verify_password(current_password, user.password_hash):
+        log.warning("%s gave the wrong current password when changing it", user.username)
+        return _password_page(request, user, "Your current password is not right.", status=400)
+    try:
+        accounts.check_password(new_password)
+        if new_password == current_password:
+            raise ValueError("Please choose a password different from your current one.")
+        if accounts.normalize(new_password) == user.username:
+            raise ValueError("Your password can't be the same as your username.")
+        if new_password != confirm_password:
+            raise ValueError("The two new passwords don't match.")
+    except ValueError as e:
+        return _password_page(request, user, str(e), status=400)
+    user.password_hash = accounts.hash_password(new_password)
+    db.commit()
+    request.session["pws"] = accounts.session_stamp(user)
+    log.warning("%s changed their password (other sessions signed out)", user.username)
+    return RedirectResponse("/account/password?changed=1", status_code=303)
 
 
 @app.get("/home")
@@ -844,7 +888,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
         "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
         "show": queues.show_state(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
-        "held": queues.held_here(db), "held_total": shows.held_count(db),
+        "held": queues.held_here(db), "held_total": shows.held_count(db), "autostart_hold": queues.autostart_held(db),
         "link_playback": queues.link_playback_allowed(db),
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
@@ -862,6 +906,7 @@ def operator_lite(request: Request, msg: str = "", info: str = "1", db: Session 
     resp = templates.TemplateResponse(request, "operator_lite.html", {
         "now": now, "upnext": upnext, "prev": queues.previous_song(db),
         "link_playback": queues.link_playback_allowed(db), "msg": msg[:200], "info": info != "0",
+        "waiting": queues.autostart_held(db) and now is None and upnext is not None,
         "ended": queues.show_state(db)["state"] == "ended"})
     resp.headers["Cache-Control"] = "no-store"
     return resp

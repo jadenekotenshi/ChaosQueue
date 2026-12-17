@@ -151,3 +151,9 @@ body.lite .litenow{margin:.6rem 0 0;font-size:1.1rem}
 button.holdbtn{background:#1c2a4a;color:#fff;border:1px solid #4a74c9}
 button.holdbtn:hover,button.holdbtn:focus-visible{background:#27407a;outline:none}
 .badge.carried{background:#1c2a4a;color:#bcd1ff;border:1px solid #4a74c9}
+
+/* change password */
+form.pwform{max-width:28rem}
+form.pwform label{display:block;margin-bottom:.8rem}
+form.pwform input{width:100%;box-sizing:border-box}
+form.pwform input[readonly]{opacity:.7}

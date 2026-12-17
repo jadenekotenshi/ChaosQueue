@@ -83,6 +83,7 @@ def startable(db: Session, cand: Submission) -> bool:
 
 def start_next(db: Session) -> Submission | None:
     """Finish the current song (if any) and start the head of the queue."""
+    release_autostart_hold(db)                  # the operator is ready: carried-over songs may start, and so may later ones
     now = utcnow()
     for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
         cur.status, cur.played_at = "played", now
@@ -94,11 +95,22 @@ def start_next(db: Session) -> Submission | None:
     return nxt
 
 
+def autostart_held(db: Session) -> bool:
+    """True after a new show was started with songs carried over: nothing starts by itself until the operator
+    presses Next track, clicks a song or goes back (any manual start releases it)."""
+    return get_setting(db, "autostart_hold") == "1"
+
+
+def release_autostart_hold(db: Session) -> None:
+    if autostart_held(db):
+        set_setting(db, "autostart_hold", "0")
+
+
 def ensure_playing(db: Session) -> Submission | None:
     """If nothing is on air, put the head of the queue on air (the operator no longer has to press Next first).
     Skipped when the show has ended, and it never auto-starts a song with a flashing-lights warning (the operator
     must start those knowingly) or one that is not startable (e.g. no safe media yet). Returns the song started."""
-    if not config.AUTO_START or now_playing(db) is not None:
+    if not config.AUTO_START or now_playing(db) is not None or autostart_held(db):
         return None
     if get_setting(db, "queue_state") == "ended":
         return None
@@ -124,6 +136,7 @@ def start_specific(db: Session, sub_id: int) -> tuple[Submission | None, str]:
     for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
         cur.status, cur.played_at = "played", now
     target.status, target.started_at = "playing", now
+    release_autostart_hold(db)
     db.commit()
     return target, ""
 
@@ -146,6 +159,7 @@ def go_previous(db: Session) -> tuple[Submission | None, str]:
     for cur in db.scalars(select(Submission).where(Submission.status == "playing", _here(db))):
         cur.status, cur.started_at = "approved", None          # back in the queue, in its normal place
     prev.status, prev.started_at, prev.played_at = "playing", now, None
+    release_autostart_hold(db)
     db.commit()
     return prev, ""
 

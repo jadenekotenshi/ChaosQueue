@@ -35,6 +35,7 @@
   <h1>Operator console</h1>
   <small>Signed in as {{ me.username }} ({{ me.role }})</small>
   <form method="post" action="/logout" class="inline-form"><button class="imgbtn small" title="Log out"><img src="/static/img/log_out.png" alt="Log out"></button></form>
+  <a class="pill" href="/account/password">Change password</a>
   {% if is_admin %}<a class="pill" href="/admin">Moderation</a> <a class="pill" href="/admin/shows">All shows</a> <a class="pill" href="/admin/users">Users &amp; permissions</a> <a class="pill" href="/admin/terms">Terms</a>{% endif %}
   <a class="pill" href="/admin/shield">ChaosShield</a>
   <a class="pill litepill" href="/operator/lite" target="_blank" rel="noopener" title="Previous / Play / Next only, safe to show on stream">Lite view (for stream)</a>
@@ -64,6 +65,7 @@
 {% if now %}{{ row(now) }}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
 </ul>
 {% if upnext and upnext.warning %}<div class="warnbox big" role="alert"><strong>⚠ NEXT UP HAS A FLASHING LIGHTS WARNING:</strong> {{ upnext.title or 'Untitled' }}{% if upnext.warning_note %} — {{ upnext.warning_note }}{% endif %}</div>{% endif %}
+{% if autostart_hold and not now and upnext %}<div class="notice" role="status"><strong>Ready when you are.</strong> Songs carried over from an earlier show are waiting. Press Next track, or click a song, to start the show.</div>{% endif %}
 <div class="transport" role="group" aria-label="Playback controls">
   <form method="post" action="/operator/previous"{% if prev and prev.warning %} data-confirm="The previous song has a FLASHING LIGHTS WARNING. Are you ready to play it again?"{% endif %}>
     <button class="imgbtn"{% if not prev %} disabled{% endif %} title="{{ 'Go back to: ' ~ (prev.title or 'Untitled') ~ ' (the song on air returns to the queue)' if prev else 'Nothing earlier to go back to' }}"><img src="/static/img/previous.png" alt="Previous"></button><small class="cap">Previous</small></form>
