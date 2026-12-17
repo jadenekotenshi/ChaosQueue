@@ -20,10 +20,16 @@ ROLES = ("moderator", "operator", "administrator")
 # administrator: everything (includes operator and moderator abilities). Local network only.
 MOD_ROLES = ("moderator", "administrator")
 OPERATE_ROLES = ("operator", "administrator")
-LOCAL_ONLY_ROLES = ("operator", "administrator")
+LOCAL_ONLY_ROLES = ("administrator",)      # plus operators when OPERATOR_REMOTE_LOGIN=0: see local_only()
 MIN_PASSWORD = 12
 _USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,38}[a-z0-9]$")
 _N, _R, _P = 2 ** 15, 8, 1
+
+
+def local_only(role: str) -> bool:
+    """Roles that may only sign in / act from the local network (never via Cloudflare). Administrators always;
+    operators only if OPERATOR_REMOTE_LOGIN=0."""
+    return role in LOCAL_ONLY_ROLES or (role == "operator" and not config.OPERATOR_REMOTE_LOGIN)
 
 
 def hash_password(password: str) -> str:

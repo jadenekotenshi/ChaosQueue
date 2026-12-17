@@ -32,7 +32,11 @@ ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", "
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 # Administrator logins and admin actions are only accepted from these networks (CIDR, comma separated)
-# plus loopback. Moderators have no network restriction (they may come in through Cloudflare).
+# plus loopback. Moderators have no network restriction (they may come in through Cloudflare), and neither do
+# operators unless OPERATOR_REMOTE_LOGIN=0 (below).
+# Operators (run the queue, Kill Video) may sign in over the internet, e.g. so a co-host can take over remotely if
+# something goes wrong. Set to 0 to make operator accounts local-network-only like administrators.
+OPERATOR_REMOTE_LOGIN = os.environ.get("OPERATOR_REMOTE_LOGIN", "1") != "0"
 ADMIN_ALLOWED_NETS = [n.strip() for n in os.environ.get("ADMIN_ALLOWED_NETS", "").split(",") if n.strip()]
 # Extra https origins that may POST (e.g. both https://chaosqueue.lan and the public Cloudflare hostname)
 EXTRA_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("EXTRA_ORIGINS", "").split(",") if o.strip()]

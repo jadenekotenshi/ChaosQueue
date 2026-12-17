@@ -264,8 +264,8 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> dbmod.User:
             str(request.session.get("pws", "")), accounts.session_stamp(user)):
         request.session.clear()                  # also ends sessions that predate a password change or reset
         raise _login_redirect()
-    if user.role in accounts.LOCAL_ONLY_ROLES and not accounts.admin_network_ok(client_ip(request), request.headers):
-        raise HTTPException(403, "Operator and administrator accounts can only be used from the local network")
+    if accounts.local_only(user.role) and not accounts.admin_network_ok(client_ip(request), request.headers):
+        raise HTTPException(403, "This account can only be used from the local network")
     request.state.user = user
     return user
 
@@ -762,7 +762,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         note("failure", "rate_limited")
         raise
     user, reason, account = accounts.check_login(db, username, password)
-    if user is not None and user.role in accounts.LOCAL_ONLY_ROLES and not accounts.admin_network_ok(ip, request.headers):
+    if user is not None and accounts.local_only(user.role) and not accounts.admin_network_ok(ip, request.headers):
         log.warning("%s login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare)", user.role,
                     user.username, ip)
         user, reason = None, "network_refused"    # same response as a wrong password: reveals nothing to the visitor
@@ -879,7 +879,7 @@ def audit_page(request: Request, user: str = "", action: str = "", outcome: str 
 
 
 REASONS = {"ok": "Signed in", "unknown_user": "No such account", "bad_password": "Wrong password",
-           "disabled": "Account disabled (right password)", "network_refused": "Refused: local-network account used from outside",
+           "disabled": "Account disabled (right password)", "network_refused": "Refused: a local-network-only account signed in from outside",
            "rate_limited": "Blocked: too many attempts"}
 LOG_PAGE = 100
 

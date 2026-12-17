@@ -66,8 +66,12 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
 ## Accounts, shows and hosting
 - **Accounts:** moderators, operators and administrators sign in with a username and password (Log in button, top right).
   Moderators moderate submissions and can sign in from anywhere. Operators run the queue (`/operator`: next track,
-  open/close, paid-only, order, end/new show) and administrators do everything; both are limited to the local
-  network. Kill Video is open to every account. Submitting needs no account.
+  open/close, paid-only, order, end/new show) and can also sign in from anywhere (including over Cloudflare), so a
+  co-host can take over remotely if something goes wrong; set `OPERATOR_REMOTE_LOGIN=0` to make operators
+  local-network-only. Administrators do everything and are always limited to the local network. A remote operator
+  moves the queue, the overlays and ChaosShield-controlled playback, but **Play** opens a song's link in the browser
+  they are using, not in the window captured on the Mac running OBS. Kill Video is open to every account.
+  Submitting needs no account.
 - **Shows:** administrators can start a **New show** (saves the current queue) and recall saved shows.
 - **Hosting guides:** [LAN with HTTPS from your own CA](docs/DEPLOY_LAN_HTTPS.md),
   [Cloudflare Tunnel](docs/DEPLOY_CLOUDFLARE_TUNNEL.md).

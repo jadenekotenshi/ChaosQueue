@@ -179,16 +179,57 @@ def test_operator_cannot_moderate_or_administer_and_never_sees_links(operator_us
         assert r.status_code == 403, (url, r.status_code)
 
 
-def test_operator_is_local_only_like_an_administrator(operator_user):
-    for ip in (PUBLIC, "192.168.2.5", "2001:db8::1"):
+def test_operator_can_sign_in_from_anywhere_including_over_cloudflare(operator_user):
+    for ip in (PUBLIC, "192.168.2.5", "2001:db8::1", LAN):
+        user_login_limiter.hits.clear(); login_limiter.hits.clear()
+        assert login(client(ip), "op1").status_code == 303, ip
+    user_login_limiter.hits.clear(); login_limiter.hits.clear()
+    assert login(client(PUBLIC), "op1", headers=CF).status_code == 303          # via Cloudflare
+    o = client(PUBLIC); ok_login(o, "op1", headers=CF)
+    assert o.get("/operator", headers=CF).status_code == 200 and o.get("/operator/lite", headers=CF).status_code == 200
+    r = o.post("/admin/next", headers={**H, **CF}, follow_redirects=False); assert r.status_code == 303
+    assert o.post("/admin/settings", data={"action": "close"}, headers={**H, **CF}, follow_redirects=False).status_code == 303
+    assert o.post("/admin/settings", data={"action": "open"}, headers={**H, **CF}, follow_redirects=False).status_code == 303
+
+
+def test_a_remote_operator_cannot_reach_administrator_or_moderator_features(operator_user, qclean):
+    a = _song("secret title", minutes=1)
+    o = client(PUBLIC); ok_login(o, "op1", headers=CF)
+    for method, url in (("get", "/admin"), ("get", "/admin/users"), ("get", "/admin/export.csv"), ("get", "/admin/shows"),
+                        ("get", "/admin/terms"), ("get", "/admin/logins"), ("get", "/admin/audit"),
+                        ("post", f"/admin/{a}/approve"), ("post", f"/admin/{a}/refund"), ("post", "/admin/prices"),
+                        ("post", "/admin/users/create"), ("post", "/admin/shield/links"), ("post", "/admin/terms")):
+        r = getattr(o, method)(url, headers={**H, **CF}, follow_redirects=False)
+        assert r.status_code in (403, 422), (url, r.status_code)                    # 422: failed validation before the role check
+    assert o.get("/admin/shield", headers=CF).status_code == 200                      # read-only status is open to every account
+    html = o.get("/operator", headers=CF).text
+    assert "secret title" in html and "mailto:" not in html
+
+
+def test_an_administrator_session_is_still_refused_from_the_internet(operator_user):
+    adm = client(LAN); ok_login(adm, "adm2")
+    thief = client(PUBLIC); thief.cookies.update(adm.cookies)
+    assert thief.get("/operator").status_code == 403 and thief.post("/admin/next", headers=H).status_code == 403
+    assert adm.get("/operator", headers={"cf-ray": "x"}).status_code == 403
+    assert login(client(PUBLIC), "adm2").status_code == 401 and login(client(LAN), "adm2", headers=CF).status_code == 401
+
+
+def test_operator_remote_login_can_be_switched_off(operator_user, monkeypatch):
+    monkeypatch.setattr(config, "OPERATOR_REMOTE_LOGIN", False)
+    for ip in (PUBLIC, "192.168.2.5"):
         user_login_limiter.hits.clear(); login_limiter.hits.clear()
         assert login(client(ip), "op1").status_code == 401, ip
-    assert login(client(LAN), "op1", headers=CF).status_code == 401          # via Cloudflare, even from a LAN address
-    o = op_login()
-    thief = client(PUBLIC); thief.cookies.update(o.cookies)
-    assert thief.get("/operator").status_code == 403 and thief.post("/admin/next", headers=H).status_code == 403
-    assert o.get("/operator", headers={"cf-ray": "x"}).status_code == 403
+    assert login(client(LAN), "op1", headers=CF).status_code == 401
+    o = op_login(); thief = client(PUBLIC); thief.cookies.update(o.cookies)
+    assert thief.get("/operator").status_code == 403 and o.get("/operator", headers={"cf-ray": "x"}).status_code == 403
     assert o.get("/operator").status_code == 200
+    assert "only sign in from the local network" in _admin().get("/admin/users").text and "and operators" in _admin().get("/admin/users").text
+
+
+def test_users_page_says_operators_can_sign_in_remotely(operator_user):
+    html = _admin().get("/admin/users").text
+    assert "so a co-host can take over remotely" in html and "No (local network only)</td><td>No (local network only)" not in html
+    assert "Administrators can <strong>only sign in from the local network" in html
 
 
 def test_administrator_includes_operator_and_moderator_abilities():
@@ -209,7 +250,7 @@ def test_operator_role_can_be_assigned_in_the_users_page():
     assert r.status_code == 303 and "error" not in r.headers["location"]
     s = d.SessionLocal(); assert s.query(d.User).filter_by(username="newop").one().role == "operator"; s.close()
     ok_login(client(LAN), "newop", "operator password 1")
-    assert login(client(PUBLIC), "newop", "operator password 1").status_code == 401
+    assert login(client(PUBLIC), "newop", "operator password 1").status_code == 303        # operators may sign in remotely
 
 
 def test_administrator_sees_admin_controls_and_exports():
@@ -528,9 +569,11 @@ def test_play_and_transport_are_for_operators_only(operator_user, qclean):
     for method, url in (("get", f"/operator/{a}/open"), ("post", f"/operator/{a}/start"), ("post", "/operator/previous")):
         assert getattr(m, method)(url, headers=H, follow_redirects=False).status_code == 403
     assert _status(a) == "approved"
-    cf = client(LAN)
-    ok_login(cf, "op1")
-    assert cf.post(f"/operator/{a}/start", headers={**H, **CF}, follow_redirects=False).status_code == 403   # not via Cloudflare
+    adm = client(LAN); ok_login(adm, "adm2")
+    assert adm.post(f"/operator/{a}/start", headers={**H, **CF}, follow_redirects=False).status_code == 403   # an administrator, not via Cloudflare
+    cf = client(PUBLIC); ok_login(cf, "op1", headers=CF)
+    assert cf.post(f"/operator/{a}/start", headers={**H, **CF}, follow_redirects=False).status_code == 303   # but a remote operator may
+    assert _status(a) == "playing"
 
 
 def test_warned_songs_ask_for_confirmation_before_starting_and_before_playing(operator_user, qclean):
@@ -1217,16 +1260,18 @@ def test_lite_buttons_work_and_return_to_the_lite_page_only(operator_user, qclea
     assert r.headers["location"].startswith("/operator/lite")
 
 
-def test_lite_view_is_for_local_operators_and_administrators_only(operator_user, qclean):
+def test_lite_view_is_for_operators_and_administrators_only(operator_user, qclean):
     anon = client(PUBLIC).get("/operator/lite", follow_redirects=False)
     assert anon.status_code in (303, 401, 403) and (anon.status_code != 303 or "/login" in anon.headers["location"])
     m = _mod(); assert m.get("/operator/lite", follow_redirects=False).status_code in (303, 401, 403)
     assert "Previous" not in m.get("/operator/lite").text
     assert op_login().get("/operator/lite").status_code == 200
     assert _admin().get("/operator/lite").status_code == 200
-    cf = client(LAN); ok_login(cf, "op1")
-    assert cf.get("/operator/lite", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)      # never via Cloudflare
-    assert "Previous" not in cf.get("/operator/lite", headers={"cf-ray": "abc"}).text
+    adm = client(LAN); ok_login(adm, "adm2")
+    assert adm.get("/operator/lite", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)     # administrators: never via Cloudflare
+    assert "Previous" not in adm.get("/operator/lite", headers={"cf-ray": "abc"}).text
+    cf = client(PUBLIC); ok_login(cf, "op1", headers=CF)
+    assert cf.get("/operator/lite", headers=CF).status_code == 200 and "Previous" in cf.get("/operator/lite", headers=CF).text
 
 
 def test_console_links_to_the_lite_view(operator_user, qclean):
@@ -1461,8 +1506,12 @@ def test_password_page_needs_a_login_and_follows_the_network_rules():
     _pw_user("pwop", "operator")
     op = client(LAN); ok_login(op, "pwop", "old password 123")
     assert op.get("/account/password").status_code == 200
-    assert op.get("/account/password", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)   # not via Cloudflare
-    assert login(client(PUBLIC), "pwop", "old password 123").status_code == 401                    # a local-only role can't even log in from outside
+    assert op.get("/account/password", headers={"cf-ray": "abc"}).status_code == 200               # operators may use it remotely
+    _pw_user("pwadm", "administrator")
+    adm = client(LAN); ok_login(adm, "pwadm", "old password 123")
+    assert adm.get("/account/password").status_code == 200
+    assert adm.get("/account/password", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)   # administrators: not via Cloudflare
+    assert login(client(PUBLIC), "pwadm", "old password 123").status_code == 401                   # and can't even sign in from outside
     bad = client(LAN); ok_login(bad, "pwop", "old password 123")
     r = bad.post("/account/password", data={"current_password": "old password 123", "new_password": "z" * 14, "confirm_password": "z" * 14},
                  headers={"origin": "https://evil.example"}, follow_redirects=False)

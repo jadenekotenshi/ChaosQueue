@@ -63,14 +63,19 @@ create a rule, action **Block**:
 Then in OBS use `http://127.0.0.1:8000/player?key=...`, and the kill shortcut becomes
 `curl -X POST -H "Authorization: Bearer $SHIELD_API_TOKEN" http://127.0.0.1:8000/shield/kill`.
 
-**b) Moderators sign in over the internet; administrators cannot.** Moderator accounts work through the tunnel.
-Administrator accounts are refused by the app for any request that came through Cloudflare, so users, exports,
-refunds, shows and ChaosShield settings stay LAN-only (see `docs/DEPLOY_LAN_HTTPS.md`). As belt and braces, also add
-a WAF **Block** rule for `/admin/users`, `/admin/export` and `/admin/shows`.
+**b) Moderators and operators sign in over the internet; administrators cannot.** Moderator and operator accounts
+work through the tunnel (operators so a co-host can run the queue remotely if something goes wrong; set
+`OPERATOR_REMOTE_LOGIN=0` to keep them local-only). Administrator accounts are refused by the app for any request that
+came through Cloudflare, so users, prices, exports, refunds, shows, terms, the audit trail and ChaosShield settings stay
+LAN-only (see `docs/DEPLOY_LAN_HTTPS.md`). As belt and braces, also add a WAF **Block** rule for `/admin/users`,
+`/admin/export`, `/admin/shows`, `/admin/audit` and `/admin/logins`. A remote operator controls the queue, overlays and
+ChaosShield playback, but **Play** opens a link in *their* browser, not the window captured on the Mac running OBS.
 
-**Optional: put moderators behind Cloudflare Access (extra login layer in front of the app's own).**
-Zero Trust -> Access -> Applications -> Add -> **Self-hosted**: hostname `queue.example.com`,
-path `admin`, policy **Allow** only the moderators' emails. Leave `/`, `/submit`, `/s/*`, `/queue`,
+**Recommended now that operators can sign in remotely: put staff behind Cloudflare Access (an extra login layer in
+front of the app's own, with a one-time code to the person's email).** Zero Trust -> Access -> Applications -> Add ->
+**Self-hosted**: hostname `queue.example.com`, with these paths as destinations: `login`, `home`, `account`, `admin`,
+`operator`; policy **Allow** only the moderators' and operators' emails. That way a stranger can't even reach the
+sign-in form. Leave `/`, `/submit`, `/s/*`, `/queue`,
 `/overlay*`, `/queueoverlay`, `/nowoverlay`, `/alertoverlay` and **`/stripe/webhook` public** (Stripe cannot log in to Access).
 
 **c) Add a rate-limit rule** on `/submit` and `/admin/login` (WAF -> Rate limiting rules) as a second layer;
