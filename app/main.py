@@ -1323,7 +1323,12 @@ def send_back(sub_id: int, background: BackgroundTasks, reason: str = Form(""), 
         # Only a signed-in submitter's confirmed address is ever emailed; guests see the request on their status page.
         background.add_task(notify.send_back_notice, owner.email, config.SHOW_NAME,
                             sub.title or sub.original_filename or "", sub.moderator_note, f"{config.BASE_URL}/my")
-    return back()
+        told = f"{owner.username} is being emailed, and the request is on their My songs page."
+    elif not notify.enabled():
+        told = "Email isn't set up, so they will only see the request on their My songs page."
+    else:
+        told = "That account has no confirmed email address, so they will only see the request on their My songs page."
+    return RedirectResponse("/admin?ok=" + quote("Sent back. " + told), status_code=303)
 
 
 @app.post("/admin/{sub_id}/reject", dependencies=[Depends(require_mod)])

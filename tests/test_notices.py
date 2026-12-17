@@ -409,3 +409,20 @@ def test_the_users_page_shows_the_email_status_and_the_button(c, mail, monkeypat
     assert 'action="/admin/users/test-email"' in html and "pw" not in html.split("Email is")[1].split("</section>")[0].replace("pw=", "")
     monkeypatch.setattr(config, "SMTP_HOST", "")
     assert "Email is <strong>off</strong>" in c.get("/admin/users").text
+
+
+def test_the_moderator_is_told_whether_an_email_goes_out_when_sending_back(c, mail, monkeypatch):
+    emailed = owned_song(c)
+    r = c.post(f"/admin/{emailed}/send-back", data={"reason": "Fix it"}, headers=H, follow_redirects=False)
+    assert r.headers["location"].startswith("/admin?ok=") and "is being emailed" in unquote(r.headers["location"])
+    assert "is being emailed" in c.get(r.headers["location"]).text and len(mail.sent) == 1
+
+    silent = owned_song(c, email="", verified=0, name="no_email_owner")                  # a signed-in account with no confirmed address
+    r = c.post(f"/admin/{silent}/send-back", data={"reason": "Fix it"}, headers=H, follow_redirects=False)
+    assert "no confirmed email address" in unquote(r.headers["location"]) and "My songs" in unquote(r.headers["location"])
+    assert len(mail.sent) == 1                                                            # nothing more was sent
+
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    third = owned_song(c, name="third_owner")
+    r = c.post(f"/admin/{third}/send-back", data={"reason": "Fix it"}, headers=H, follow_redirects=False)
+    assert "Email isn't set up" in unquote(r.headers["location"])
