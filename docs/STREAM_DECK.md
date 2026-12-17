@@ -8,7 +8,7 @@ The plugin in `streamdeck-plugin/` puts the queue transport on a Stream Deck:
 | **Play (open link)** key | Opens the link of the song on air in **this Mac's** default browser (the window OBS captures). |
 | **Next track** key | Puts the next song on air. |
 | **Kill Video** key | Hides submitted video at once. Audio keeps playing. |
-| **Now playing infobar** (Stream Deck Neo) | Two lines of text: what is on air, and what is up next. |
+| **Now playing infobar** (Stream Deck Neo) | Two short lines on the ChaosQueue-branded bar: what is on air, and what is up next. |
 
 Keys are dimmed when they cannot be used right now (nothing to go back to, no link on air, show ended, next song has a
 warning). Kill Video is never dimmed.
@@ -19,10 +19,12 @@ the Stream Deck is plugged into. For this show that is the Mac that runs OBS and
 ## Safety design (the operator has photosensitive epilepsy)
 
 - **A key press never skips a warning.** If the song that would start has a flashing-lights warning, **Next**,
-  **Previous** and **Play** refuse and change nothing. The infobar says `NEXT HAS FLASH WARNING - use console`. The
+  **Previous** and **Play** refuse and change nothing. The infobar says `Next: FLASH WARNING`. The
   operator console asks for confirmation before starting such a song; a key press has no way to ask.
 - **The infobar is static text.** No scrolling, no animation, no flashing. A skip shows as plain text for about 20
-  seconds (`PRIORITY SKIP: Maya` / song title). Titles are cleaned of control characters before display.
+  seconds (`PRIORITY SKIP` / `Maya: song title`). Titles are cleaned of control characters before display.
+- **The text area is only about 114 px wide** (the bar's artwork takes the rest), so lines are short and anything that
+  must not be missed comes first: a warning reads `FLASH WARNING: title`, so truncation can only cut the title.
 - **Kill Video** only ever makes things safer, and works even when the plugin cannot read the queue.
 - **Only what the infobar needs leaves the server:** title, artist, submitter's display name, tier, warning flag,
   counts. Never emails, notes, YouTube usernames, moderator notes, or the queue's links. The one link the API returns
@@ -79,6 +81,8 @@ on that Mac (not encrypted), so treat that Mac's account like any other place th
 
 | Infobar text | Meaning | Fix |
 |---|---|---|
+| `Next: FLASH WARNING` / `Link: use console` | A key would have started or opened a song with a flashing-lights warning | Do it from the operator console, which asks you to confirm |
+| `VIDEO HIDDEN` | Kill Video is active | Re-arm in the ChaosShield panel |
 | `Set the token` / `Fix the server address` | Settings missing or invalid | Open a ChaosQueue key's settings |
 | `Server not reachable` | App down, wrong address, or a 4 second timeout | Check the container is running and the address |
 | `Token rejected` | Token differs from `DECK_API_TOKEN` | Re-paste it; remember a restart after changing `.env` |
@@ -99,6 +103,20 @@ limited (20 per 5 minutes per address); the right token is never locked out.
 | `POST /deck/previous` | Goes back one song. `409 nothing_before` / `needs_console` |
 | `POST /deck/kill` | Hides submitted video |
 | `POST /deck/play` | Returns `{url}` of the song on air; `409 not_a_link` / `needs_console` |
+
+### Read-only token for display-only plugins
+
+A clock or status display should not hold a token that can press Next or Kill Video. Set a second token in the
+server's `.env`:
+
+```
+DECK_READ_TOKEN=<another long random token, at least 24 characters, different from DECK_API_TOKEN>
+```
+
+It is accepted by `GET /deck/state` only. On every other `/deck/*` call it gets `403 This token is read-only` and
+nothing happens. It is also refused through Cloudflare, and the full token still works everywhere. If only
+`DECK_READ_TOKEN` is set, the state is available and the action calls stay off (404). State reads are not recorded in
+the audit trail, whichever token is used.
 
 Every action answers with the fresh `state`. Each call that changes something is recorded in the audit trail as
 `(Stream Deck)`; plain state reads are not. To rotate the token, change `DECK_API_TOKEN`, restart the app, and paste the

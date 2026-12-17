@@ -26,28 +26,36 @@ describe("clean", () => {
 describe("infobarView", () => {
   it("says what is on air and what is next", () => {
     const v = infobarView(state({ now: song(), next: song({ title: "Glass Garden" }), waiting: 4 }));
-    assert.equal(v.line1, "Now: Midnight Static - Velvet Echo");
-    assert.equal(v.line2, "Next: Glass Garden  (+3)");
+    assert.equal(v.line1, "Midnight Static - Velvet Echo");
+    assert.equal(v.line2, "Next (4): Glass Garden");          // the count sits in the label, so truncation never cuts it
     assert.deepEqual([v.tone1, v.tone2], ["normal", "normal"]);
   });
   it("handles an empty queue and nothing playing", () => {
     const v = infobarView(state());
     assert.deepEqual([v.line1, v.line2], ["Nothing playing", "Queue empty"]);
   });
-  it("leaves out an empty artist", () => assert.equal(infobarView(state({ now: song({ artist: "" }) })).line1, "Now: Midnight Static"));
+  it("leaves out an empty artist", () => assert.equal(infobarView(state({ now: song({ artist: "" }) })).line1, "Midnight Static"));
+  it("does not number a single waiting song", () => assert.equal(infobarView(state({ next: song({ title: "Glass Garden" }), waiting: 1 })).line2, "Next: Glass Garden"));
   it("announces a skip, in plain text", () => {
     const v = infobarView(state({ now: song(), alert: { tier: "super", tier_label: "Priority Skip", by: "Maya", title: "Glass Garden" } }));
-    assert.deepEqual([v.line1, v.line2, v.tone1], ["PRIORITY SKIP: Maya", "Glass Garden", "alert"]);
+    assert.deepEqual([v.line1, v.line2, v.tone1], ["PRIORITY SKIP", "Maya: Glass Garden", "alert"]);
   });
   it("makes a flashing-lights warning impossible to miss, for the song on air and the next one", () => {
     assert.match(infobarView(state({ now: song({ warning: true }) })).line1, /^FLASH WARNING: /);
     assert.equal(infobarView(state({ now: song({ warning: true }) })).tone1, "warn");
     const v = infobarView(state({ now: song(), next: song({ warning: true }), needs_console: "next" }));
-    assert.match(v.line2, /NEXT HAS FLASH WARNING - use console/);
+    assert.equal(v.line2, "Next: FLASH WARNING");
     assert.equal(v.tone2, "warn");
   });
-  it("shows when video has been hidden", () => {
-    assert.match(infobarView(state({ next: song(), video: { ready: false, killed: true } })).line2, /^\[video off\] Next:/);
+  it("shows when video has been hidden, but a flash warning still wins", () => {
+    assert.equal(infobarView(state({ next: song(), video: { ready: false, killed: true } })).line2, "VIDEO HIDDEN");
+    const w = infobarView(state({ next: song({ warning: true }), needs_console: "next", video: { ready: false, killed: true } }));
+    assert.equal(w.line2, "Next: FLASH WARNING");
+  });
+  it("keeps every line short enough for the 114 px text area", () => {
+    const v = infobarView(state({ now: song({ warning: true, title: "A".repeat(80) }), next: song({ warning: true }), needs_console: "next" }));
+    assert.ok(v.line1.startsWith("FLASH WARNING: "));          // the warning is at the front, so ellipsis can only cut the title
+    for (const line of [infobarView(state({ next: song() })).line2, v.line2, infobarView(null, "Server not reachable").line2]) assert.ok(line.length <= 24, line);
   });
   it("shows the show as ended, and a problem instead of stale data", () => {
     assert.equal(infobarView(state({ show: { name: "After Dark", state: "ended", paid_only: false, payments_enabled: true, free_full: false } })).line1, "Show ended");

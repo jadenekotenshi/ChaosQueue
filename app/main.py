@@ -85,6 +85,10 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("ADMIN_PASSWORD must be at least 12 characters")
     if config.DECK_API_TOKEN and len(config.DECK_API_TOKEN) < 24:
         raise RuntimeError("DECK_API_TOKEN must be at least 24 characters (it controls the queue from a Stream Deck)")
+    if config.DECK_READ_TOKEN and len(config.DECK_READ_TOKEN) < 24:
+        raise RuntimeError("DECK_READ_TOKEN must be at least 24 characters")
+    if config.DECK_READ_TOKEN and config.DECK_READ_TOKEN == config.DECK_API_TOKEN:
+        raise RuntimeError("DECK_READ_TOKEN must differ from DECK_API_TOKEN (otherwise it is not read-only)")
     try:
         accounts.validate_nets()
     except ValueError as e:
@@ -1558,18 +1562,35 @@ def shield_kill(back_to: str = Form(""), db: Session = Depends(get_db)):
 deck_bad_token_limiter = RateLimiter(20, 5 * 60)
 
 
-def deck_auth(request: Request) -> None:
-    """Bearer DECK_API_TOKEN, and never through Cloudflare (the Stream Deck is on the Mac or the LAN). Off when no token."""
-    if not config.DECK_API_TOKEN:
+def _deck_authorize(request: Request, accept_read: bool) -> None:
+    """Bearer token, and never through Cloudflare (the Stream Deck is on the Mac or the LAN).
+    DECK_API_TOKEN may do everything; DECK_READ_TOKEN may only read the state. A route is off (404) when no token
+    that it accepts is configured."""
+    full, read = config.DECK_API_TOKEN, config.DECK_READ_TOKEN
+    if not (full or (accept_read and read)):
         raise HTTPException(404)
     if any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS):
         raise HTTPException(403, "Not available through Cloudflare")
-    ip = client_ip(request)
-    got = request.headers.get("authorization", "")
-    if not hmac.compare_digest(got.encode(), f"Bearer {config.DECK_API_TOKEN}".encode()):
-        deck_bad_token_limiter.check(ip)
-        raise HTTPException(401)
-    request.state.audit_actor = ("(Stream Deck)", "token")
+    got = request.headers.get("authorization", "").encode()
+    is_full = bool(full) & hmac.compare_digest(got, f"Bearer {full}".encode())       # (& not "and": compare both, always)
+    is_read = bool(read) & hmac.compare_digest(got, f"Bearer {read}".encode())
+    if is_full:
+        request.state.audit_actor = ("(Stream Deck)", "token")
+        return
+    if is_read and accept_read:
+        return
+    if is_read:
+        raise HTTPException(403, "This token is read-only")        # right token, wrong route: not a guessing attempt
+    deck_bad_token_limiter.check(client_ip(request))
+    raise HTTPException(401)
+
+
+def deck_auth(request: Request) -> None:
+    _deck_authorize(request, accept_read=False)
+
+
+def deck_read_auth(request: Request) -> None:
+    _deck_authorize(request, accept_read=True)
 
 
 def _deck_popups(db: Session) -> list[dict]:
@@ -1584,7 +1605,7 @@ def _deck_json(db: Session, ok: bool, code: str, message: str, status: int = 200
     return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-@app.get("/deck/state", dependencies=[Depends(deck_auth)])
+@app.get("/deck/state", dependencies=[Depends(deck_read_auth)])
 def deck_state(db: Session = Depends(get_db)):
     """Everything the Stream Deck shows. No emails, notes, YouTube names or links."""
     return JSONResponse(deck.state(db, _deck_popups(db)), headers={"Cache-Control": "no-store"})

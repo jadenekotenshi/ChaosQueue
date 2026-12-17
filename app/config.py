@@ -83,6 +83,8 @@ SHIELD_PLAYER_TOKEN = os.environ.get("SHIELD_PLAYER_TOKEN", "")    # OBS browser
 SHIELD_API_TOKEN = os.environ.get("SHIELD_API_TOKEN", "")          # kill switch for Stream Deck/Shortcuts
 # Stream Deck plugin (/deck/*): bearer token, refused for anything that came through Cloudflare. Blank = API off.
 DECK_API_TOKEN = os.environ.get("DECK_API_TOKEN", "")
+# Read-only twin for display-only plugins (a clock, an infobar): accepted by GET /deck/state and nothing else.
+DECK_READ_TOKEN = os.environ.get("DECK_READ_TOKEN", "")
 SHIELD_GRANT_TTL_S = _int("SHIELD_GRANT_TTL_S", 6 * 3600)
 SHIELD_HEARTBEAT_STALE_S = _int("SHIELD_HEARTBEAT_STALE_S", 20)
 

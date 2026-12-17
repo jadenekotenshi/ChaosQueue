@@ -2066,3 +2066,71 @@ def test_a_weak_deck_token_stops_the_app_from_starting(monkeypatch):
     with pytest.raises(RuntimeError, match="DECK_API_TOKEN"):
         with TestClient(app, base_url="http://localhost:8000"):
             pass
+
+
+# ------------------------------------------------- Stream Deck API: the read-only token
+READ = "read-only-token-for-tests-9876543210abcd"
+RH = {"authorization": f"Bearer {READ}"}
+
+
+@pytest.fixture()
+def rclean(dclean, monkeypatch):
+    monkeypatch.setattr(config, "DECK_READ_TOKEN", READ)
+    yield
+
+
+def _as(headers, method, path, ip="127.0.0.1", extra=None):
+    return getattr(client(ip), method)(path, headers={**headers, **(extra or {})})
+
+
+def test_read_token_can_read_the_state_and_nothing_else(operator_user, rclean):
+    cur, nxt = _song("on air", status="playing", minutes=0), _song("up next", minutes=1)
+    body = _as(RH, "get", "/deck/state").json()
+    assert body["ok"] and body["now"]["title"] == "on air" and body["next"]["title"] == "up next" and body["waiting"] == 1
+    for path in ("/deck/next", "/deck/previous", "/deck/kill", "/deck/play"):
+        r = _as(RH, "post", path)
+        assert r.status_code == 403 and "read-only" in r.text, path
+    assert (_status(cur), _status(nxt)) == ("playing", "approved")                              # nothing was changed
+    s = d.SessionLocal(); assert d.get_setting(s, "shield_killed") != "1"; s.close()           # Kill Video did not run
+
+
+def test_the_full_token_still_does_everything_and_the_read_token_is_not_audited(operator_user, rclean):
+    _song("only", minutes=1)
+    assert _as(DH, "get", "/deck/state").status_code == 200
+    assert _as(DH, "post", "/deck/next").status_code == 200
+    assert _as(RH, "get", "/deck/state").status_code == 200
+    rows = _audit()
+    assert [(r.username, r.action) for r in rows] == [("(Stream Deck)", "/deck/next")]          # reads (either token) are never actions
+    assert _as(RH, "post", "/deck/kill").status_code == 403 and len(_audit()) == 1
+
+
+def test_a_read_only_setup_leaves_the_action_routes_off(operator_user, qclean, aclean, monkeypatch):
+    from app.main import deck_bad_token_limiter
+    deck_bad_token_limiter.hits.clear()
+    monkeypatch.setattr(config, "DECK_API_TOKEN", "")
+    monkeypatch.setattr(config, "DECK_READ_TOKEN", READ)
+    assert _as(RH, "get", "/deck/state").status_code == 200
+    for path in ("/deck/next", "/deck/previous", "/deck/kill", "/deck/play"):
+        assert _as(RH, "post", path).status_code == 404, path                                  # no full token configured: actions are off
+    assert _as({"authorization": "Bearer wrong"}, "get", "/deck/state").status_code == 401
+    monkeypatch.setattr(config, "DECK_READ_TOKEN", "")
+    assert _as(RH, "get", "/deck/state").status_code == 404                                    # nothing configured: the whole API is off
+
+
+def test_the_read_token_never_works_through_cloudflare_and_wrong_tokens_still_count(operator_user, rclean):
+    for ip, extra in ((PUBLIC, CF), ("127.0.0.1", {"cf-connecting-ip": "1.2.3.4"})):
+        assert _as(RH, "get", "/deck/state", ip, extra).status_code == 403
+    c = client("198.51.100.77")
+    codes = [c.get("/deck/state", headers={"authorization": "Bearer nope"}).status_code for _ in range(21)]
+    assert codes[:20] == [401] * 20 and codes[20] == 429
+    assert c.get("/deck/state", headers=RH).status_code == 200                                 # the real read token is not locked out
+    assert c.post("/deck/next", headers=RH).status_code == 403                                 # and a read token on a write route is a refusal, not a guess
+
+
+def test_read_token_must_be_long_and_different(monkeypatch):
+    for read, full in (("short", ""), (DECK, DECK)):
+        monkeypatch.setattr(config, "DECK_API_TOKEN", full)
+        monkeypatch.setattr(config, "DECK_READ_TOKEN", read)
+        with pytest.raises(RuntimeError, match="DECK_READ_TOKEN"):
+            with TestClient(app, base_url="http://localhost:8000"):
+                pass

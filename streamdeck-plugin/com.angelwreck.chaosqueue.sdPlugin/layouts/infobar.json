@@ -4,10 +4,18 @@
   "controller": "Neo",
   "items": [
     {
+      "key": "background",
+      "type": "pixmap",
+      "rect": [0, 0, 232, 50],
+      "zOrder": 0,
+      "value": "imgs/infobar-bg.png"
+    },
+    {
       "key": "line1",
       "type": "text",
-      "rect": [6, 3, 220, 24],
-      "font": { "size": 15, "weight": 700 },
+      "rect": [60, 6, 114, 20],
+      "zOrder": 1,
+      "font": { "size": 13, "weight": 700 },
       "color": "#ffffff",
       "alignment": "left",
       "text-overflow": "ellipsis",
@@ -16,8 +24,9 @@
     {
       "key": "line2",
       "type": "text",
-      "rect": [6, 27, 220, 20],
-      "font": { "size": 13, "weight": 400 },
+      "rect": [60, 26, 114, 18],
+      "zOrder": 1,
+      "font": { "size": 11, "weight": 400 },
       "color": "#c9c4d9",
       "alignment": "left",
       "text-overflow": "ellipsis",

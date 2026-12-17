@@ -18,6 +18,8 @@ function songLine(title: string, artist: string): string {
   return a ? `${t} - ${a}` : t;
 }
 
+// The infobar's text area is only about 114 px wide (the background art takes the rest), so every line is written to
+// be short, and anything that must not be missed (a flash warning) comes first, where truncation cannot hide it.
 export function infobarView(state: DeckState | null, problem: string | null = null): InfobarView {
   if (problem || !state) {
     return { line1: "ChaosQueue", line2: clean(problem ?? "Connecting..."), tone1: "dim", tone2: "dim" };
@@ -28,29 +30,29 @@ export function infobarView(state: DeckState | null, problem: string | null = nu
   if (state.alert) {
     const who = clean(state.alert.by, 30) || "Someone";
     const label = clean(state.alert.tier_label, 20).toUpperCase() || "SKIP";
-    return { line1: `${label}: ${who}`, line2: clean(state.alert.title), tone1: "alert", tone2: "normal" };
+    return { line1: label, line2: `${who}: ${clean(state.alert.title)}`, tone1: "alert", tone2: "normal" };
   }
 
   const now = state.now;
-  const line1 = now
-    ? `${now.warning ? "FLASH WARNING: " : "Now: "}${songLine(now.title, now.artist)}`
-    : "Nothing playing";
+  const line1 = now ? `${now.warning ? "FLASH WARNING: " : ""}${songLine(now.title, now.artist)}` : "Nothing playing";
   const tone1: Tone = now?.warning ? "warn" : now ? "normal" : "dim";
 
-  const tag = state.video.killed ? "[video off] " : "";
   let line2: string;
   let tone2: Tone = "normal";
   if (state.needs_console === "next" && state.next) {
-    line2 = `${tag}NEXT HAS FLASH WARNING - use console`;
+    line2 = "Next: FLASH WARNING";
     tone2 = "warn";
   } else if (state.needs_console === "play") {
-    line2 = `${tag}Open the link from the console`;
+    line2 = "Link: use console";
+    tone2 = "warn";
+  } else if (state.video.killed) {
+    line2 = "VIDEO HIDDEN";
     tone2 = "warn";
   } else if (state.next) {
-    const more = state.waiting > 1 ? `  (+${state.waiting - 1})` : "";
-    line2 = `${tag}Next: ${clean(state.next.title)}${more}`;
+    const label = state.waiting > 1 ? `Next (${state.waiting}): ` : "Next: ";
+    line2 = `${label}${clean(state.next.title)}`;
   } else {
-    line2 = `${tag}Queue empty`;
+    line2 = "Queue empty";
     tone2 = "dim";
   }
   return { line1, line2, tone1, tone2 };
