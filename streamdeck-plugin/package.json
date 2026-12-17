@@ -1,0 +1,23 @@
+{
+  "name": "chaosqueue-streamdeck",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Stream Deck plugin for ChaosQueue: Previous / Play / Next / Kill Video keys and a Now Playing infobar for Stream Deck Neo.",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/",
+    "validate": "streamdeck validate com.angelwreck.chaosqueue.sdPlugin",
+    "pack": "npm run build && streamdeck pack com.angelwreck.chaosqueue.sdPlugin --output dist --force"
+  },
+  "dependencies": {
+    "@elgato/streamdeck": "^3.0.8"
+  },
+  "devDependencies": {
+    "@elgato/cli": "^1.10.7",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

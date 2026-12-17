@@ -1,0 +1,122 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "SDKVersion": 3,
+  "UUID": "com.angelwreck.chaosqueue",
+  "Name": "ChaosQueue",
+  "Version": "1.0.0.0",
+  "Author": "Angelwreck Music",
+  "Description": "Run the ChaosQueue song queue from a Stream Deck: Previous, Play, Next and Kill Video keys, and a Now Playing / Up Next infobar for Stream Deck Neo.",
+  "Category": "ChaosQueue",
+  "CategoryIcon": "imgs/category",
+  "Icon": "imgs/plugin",
+  "CodePath": "bin/plugin.js",
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "7.6"
+  },
+  "PropertyInspectorPath": "ui/settings.html",
+  "Actions": [
+    {
+      "UUID": "com.angelwreck.chaosqueue.previous",
+      "Name": "Previous track",
+      "Tooltip": "Go back one song: the song on air returns to the queue and the last played song goes on air again.",
+      "Icon": "imgs/actions/previous-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "imgs/actions/previous",
+          "ShowTitle": false
+        },
+        {
+          "Image": "imgs/actions/previous-off",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.angelwreck.chaosqueue.play",
+      "Name": "Play (open link)",
+      "Tooltip": "Open the link of the song on air in this computer's browser. Songs with a flashing-lights warning must be opened from the operator console.",
+      "Icon": "imgs/actions/play-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "imgs/actions/play",
+          "ShowTitle": false
+        },
+        {
+          "Image": "imgs/actions/play-off",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.angelwreck.chaosqueue.next",
+      "Name": "Next track",
+      "Tooltip": "Put the next song on air. Refuses, and changes nothing, if the next song has a flashing-lights warning.",
+      "Icon": "imgs/actions/next-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "imgs/actions/next",
+          "ShowTitle": false
+        },
+        {
+          "Image": "imgs/actions/next-off",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.angelwreck.chaosqueue.kill",
+      "Name": "Kill Video",
+      "Tooltip": "Emergency: hide submitted video from the broadcast at once. Audio keeps playing.",
+      "Icon": "imgs/actions/kill-icon",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "imgs/actions/kill",
+          "ShowTitle": false
+        },
+        {
+          "Image": "imgs/actions/kill",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.angelwreck.chaosqueue.infobar",
+      "Name": "Now playing infobar",
+      "Tooltip": "Stream Deck Neo infobar: what is on air and what is up next. Plain text, no scrolling or flashing.",
+      "Icon": "imgs/actions/infobar-icon",
+      "Controllers": [
+        "Neo"
+      ],
+      "States": [
+        {
+          "Image": "imgs/actions/infobar"
+        }
+      ]
+    }
+  ]
+}

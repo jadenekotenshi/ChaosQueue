@@ -154,3 +154,11 @@ controls, settings, prices, user changes, shows, ChaosShield, password changes, 
 playback and opening a song's link. Passwords are never recorded. Plain page views, public submissions, payments and the
 webhook are not staff actions and are not in it. A test fails if a new state-changing route is added without a label in
 `app/audit.py`. Kept 365 days, at most 100,000 entries. Both pages are administrator-only and local-network-only.
+
+## Stream Deck (keys and Stream Deck Neo infobar)
+A small plugin in `streamdeck-plugin/` gives a Stream Deck **Previous**, **Play** (opens the on-air link in that Mac's
+browser), **Next** and **Kill Video** keys, plus a **Now Playing / Up Next** infobar for the Stream Deck Neo
+(Stream Deck software 7.6 or newer). It talks to a token-protected API on the server (`/deck/*`, off until
+`DECK_API_TOKEN` is set, never available through Cloudflare). A song with a flashing-lights warning is never started
+from a key: the key refuses and the infobar says "use console". The infobar is static text, with no scrolling or
+flashing. Setup, safety design and troubleshooting: [docs/STREAM_DECK.md](docs/STREAM_DECK.md).

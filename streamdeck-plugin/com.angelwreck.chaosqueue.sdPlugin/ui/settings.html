@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ChaosQueue</title>
+<style>
+  body { font: 13px -apple-system, system-ui, sans-serif; color: #d8d8d8; background: #2d2d2d; margin: 0; padding: 12px 14px; }
+  label { display: block; margin: 10px 0 4px; color: #b0b0b0; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; color: #fff; background: #1e1e1e; border: 1px solid #555; border-radius: 4px; font: inherit; }
+  .buttons { margin-top: 12px; display: flex; gap: 8px; }
+  button { padding: 6px 12px; color: #fff; background: #4a4a4a; border: 1px solid #666; border-radius: 4px; font: inherit; cursor: pointer; }
+  button:hover { background: #5a5a5a; }
+  #msg { margin-top: 12px; min-height: 18px; }
+  #msg.ok { color: #7ee2a8; }
+  #msg.bad { color: #ffb454; }
+  p.hint { margin: 10px 0 0; color: #8c8c8c; font-size: 12px; line-height: 1.4; }
+</style>
+</head>
+<body>
+  <label for="base">Server address</label>
+  <input id="base" type="text" spellcheck="false" autocomplete="off" placeholder="http://127.0.0.1:8000">
+  <label for="token">Stream Deck token</label>
+  <input id="token" type="password" spellcheck="false" autocomplete="off">
+  <div class="buttons">
+    <button id="save" type="button">Save</button>
+    <button id="test" type="button">Test connection</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <p class="hint">The token is DECK_API_TOKEN from the ChaosQueue server's .env file. These settings are shared by all ChaosQueue keys on this Stream Deck.</p>
+  <script src="settings.js"></script>
+</body>
+</html>

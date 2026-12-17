@@ -7,3 +7,6 @@ __pycache__
 certs/
 *.key
 *.csr
+streamdeck-plugin/node_modules/
+streamdeck-plugin/dist/
+streamdeck-plugin/com.angelwreck.chaosqueue.sdPlugin/bin/

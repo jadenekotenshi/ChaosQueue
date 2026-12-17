@@ -68,7 +68,8 @@ work through the tunnel (operators so a co-host can run the queue remotely if so
 `OPERATOR_REMOTE_LOGIN=0` to keep them local-only). Administrator accounts are refused by the app for any request that
 came through Cloudflare, so users, prices, exports, refunds, shows, terms, the audit trail and ChaosShield settings stay
 LAN-only (see `docs/DEPLOY_LAN_HTTPS.md`). As belt and braces, also add a WAF **Block** rule for `/admin/users`,
-`/admin/export`, `/admin/shows`, `/admin/audit` and `/admin/logins`. A remote operator controls the queue, overlays and
+`/admin/export`, `/admin/shows`, `/admin/audit`, `/admin/logins` and `/deck/` (the Stream Deck API already refuses anything
+that carries Cloudflare headers). A remote operator controls the queue, overlays and
 ChaosShield playback, but **Play** opens a link in *their* browser, not the window captured on the Mac running OBS.
 
 **Recommended now that operators can sign in remotely: put staff behind Cloudflare Access (an extra login layer in
