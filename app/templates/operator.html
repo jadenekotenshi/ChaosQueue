@@ -65,6 +65,14 @@
 {% if now %}{{ row(now) }}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
 </ul>
 {% if upnext and upnext.warning %}<div class="warnbox big" role="alert"><strong>⚠ NEXT UP HAS A FLASHING LIGHTS WARNING:</strong> {{ upnext.title or 'Untitled' }}{% if upnext.warning_note %} — {{ upnext.warning_note }}{% endif %}</div>{% endif %}
+{% if show.state == 'ended' and show.payments_enabled %}
+<section class="card showsummary" aria-label="Show summary">
+  <h2>Show ended — paid options used</h2>
+  <p><strong>{{ totals.skips }}</strong> Skip{{ '' if totals.skips == 1 else 's' }} &nbsp;·&nbsp;
+     <strong>{{ totals.supers }}</strong> Super Skip{{ '' if totals.supers == 1 else 's' }}</p>
+  <small>Counts payments taken and not refunded in this show. Dollar amounts are in Stripe.</small>
+</section>
+{% endif %}
 {% if autostart_hold and not now and upnext %}<div class="notice" role="status"><strong>Ready when you are.</strong> Songs carried over from an earlier show are waiting. Press Next track, or click a song, to start the show.</div>{% endif %}
 <div class="transport" role="group" aria-label="Playback controls">
   <form method="post" action="/operator/previous"{% if prev and prev.warning %} data-confirm="The previous song has a FLASHING LIGHTS WARNING. Are you ready to play it again?"{% endif %}>
@@ -119,6 +127,15 @@
 </div>
 
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if show.payments_enabled and is_admin %}
+<form method="post" action="/admin/prices" class="limits-form" id="prices" aria-label="Skip prices">
+  <strong>Prices</strong>
+  <label>Skip $ <input name="skip_price" inputmode="decimal" value="{{ '%.2f' % (show.skip_price / 100) }}" aria-describedby="prices-help" required></label>
+  <label>Super Skip $ <input name="super_price" inputmode="decimal" value="{{ '%.2f' % (show.super_price / 100) }}" aria-describedby="prices-help" required></label>
+  <button class="txt">Save prices</button>
+  <small id="prices-help">For new submissions only; songs already submitted keep the price they paid. Between $1.00 and $500.00; a Super Skip can't cost less than a Skip. Administrators only.</small>
+</form>
+{% endif %}
 <form method="post" action="/admin/limits" class="limits-form" aria-label="Queue length limits">
   <strong>Queue limits</strong>
   <label>Free queue max <input type="number" name="free_max" min="0" max="10000" value="{{ show.free_max if show.free_max else 0 }}" aria-describedby="limits-help"></label>

@@ -1479,3 +1479,122 @@ def test_administrator_reset_also_signs_the_user_out_and_nav_links_exist():
     assert r.status_code in (200, 303)
     r = c.get("/admin", follow_redirects=False); assert r.status_code == 303 and "/login" in r.headers["location"]
     ok_login(client(PUBLIC), "pwmod4", "reset by the admin 99")
+
+
+# ------------------------------------------------- configurable Skip / Super Skip prices and end-of-show totals
+@pytest.fixture()
+def pclean(hclean, monkeypatch):
+    """Paid mode, default prices restored afterwards."""
+    monkeypatch.setattr(config, "PAYMENT_MODE", "mock")
+    monkeypatch.setattr(config, "SKIP_PRICE_CENTS", 700)
+    monkeypatch.setattr(config, "SUPER_SKIP_PRICE_CENTS", 1500)
+    monkeypatch.setitem(config.TIERS["skip"], "price", 700)
+    monkeypatch.setitem(config.TIERS["super"], "price", 1500)
+    yield
+    s = d.SessionLocal(); d.set_setting(s, "skip_price_cents", ""); d.set_setting(s, "super_price_cents", ""); s.close()
+
+
+def _prices(c, skip, sup):
+    return c.post("/admin/prices", data={"skip_price": skip, "super_price": sup}, headers=H, follow_redirects=False)
+
+
+def _price_now():
+    from app import queues
+    s = d.SessionLocal(); out = queues.prices(s); s.close(); return out
+
+
+def test_administrator_sets_prices_and_new_submissions_use_them(operator_user, pclean):
+    adm = client(LAN); ok_login(adm, "adm2")
+    html = adm.get("/operator").text
+    assert 'name="skip_price"' in html and 'value="7.00"' in html and 'value="15.00"' in html
+    r = _prices(adm, "$9.50", "20")
+    assert r.status_code == 303 and "error" not in r.headers["location"] and _price_now() == (950, 2000)
+    page = client(PUBLIC).get("/").text
+    assert "$9.50" in page and "$20.00" in page and "$7.00" not in page and "$15.00" not in page
+    sid = _song("priced at the time", tier="skip", status="pending")
+    s = d.SessionLocal(); sub = s.get(d.Submission, sid); sub.price_cents, sub.payment_status = 700, "paid"; s.commit(); s.close()
+    _prices(adm, "8", "16")
+    s = d.SessionLocal(); assert s.get(d.Submission, sid).price_cents == 700; s.close()        # earlier songs keep what they paid
+    _prices(adm, "", "")                                                                       # blank = back to the .env values
+    assert _price_now() == (700, 1500)
+
+
+def test_new_paid_submission_is_charged_the_configured_price(operator_user, pclean):
+    s = d.SessionLocal(); d.set_setting(s, "skip_price_cents", "950"); d.set_setting(s, "super_price_cents", "2000"); s.close()
+    c = client("198.51.100.77")
+    html = c.get("/").text
+    ver = html.split('name="terms_version" value="')[1].split('"')[0]
+    for tier, cents in (("skip", 950), ("super", 2000)):
+        r = c.post("/submit", headers=H, follow_redirects=False, data={
+            "name": "Pat", "email": "pat@example.com", "youtube_username": "patyt", "title": f"charged {tier}", "artist": "A",
+            "source_type": "link", "url": "https://example.com/x", "tier": tier, "agree": "yes", "terms_version": ver})
+        assert r.status_code == 303 and "/mock-pay/" in r.headers["location"], r.text[:300]
+        s = d.SessionLocal(); row = s.query(d.Submission).filter_by(title=f"charged {tier}").one()
+        assert row.price_cents == cents and row.payment_status == "pending"; s.close()
+        submit_limiter.hits.clear()
+
+
+def test_price_validation_and_permissions(operator_user, pclean):
+    adm = client(LAN); ok_login(adm, "adm2")
+    for skip, sup, msg in (("abc", "15", "amount in dollars"), ("0.50", "15", "between $1.00"), ("7", "9999", "between $1.00"),
+                           ("7.555", "15", "two decimal"), ("-3", "15", "between"), ("nan", "15", "amount"), ("Infinity", "15", "amount"), ("1e400", "15", "between"), ("", "-Infinity", "amount"), ("20", "10", "Super Skip should not cost less"),
+                           ("", "5", "Super Skip should not cost less")):
+        r = _prices(adm, skip, sup)
+        loc = r.headers["location"]; assert r.status_code == 303 and "error=" in loc, (skip, sup, loc)
+        from urllib.parse import unquote
+        assert msg in unquote(loc), (skip, sup, loc)
+        assert _price_now() == (700, 1500)                                                     # nothing changed
+    for who in ("mod1",):
+        c = client(PUBLIC); ok_login(c, who)
+        assert _prices(c, "5", "10").status_code in (303, 401, 403) and _price_now() == (700, 1500)
+    assert 'name="skip_price"' not in op_login().get("/operator").text                         # operators don't see the money controls
+    r = op_login().post("/admin/prices", data={"skip_price": "1", "super_price": "2"}, headers=H, follow_redirects=False)
+    assert r.status_code in (303, 401, 403) and _price_now() == (700, 1500)
+    anon = client(PUBLIC).post("/admin/prices", data={"skip_price": "1", "super_price": "2"}, headers=H, follow_redirects=False)
+    assert anon.status_code in (303, 401, 403) and (anon.status_code != 303 or "/login" in anon.headers["location"])
+    cross = adm.post("/admin/prices", data={"skip_price": "1", "super_price": "2"}, headers={"origin": "https://evil.example"})
+    assert cross.status_code == 403 and _price_now() == (700, 1500)
+
+
+def test_a_bad_stored_price_never_underprices(operator_user, pclean):
+    s = d.SessionLocal(); d.set_setting(s, "skip_price_cents", "1"); d.set_setting(s, "super_price_cents", "junk"); s.close()
+    assert _price_now() == (700, 1500)                                                         # out-of-range / garbage -> .env default
+
+
+def test_free_only_mode_hides_the_price_form(operator_user, pclean, monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_MODE", "off")
+    adm = client(LAN); ok_login(adm, "adm2")
+    assert 'name="skip_price"' not in adm.get("/operator").text
+
+
+def test_ended_show_displays_skip_and_super_skip_totals(operator_user, pclean):
+    o = op_login()
+    def paid(title, tier, pay="paid"):
+        i = _song(title, tier=tier, status="approved")
+        s = d.SessionLocal(); r = s.get(d.Submission, i); r.price_cents, r.payment_status = (700 if tier == "skip" else 1500), pay; s.commit(); s.close()
+        return i
+    paid("s1", "skip"); paid("s2", "skip"); paid("x1", "super"); paid("refunded one", "skip", "refunded"); paid("unpaid", "super", "pending")
+    _song("a free one")
+    assert "Show ended" not in o.get("/operator").text                                          # only once the show has ended
+    o.post("/admin/settings", data={"action": "end"}, headers=H)
+    html = o.get("/operator").text
+    assert "Show ended" in html and "<strong>2</strong> Skips" in html and "<strong>1</strong> Super Skip" in html
+    assert "$" not in html.split("Show summary")[1].split("</section>")[0].replace("Dollar amounts are in Stripe.", "")   # counts only, no dollars
+    adm = _admin(); row = adm.get("/admin/shows").text
+    assert "<td>2</td>\n  <td>1</td>" in row                                                    # Skips / Super Skips columns
+    sid = d.SessionLocal().query(d.Show).order_by(d.Show.id.desc()).first().id
+    assert "<strong>2</strong> Skips" in adm.get(f"/admin/shows/{sid}").text
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "open"); s.close()
+
+
+def test_totals_are_per_show_and_hidden_in_free_only_mode(operator_user, pclean, monkeypatch):
+    from app import queues
+    i = _song("old show skip", tier="skip")
+    s = d.SessionLocal(); r = s.get(d.Submission, i); r.price_cents, r.payment_status = 700, "paid"; s.commit()
+    old = r.show_id; assert queues.skip_totals(s) == {"skips": 1, "supers": 0}; s.close()
+    op_login().post("/admin/shows/new", data={"name": "Next"}, headers=H)
+    s = d.SessionLocal(); assert queues.skip_totals(s) == {"skips": 0, "supers": 0} and queues.skip_totals(s, old) == {"skips": 1, "supers": 0}; s.close()
+    op_login().post("/admin/settings", data={"action": "end"}, headers=H)
+    monkeypatch.setattr(config, "PAYMENT_MODE", "off")
+    assert "Show ended" not in op_login().get("/operator").text
+    s = d.SessionLocal(); d.set_setting(s, "queue_state", "open"); s.close()

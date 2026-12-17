@@ -157,3 +157,6 @@ form.pwform{max-width:28rem}
 form.pwform label{display:block;margin-bottom:.8rem}
 form.pwform input{width:100%;box-sizing:border-box}
 form.pwform input[readonly]{opacity:.7}
+
+.showsummary{border:1px solid #5a3d85;max-width:34rem}
+.showsummary p{font-size:1.3rem;margin:.3rem 0}

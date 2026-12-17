@@ -119,8 +119,14 @@ def summaries(db: Session) -> list[dict]:
     for sid, status, n in db.execute(select(Submission.show_id, Submission.status, func.count())
                                      .group_by(Submission.show_id, Submission.status)):
         counts.setdefault(sid, {})[status] = n
+    paid: dict = {}
+    for sid, tier, n in db.execute(select(Submission.show_id, Submission.tier, func.count()).where(
+            Submission.payment_status == "paid", Submission.tier.in_(("skip", "super")))
+            .group_by(Submission.show_id, Submission.tier)):
+        paid.setdefault(sid, {})[tier] = n
     out = []
     for sh in db.scalars(select(Show).order_by(Show.id.desc())):
         c = counts.get(sh.id, {})
-        out.append({"show": sh, "current": sh.ended_at is None, "total": sum(c.values()), "counts": c})
+        out.append({"show": sh, "current": sh.ended_at is None, "total": sum(c.values()), "counts": c,
+                    "skips": paid.get(sh.id, {}).get("skip", 0), "supers": paid.get(sh.id, {}).get("super", 0)})
     return out

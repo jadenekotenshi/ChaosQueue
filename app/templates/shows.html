@@ -9,7 +9,7 @@
   <button class="txt">New show</button>
 </form>
 <table class="t">
-<tr><th>Show</th><th>Started</th><th>Ended</th><th>Submissions</th><th>Left in queue</th><th>Actions</th></tr>
+<tr><th>Show</th><th>Started</th><th>Ended</th><th>Submissions</th><th>Skips</th><th>Super Skips</th><th>Left in queue</th><th>Actions</th></tr>
 {% for r in rows %}
 <tr>
   <td><a href="/admin/shows/{{ r.show.id }}">{{ r.show.name }}</a>{% if r.current %} <strong>(current)</strong>{% endif %}
@@ -18,6 +18,8 @@
   <td>{{ r.show.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
   <td>{{ r.show.ended_at.strftime('%Y-%m-%d %H:%M') if r.show.ended_at else '' }}</td>
   <td>{{ r.total }}</td>
+  <td>{{ r.skips }}</td>
+  <td>{{ r.supers }}</td>
   <td>{{ (r.counts.get('pending', 0) + r.counts.get('approved', 0) + r.counts.get('needs_edit', 0)) }}</td>
   <td>
     {% if not r.current %}<form method="post" action="/admin/shows/{{ r.show.id }}/recall" class="inline-form"

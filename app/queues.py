@@ -209,6 +209,65 @@ def limits(db: Session) -> tuple[int, int]:
     return val("free_max", config.FREE_QUEUE_MAX), val("max_queue", config.MAX_QUEUE_LENGTH)
 
 
+MIN_PRICE_CENTS, MAX_PRICE_CENTS = 100, 50000        # $1.00 - $500.00 (Stripe's own minimum is lower)
+
+
+def prices(db: Session) -> tuple[int, int]:
+    """(Skip, Super Skip) prices in cents: the administrator's setting, else the SKIP_PRICE_CENTS / SUPER_SKIP_PRICE_CENTS
+    value from .env. A stored value outside the allowed range is ignored, so a bad setting can never underprice a song."""
+    def val(key: str, default: int) -> int:
+        raw = get_setting(db, key)
+        try:
+            v = int(raw)
+        except (TypeError, ValueError):
+            return default
+        return v if MIN_PRICE_CENTS <= v <= MAX_PRICE_CENTS else default
+    return val("skip_price_cents", config.SKIP_PRICE_CENTS), val("super_price_cents", config.SUPER_SKIP_PRICE_CENTS)
+
+
+def tiers(db: Session) -> dict:
+    """The queue options with today's prices (config.TIERS holds only the labels, ranks and the .env default prices)."""
+    skip, sup = prices(db)
+    out = {k: dict(v) for k, v in config.TIERS.items()}
+    out["skip"]["price"], out["super"]["price"] = skip, sup
+    return out
+
+
+def available_tiers(db: Session) -> dict:
+    t = tiers(db)
+    return {k: v for k, v in t.items() if k == "free"} if config.PAYMENT_MODE == "off" else t
+
+
+def parse_price(text: str, what: str) -> int:
+    """'7', '7.5', '$7.50' -> cents. Raises ValueError with a message for the form."""
+    from decimal import Decimal, InvalidOperation
+    raw = (text or "").strip().lstrip("$").strip()
+    try:
+        amount = Decimal(raw)
+    except InvalidOperation:
+        raise ValueError(f"{what} must be an amount in dollars, such as 7 or 7.50.") from None
+    if not amount.is_finite():
+        raise ValueError(f"{what} must be an amount in dollars, such as 7 or 7.50.")
+    cents = amount * 100
+    if cents != cents.to_integral_value():
+        raise ValueError(f"{what} can have at most two decimal places.")
+    cents = int(cents)
+    if not MIN_PRICE_CENTS <= cents <= MAX_PRICE_CENTS:
+        raise ValueError(f"{what} must be between ${MIN_PRICE_CENTS / 100:.2f} and ${MAX_PRICE_CENTS / 100:.2f}.")
+    return cents
+
+
+def skip_totals(db: Session, show_id: int | None = None) -> dict:
+    """How many Skips and Super Skips were paid for in a show (default: the current one). Counts payments that
+    were taken and not refunded, whatever happened to the song, so the numbers line up with Stripe."""
+    from sqlalchemy import func
+    sid = show_id if show_id is not None else shows.current_id(db)
+    rows = dict(db.execute(select(Submission.tier, func.count()).where(
+        Submission.show_id == sid, Submission.payment_status == "paid", Submission.tier.in_(("skip", "super")))
+        .group_by(Submission.tier)).all())
+    return {"skips": rows.get("skip", 0), "supers": rows.get("super", 0)}
+
+
 def show_state(db: Session) -> dict:
     free_max, total_max = limits(db)
     free_used, total_used = slots_used(db, True), slots_used(db)
@@ -229,4 +288,5 @@ def show_state(db: Session) -> dict:
         "free_order": get_setting(db, "free_order"),   # fifo | random
         "free_max": free_max, "free_used": free_used, "free_full": free_full,
         "total_max": total_max, "total_used": total_used, "total_full": total_full,
+        "skip_price": prices(db)[0], "super_price": prices(db)[1],
     }

@@ -368,7 +368,7 @@ def remove_file(name: str) -> None:
 def _submit_page(request, db, error=None, form=None, status=200):
     return templates.TemplateResponse(
         request, "submit.html",
-        {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": config.available_tiers(),
+        {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": queues.available_tiers(db),
          **_terms_ctx(db)},
         status_code=status)
 
@@ -413,9 +413,9 @@ async def submit(
     try:
         if show["state"] != "open":
             raise ValueError("Submissions are closed right now.")
-        if tier not in config.TIERS:
+        if tier not in config.TIERS:           # (labels only: prices come from queues.tiers)
             raise ValueError("Please choose a queue option.")
-        if tier not in config.available_tiers():
+        if tier not in queues.available_tiers(db):
             raise ValueError("Skip and Priority Skip are not available yet. Please choose the free queue.")
         if show["total_full"]:
             raise ValueError("The queue is full right now, so no new songs are being accepted. "
@@ -437,7 +437,7 @@ async def submit(
     except ValueError as e:
         return _submit_page(request, db, str(e), form, 400)
 
-    price = config.TIERS[tier]["price"]
+    price = queues.tiers(db)[tier]["price"]
     sub = Submission(
         submitter_name=name.strip()[:120],
         submitter_email=email.strip()[:254],
@@ -886,7 +886,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
     rows = shield_rows(db, paid + free + ([now] if now else []))
     return templates.TemplateResponse(request, "operator.html", {
         "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
-        "show": queues.show_state(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
+        "show": queues.show_state(db), "totals": queues.skip_totals(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
         "held": queues.held_here(db), "held_total": shows.held_count(db), "autostart_hold": queues.autostart_held(db),
         "link_playback": queues.link_playback_allowed(db),
@@ -1159,6 +1159,27 @@ def set_limits(free_max: str = Form(""), max_queue: str = Form(""), db: Session 
     return RedirectResponse("/operator#controls", status_code=303)
 
 
+@app.post("/admin/prices")
+def set_prices(skip_price: str = Form(""), super_price: str = Form(""), db: Session = Depends(get_db),
+               me=Depends(require_admin)):
+    """What Skip and Super Skip cost for NEW submissions (administrators only: it is money). Songs already submitted keep
+    the price they were charged. A blank field goes back to the .env value."""
+    from urllib.parse import quote
+    try:
+        skip = queues.parse_price(skip_price, "The Skip price") if skip_price.strip() else None
+        sup = queues.parse_price(super_price, "The Super Skip price") if super_price.strip() else None
+        eff_skip = skip if skip is not None else config.SKIP_PRICE_CENTS
+        eff_sup = sup if sup is not None else config.SUPER_SKIP_PRICE_CENTS
+        if eff_sup < eff_skip:
+            raise ValueError("A Super Skip should not cost less than a Skip.")
+    except ValueError as e:
+        return RedirectResponse(f"/operator?error={quote(str(e))}#prices", status_code=303)
+    set_setting(db, "skip_price_cents", "" if skip is None else str(skip))
+    set_setting(db, "super_price_cents", "" if sup is None else str(sup))
+    log.warning("%s set prices: Skip %s, Super Skip %s", me.username, eff_skip, eff_sup)
+    return RedirectResponse("/operator?msg=" + quote("Prices saved. They apply to new submissions.") + "#prices", status_code=303)
+
+
 def _shuffle_ago(db: Session) -> int | None:
     """Seconds since the free queue was last reshuffled (None if never)."""
     raw = get_setting(db, "last_shuffle")
@@ -1275,7 +1296,7 @@ def show_detail(show_id: int, request: Request, db: Session = Depends(get_db), m
         raise HTTPException(404)
     subs = list(db.scalars(select(Submission).where(Submission.show_id == show_id).order_by(Submission.id)))
     return templates.TemplateResponse(request, "show_detail.html", {
-        "sh": sh, "subs": subs, "current": sh.ended_at is None, "me": me, "is_admin": True})
+        "sh": sh, "subs": subs, "totals": queues.skip_totals(db, show_id), "current": sh.ended_at is None, "me": me, "is_admin": True})
 
 
 # ================================================================ ChaosShield

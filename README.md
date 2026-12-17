@@ -129,3 +129,11 @@ held from: approved songs stay approved (and keep their place ahead of songs app
 songs held while awaiting moderation return to moderation. Carried songs show a "carried over" badge, the submitter's
 page says the song is held, and the exports have a "Carried over from show" column. The song on air, played songs
 and unpaid checkouts cannot be held. Only held songs move; everything else stays in the show it was submitted to.
+
+## Skip prices and end-of-show totals
+An administrator sets what Skip and Super Skip cost on the operator console (**Prices**, between $1.00 and $500.00;
+a Super Skip can't cost less than a Skip). Prices apply to new submissions; songs already submitted keep what they
+paid, and blank fields go back to `SKIP_PRICE_CENTS` / `SUPER_SKIP_PRICE_CENTS` in `.env`. When a show is ended the
+operator console shows how many Skips and Super Skips were paid for in it (payments taken and not refunded, so the
+numbers line up with Stripe, where the dollar amounts live). The Shows page and each show's page list the same totals
+for every saved show.
