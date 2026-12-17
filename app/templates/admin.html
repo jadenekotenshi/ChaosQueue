@@ -51,6 +51,26 @@
   <div class="actions">{{ caller() }}</div>
 </li>
 {% endmacro %}
+{% macro placeform(s) %}
+{# Where the song sits: free songs can be moved into the paid queue; every queued song can be given a new place in its own queue #}
+{% if s.tier == 'free' and show.payments_enabled %}
+<form method="post" action="/admin/{{ s.id }}/promote" class="rmform promoteform"
+    data-confirm="Move &ldquo;{{ s.title or 'Untitled' }}&rdquo; into the paid queue? It plays ahead of the free queue, at the position you typed (empty = end of the paid queue). Nothing is charged.">
+  <input type="hidden" name="back_to" value="/admin">
+  <label class="srlabel" for="pp{{ s.id }}">Position in the paid queue</label>
+  <input id="pp{{ s.id }}" class="posinput" name="position" type="number" min="1" max="999" inputmode="numeric" placeholder="end"
+    title="Position in the paid queue: 1 = next up. Leave empty for the end of the paid queue.">
+  <button class="txt promotebtn" title="Move this song from the free queue into the paid queue at that position. Nothing is charged.">To paid</button></form>
+{% endif %}
+{% if not (s.tier == 'free' and show.free_order == 'random') %}
+<form method="post" action="/admin/{{ s.id }}/position" class="rmform promoteform">
+  <input type="hidden" name="back_to" value="/admin">
+  <label class="srlabel" for="pq{{ s.id }}">New position in this queue</label>
+  <input id="pq{{ s.id }}" class="posinput" name="position" type="number" min="1" max="999" inputmode="numeric" placeholder="end"
+    title="New place in this queue: 1 = next up. Leave empty for the end.">
+  <button class="txt" title="Change this song's place in its own queue (a Skip can't pass a Priority Skip).">Move</button></form>
+{% endif %}
+{% endmacro %}
 {% macro modform(s, label='Reason / message') %}
 <form method="post">
   {% if s.user_id %}<button class="txt" formaction="/admin/{{ s.id }}/send-back" title="Send back to the submitter to edit">Send back</button>{% endif %}
@@ -67,6 +87,8 @@
 {% block body %}
 <div class="bar">
   <h1 class="banner big"><img src="/static/img/chaoscontrol.png" alt="ChaosControl — moderator"></h1>
+  {% if ok %}<p class="notice okmsg" role="status">{{ ok }}</p>{% endif %}
+  {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
   <a href="/overlay" target="_blank">OBS overlay</a>
   <small>Signed in as {{ me.username }} ({{ me.role }})</small> <form method="post" action="/logout" class="inline-form"><button class="imgbtn small" title="Log out"><img src="/static/img/log_out.png" alt="Log out"></button></form>
   <a class="pill" href="/account/password">Change password</a>
@@ -143,10 +165,10 @@
 <ul class="list">{% for s in refunds %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/refund"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endcall %}{% endfor %}</ul>{% endif %}
 
 <h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
-<ol class="list">{% for s in paid %}{% call item(s) %}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<ol class="list">{% for s in paid %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
 <h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
-<ol class="list">{% for s in free %}{% call item(s) %}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+<ol class="list">{% for s in free %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
 <h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2>
 {% if is_admin %}<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a> <small>(this show)</small> · <a href="/admin/export.csv?show=all">CSV all shows</a> · <a href="/admin/export.xlsx?show=all">XLSX all</a> · <a href="/admin/export.ods?show=all">ODS all</a> · <a href="/admin/users">Users</a></p>{% endif %}

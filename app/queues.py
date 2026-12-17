@@ -67,6 +67,51 @@ def unpromote(sub: Submission) -> None:
     queue (edited, sent back, rejected, removed): nobody paid for it, and it has to be approved afresh."""
     if sub.promoted_by:
         sub.tier, sub.queue_ts, sub.promoted_by, sub.promoted_at = "free", None, "", None
+    else:
+        sub.queue_ts = None                     # a hand-placed position is lost when the song leaves the queue
+
+
+def _slot_ts(peers: list[Submission], pos: int) -> float:
+    """A sort time that puts a song at 1-based `pos` among `peers` (the other songs of its queue, in play order).
+    If two neighbours are almost tied, the whole group is spaced out again first (keeping its order)."""
+    n = len(peers)
+    prev = peers[pos - 2] if pos >= 2 else None
+    nxt = peers[pos - 1] if pos - 1 < n else None
+    lo = _sort_ts(prev) if prev is not None else None
+    hi = _sort_ts(nxt) if nxt is not None else None
+    if lo is not None and hi is not None and hi - lo < _MIN_GAP:
+        base = _sort_ts(peers[0])
+        for i, x in enumerate(peers):
+            x.queue_ts = base + i * 0.01
+        lo, hi = _sort_ts(prev), _sort_ts(nxt)
+    if lo is not None and hi is not None:
+        return (lo + hi) / 2
+    if lo is not None:
+        return lo + PROMOTE_STEP
+    if hi is not None:
+        return hi - PROMOTE_STEP
+    return _ts(utcnow())
+
+
+def move_in_queue(db: Session, sub: Submission, position: int | None) -> tuple[bool, str]:
+    """Change an approved song's place within its OWN queue: 1 = next to play, empty/beyond the end = last. A free song
+    moves among the free songs (only while the free queue is first-come); a paid song moves among songs of the same
+    kind (a Skip can't pass a Priority Skip, because that is what was paid for). Returns (ok, message)."""
+    if sub.status != "approved" or sub.show_id != shows.current_id(db):
+        return False, "Only a song waiting in tonight's queue can be moved."
+    if sub.tier == "free" and get_setting(db, "free_order") == "random":
+        return False, "The free queue is in random order, so its songs have no fixed place. Switch it to first-come to place songs."
+    peers = [x for x in _approved(db) if x.tier == sub.tier and x.id != sub.id]
+    n = len(peers)
+    pos = n + 1 if position is None or position > n + 1 else max(1, position)
+    name = {"free": "the free queue", "skip": "the Skip songs", "super": "the Priority Skip songs"}[sub.tier]
+    if n == 0:
+        return True, f"\u201c{sub.title or 'Untitled'}\u201d is the only song in {name}."
+    sub.queue_ts = _slot_ts(peers, pos)
+    sub.updated_at = utcnow()
+    db.commit()
+    where = f"the end of {name}" if pos == n + 1 else f"position {pos} of {name}"
+    return True, f"Moved \u201c{sub.title or 'Untitled'}\u201d to {where}."
 
 
 def promote_to_paid(db: Session, sub: Submission, position: int | None, who: str) -> tuple[bool, str]:

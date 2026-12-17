@@ -1186,8 +1186,8 @@ def users_delete(uid: int, db: Session = Depends(get_db), me=Depends(require_adm
 
 
 @app.get("/admin", dependencies=[Depends(require_mod)])
-def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
-    ctx = {"me": me, "is_admin": me.role == "administrator", "can_operate": me.role in accounts.OPERATE_ROLES,
+def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod), ok: str = "", error: str = ""):
+    ctx = {"ok": ok[:200], "error": error[:200], "me": me, "is_admin": me.role == "administrator", "can_operate": me.role in accounts.OPERATE_ROLES,
            "cur_show": shows.current(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
@@ -1345,24 +1345,53 @@ def remove_from_queue(sub_id: int, reason: str = Form(""), back_to: str = Form("
     return _staff_back(back_to)
 
 
-@app.post("/operator/{sub_id}/promote")
-def promote_to_paid_queue(sub_id: int, request: Request, position: str = Form(""), back_to: str = Form(""),
-                          db: Session = Depends(get_db), me=Depends(require_operator)):
-    """Operators and administrators: move an approved free song into the paid queue at any position (blank = the end).
-    Nothing is charged and no skip alert is shown; the song is marked as moved by whoever did it."""
-    raw = position.strip()
+def _parse_position(raw: str) -> tuple[int | None, str]:
+    """(position, error): blank = the end of the queue; whole numbers only; absurd values are clamped."""
+    raw = (raw or "").strip()
     if raw and not raw.lstrip("-").isdigit():
-        return _op_back("Position must be a whole number (1 = next up), or empty for the end.", back_to)
+        return None, "Position must be a whole number (1 = next up), or empty for the end."
     pos = int(raw) if raw else None
     if pos is not None and abs(pos) > 100000:
         pos = 100000
+    return pos, ""
+
+
+def _console_back(back_to: str, text: str, ok: bool) -> RedirectResponse:
+    """Back to the console the click came from, with a message (only these two pages, never anywhere else)."""
+    dest = back_to if back_to in ("/admin", "/operator") else "/operator"
+    return RedirectResponse(f"{dest}?{'ok' if ok else 'error'}={quote(text)}", status_code=303)
+
+
+@app.post("/operator/{sub_id}/promote")
+@app.post("/admin/{sub_id}/promote")
+def promote_to_paid_queue(sub_id: int, request: Request, position: str = Form(""), back_to: str = Form(""),
+                          db: Session = Depends(get_db), me=Depends(require_staff)):
+    """Moderators, operators and administrators: move an approved free song into the paid queue at any position (blank
+    = the end). Nothing is charged and no skip alert is shown; the song is marked as moved by whoever did it."""
+    pos, bad = _parse_position(position)
+    if bad:
+        return _console_back(back_to, bad, False)
     sub = get_sub(db, sub_id)
     ok, message = queues.promote_to_paid(db, sub, pos, me.username)
     audit_detail(request, f"position {pos if pos else 'end'}, now {sub.tier}" if ok else message)
-    if not ok:
-        return _op_back(message, back_to)
-    log.info("%s moved submission %s into the paid queue (%s)", me.username, sub.id, message)
-    return RedirectResponse("/operator?ok=" + quote(message), status_code=303)
+    if ok:
+        log.info("%s moved submission %s into the paid queue (%s)", me.username, sub.id, message)
+    return _console_back(back_to, message, ok)
+
+
+@app.post("/admin/{sub_id}/position")
+def change_position(sub_id: int, request: Request, position: str = Form(""), back_to: str = Form(""),
+                    db: Session = Depends(get_db), me=Depends(require_staff)):
+    """Change where a queued song sits within its own queue (1 = next up, blank = the end)."""
+    pos, bad = _parse_position(position)
+    if bad:
+        return _console_back(back_to, bad, False)
+    sub = get_sub(db, sub_id)
+    ok, message = queues.move_in_queue(db, sub, pos)
+    audit_detail(request, f"to position {pos if pos else 'end'} of its queue" if ok else message)
+    if ok:
+        log.info("%s moved submission %s within its queue (%s)", me.username, sub.id, message)
+    return _console_back(back_to, message, ok)
 
 
 HOLDABLE = ("pending", "approved", "needs_edit")

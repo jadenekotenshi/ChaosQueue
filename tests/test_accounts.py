@@ -2244,12 +2244,12 @@ def test_next_plays_the_moved_song_before_the_free_queue(operator_user, mclean):
     assert _status(i["F3"]) == "playing"
 
 
-def test_only_operators_and_administrators_can_move_songs(operator_user, mclean):
+def test_only_staff_can_move_songs(operator_user, mclean):
     i = _lineup()
     assert _promote(client(LAN), i["F1"], "1").status_code in (303, 401, 403) and _full(i["F1"])["tier"] == "free"      # not signed in
     mod = _mod()
-    assert _promote(mod, i["F1"], "1").status_code == 403 and _full(i["F1"])["tier"] == "free"                           # a moderator may not
-    assert _promote(_admin(), i["F1"], "1").status_code == 303 and _full(i["F1"])["by"] == "adm2"                      # an administrator may
+    assert _promote(mod, i["F1"], "1").status_code == 303 and _full(i["F1"])["by"] == "mod1"                           # a moderator may now
+    assert _promote(_admin(), i["F4"] if "F4" in i else i["F3"], "1").status_code == 303                                 # an administrator may
     o = op_login(); assert _promote(o, i["F2"], "1").status_code == 303
     assert client(LAN).post(f"/operator/{i['F3']}/promote", data={"position": "1"}).status_code == 403                  # CSRF check applies
     pub = client(PUBLIC); ok_login(pub, "op1", password=PW + "!", headers=CF)                                          # a remote operator may too
@@ -2262,7 +2262,7 @@ def test_only_approved_free_songs_in_tonights_show_can_be_moved(operator_user, m
     pending, paid, onair, played = _song("p", status="pending"), _song("k", tier="skip"), _song("o", status="playing"), _song("d", status="played")
     for sid in (pending, paid, onair, played):
         r = _promote(o, sid, "1")
-        assert r.status_code == 303 and "msg=" in r.headers["location"], sid
+        assert r.status_code == 303 and "error=" in r.headers["location"], sid
         assert _full(sid)["by"] == ""
     s = d.SessionLocal(); other = shows.new_show(s, "Another"); s.close()
     assert _promote(o, _song("x", show_id=1), "1").status_code == 303
@@ -2273,7 +2273,7 @@ def test_bad_position_text_is_refused_with_a_message(operator_user, mclean):
     i = _lineup(); o = op_login()
     for bad in ("abc", "1.5", "1e3", " one "):
         r = _promote(o, i["F1"], bad)
-        assert r.status_code == 303 and "msg=" in r.headers["location"] and _full(i["F1"])["tier"] == "free", bad
+        assert r.status_code == 303 and "error=" in r.headers["location"] and _full(i["F1"])["tier"] == "free", bad
     page = o.get(_promote(o, i["F1"], "x").headers["location"]).text
     assert "Position must be a whole number" in page
 
@@ -2294,7 +2294,7 @@ def test_the_console_shows_the_control_on_free_rows_only_and_a_moved_up_badge(op
     _promote(o, i["F1"], "1")
     html = o.get("/operator").text
     assert html.count('class="rmform promoteform"') == 2 and "moved up" in html and "Moved into the paid queue by op1" in html
-    assert "promoteform" not in _mod().get("/admin").text                                              # moderators never see it
+    assert "promoteform" in _mod().get("/admin").text                                                  # the moderator console has it too
 
 
 def test_a_moved_song_goes_back_to_free_when_it_leaves_the_queue(operator_user, mclean):
@@ -2343,3 +2343,76 @@ def test_carrying_a_moved_song_to_the_next_show_keeps_its_place(operator_user, m
         assert adm.post(f"/admin/{i[name]}/hold", data={"back_to": "/admin"}, headers=H, follow_redirects=False).status_code == 303
     assert adm.post("/admin/shows/new", data={"name": "Next"}, headers=H, follow_redirects=False).status_code == 303
     assert _paid_titles() == ["S1", "F1", "K1", "K2"]
+
+
+# ------------------------------------------------ moderator console: move to paid / change position
+
+def _order():
+    s = d.SessionLocal()
+    try:
+        from app import queues
+        return [x.title for x in queues.upcoming(s)]
+    finally:
+        s.close()
+
+
+from urllib.parse import unquote
+
+
+def _pos(c, sid, position="", **kw):
+    return c.post(f"/admin/{sid}/position", data={"position": position, "back_to": "/admin", **kw}, headers=H, follow_redirects=False)
+
+
+def test_moderators_can_move_a_free_song_to_the_paid_queue_from_their_console(operator_user, mclean):
+    i = _lineup(); m = _mod()
+    r = m.post(f"/admin/{i['F2']}/promote", data={"position": "1", "back_to": "/admin"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin?ok=")
+    assert _order()[:2] == ["F2", "S1"] or _order()[0] == "F2" or _order()[1] == "F2"             # it is in the paid queue now
+    assert _full(i["F2"])["tier"] in ("skip", "super") and _full(i["F2"])["by"] == "mod1" and _full(i["F2"])["price"] == 0
+    html = m.get("/admin").text
+    assert "Moved" in m.get(r.headers["location"]).text and html.count('class="rmform promoteform"') >= 3
+    # the old operator route works for a moderator too, and bad input comes back as a message on the same page
+    bad = m.post(f"/admin/{i['F3']}/promote", data={"position": "abc", "back_to": "/admin"}, headers=H, follow_redirects=False)
+    assert bad.headers["location"].startswith("/admin?error=") and _full(i["F3"])["tier"] == "free"
+
+
+def test_a_song_can_be_given_a_new_place_in_its_own_queue(operator_user, mclean):
+    i = _lineup(); m = _mod()
+    assert _pos(m, i["F3"], "1").headers["location"].startswith("/admin?ok=")
+    assert [t for t in _order() if t.startswith("F")] == ["F3", "F1", "F2"]
+    assert _pos(m, i["F3"], "").headers["location"].startswith("/admin?ok=")                       # blank = the end
+    assert [t for t in _order() if t.startswith("F")] == ["F1", "F2", "F3"]
+    # paid songs move among their own kind: a Skip can never get ahead of a Priority Skip
+    assert _pos(m, i["K2"], "1").headers["location"].startswith("/admin?ok=")
+    assert _order()[:3] == ["S1", "K2", "K1"] and _full(i["K2"])["tier"] == "skip"
+    assert _full(i["F3"])["tier"] == "free" and _full(i["F3"])["price"] == 0                       # nothing was paid or charged
+
+
+def test_position_changes_are_refused_in_random_order_and_for_songs_not_waiting(operator_user, mclean):
+    i = _lineup(); m = _mod()
+    s = d.SessionLocal(); d.set_setting(s, "free_order", "random"); s.close()
+    try:
+        r = _pos(m, i["F1"], "1")
+        assert r.headers["location"].startswith("/admin?error=") and "random order" in unquote(r.headers["location"])
+        assert 'action="/admin/%d/position"' % i["F1"] not in m.get("/admin").text                  # the box isn't offered either
+        assert 'action="/admin/%d/position"' % i["K1"] in m.get("/admin").text                      # paid songs still can
+    finally:
+        s = d.SessionLocal(); d.set_setting(s, "free_order", "fifo"); s.close()
+    op_login().post("/admin/next", data={"back_to": "/operator"}, headers=H)                         # S1 goes on air
+    assert _pos(m, i["S1"], "1").headers["location"].startswith("/admin?error=")
+
+
+def test_only_staff_can_change_positions_and_the_csrf_check_applies(operator_user, mclean):
+    i = _lineup()
+    assert _pos(client(LAN), i["F1"], "1").status_code in (303, 401, 403) and _order()[3:] == ["F1", "F2", "F3"]
+    assert client(LAN).post(f"/admin/{i['F1']}/position", data={"position": "1"}).status_code == 403
+    for who in (_admin(), op_login()):
+        assert _pos(who, i["F3"], "1").headers["location"].startswith("/admin?ok=")
+
+
+def test_a_hand_placed_position_is_forgotten_when_a_song_leaves_the_queue(operator_user, mclean):
+    i = _lineup(); m = _mod()
+    _pos(m, i["F3"], "1")
+    assert _full(i["F3"])["ts"] is not None
+    m.post(f"/admin/{i['F3']}/hold", data={"back_to": "/admin"}, headers=H)
+    m.post(f"/admin/{i['F3']}/unhold", data={"back_to": "/admin"}, headers=H)
