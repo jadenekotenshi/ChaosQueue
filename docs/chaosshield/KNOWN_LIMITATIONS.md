@@ -8,8 +8,14 @@ published criteria.
 - Not validated against professional tools yet (see VALIDATION.md). Video playback ships disabled.
 - Ofcom guidance not verified or encoded.
 - HDR, BT.2020/wide-gamut, interlaced, multi-video-stream and > 20 minute videos are rejected, not analysed.
-- YouTube and other links cannot be screened (no compliant frame access). They are locked, and no
-  audio-only fallback exists unless a file is supplied.
+- YouTube and other video or music sites cannot be screened (no compliant frame access, and their terms don't allow
+  downloading). They are locked, and no audio-only fallback exists unless a file is supplied. Moderators can use
+  **Ask for audio file** to request one.
+- A link that points straight at an audio or video file (https, port 443, a public address) is downloaded by the
+  worker (`app/linkfetch.py`) and from then on screened like an upload. It is not fetched if it is a web page, too large,
+  not https, or resolves to a private/loopback/link-local address; those stay ordinary links vetted by eye. Fetching
+  contacts the remote server from this machine (it can see this network's public IP address); switch it off with
+  `LINK_FETCH=0`. The content a link serves can change after it is screened: the screened copy is what is played.
 - Submitted links are clickable in the moderator queue (opening in a new tab) and are **not screened**; anyone who clicks one is exposed to whatever the page contains. A photosensitive person should not click them.
 - Shows played in tools **outside** `/player` are not protected by ChaosShield.
 - Moderators cannot safely review video visually; no separate reviewer role exists yet.

@@ -41,6 +41,11 @@ SMTP_USER = os.environ.get("SMTP_USER", "").strip()
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 SMTP_FROM = os.environ.get("SMTP_FROM", "").strip()
 SMTP_SECURITY = os.environ.get("SMTP_SECURITY", "starttls").strip().lower()      # starttls | ssl | none
+# Fetch the file behind a submitted link (direct audio/video links only; never video sites) so ChaosShield can screen it.
+# 0 turns it off: links are then only vetted by eye, as before.
+LINK_FETCH = os.environ.get("LINK_FETCH", "1").strip().lower() not in ("0", "false", "no", "off")
+LINK_FETCH_MAX_MB = _int("LINK_FETCH_MAX_MB", 0) or _int("MAX_UPLOAD_MB", 200)
+LINK_FETCH_TIMEOUT_S = _int("LINK_FETCH_TIMEOUT_S", 300)
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac"}
 
 # Accounts live in the database. If no user exists yet and ADMIN_PASSWORD is set, an initial

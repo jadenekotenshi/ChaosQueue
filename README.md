@@ -87,6 +87,15 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   available for link songs, and only when an administrator has allowed **manually-vetted links** in the ChaosShield
   panel (off by default). ChaosShield cannot screen links, so that tab is outside its protection: the moderator's
   review and the flashing-lights warning are what protect the operator. Warned songs ask for confirmation first.
+- **Links to files are screened too.** If a submitted link points straight at an audio or video file (not a web page,
+  and never YouTube or other video/music sites), the ChaosShield worker downloads it and from then on it is screened,
+  authorized and played like an upload (the moderator row shows "Link check: fetched…"). The fetcher only connects to
+  public https addresses on the standard port, checks every redirect, caps size and time, and checks the file's first
+  bytes; see `app/linkfetch.py`. Switch it off with `LINK_FETCH=0`.
+- **Ask for audio file:** on any submitted link a moderator can click **Ask for audio file**. A signed-in submitter gets
+  a send-back asking for an MP3, M4A, WAV, FLAC or OGG (a video file also works but must pass screening), by email too
+  if they have a confirmed address. A guest has no account to send back to, so the song is rejected with the same
+  request as its note, which they see on their status page.
 - **Auto-start:** when nothing is on air, the head of the queue takes the now-playing slot by itself (as soon as a
   moderator approves a song, or when the console loads). Next track still moves on as before. A song with a
   flashing-lights warning, or one that has no safe media yet, is never started automatically: it waits for the

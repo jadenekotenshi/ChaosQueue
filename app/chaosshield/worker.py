@@ -6,10 +6,19 @@ import logging
 import os
 import time
 
-from .. import config, db as dbmod
+from .. import config, db as dbmod, linkfetch
 from . import jobs
 
 log = logging.getLogger("chaosshield.worker")
+
+
+def _beat() -> None:
+    """Keep the heartbeat fresh during a long download (the screening loop does the same while it decodes)."""
+    s = dbmod.SessionLocal()
+    try:
+        jobs.heartbeat(s)
+    finally:
+        s.close()
 
 
 def main() -> None:
@@ -23,6 +32,7 @@ def main() -> None:
     _db = dbmod.SessionLocal()
     try:
         log.info('re-queued %s interrupted job(s)', jobs.requeue_interrupted(_db))
+        log.info('re-queued %s interrupted link fetch(es)', linkfetch.requeue_interrupted(_db))
     finally:
         _db.close()
     log.info("ChaosShield worker started (nice=%s)", config.SHIELD_NICE)
@@ -33,7 +43,8 @@ def main() -> None:
             jobs.heartbeat(db)
             if tick % 5 == 0:
                 jobs.ensure_current(db)
-            if jobs.process_pending(db, max_jobs=1, throttle=throttle) == 0:
+            fetched = linkfetch.process_one(db, beat=_beat) if linkfetch.enabled() else 0
+            if jobs.process_pending(db, max_jobs=1, throttle=throttle) == 0 and not fetched:
                 if tick % 60 == 0:
                     jobs.cleanup_temp(db)
                 time.sleep(2)

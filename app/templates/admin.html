@@ -11,8 +11,10 @@
     <small>#{{ s.id }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small>
     {% if s.youtube_username %}<span class="ytname" title="YouTube username">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% else %}<small>(no YouTube username)</small>{% endif %}<br>
     {% set sh = shield[s.id] %}
-    {% if s.source_type == 'link' %}{% if s.url.startswith(('http://', 'https://')) %}<a class="extlink" href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url }}</a>{% else %}<code class="inert">{{ s.url }}</code>{% endif %} <small>(opens in a new tab; links can't be screened by ChaosShield and may contain flashing video)</small>
+    {% if s.source_type == 'link' %}{% if s.url.startswith(('http://', 'https://')) %}<a class="extlink" href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url }}</a>{% else %}<code class="inert">{{ s.url }}</code>{% endif %} <small>(opens in a new tab; this link isn't screened by ChaosShield and may contain flashing video)</small>
+      {% if s.fetch_status %}<small class="linkcheck">· <strong>Link check:</strong> {{ fetch_label(s.fetch_status) }}{% if s.fetch_note %} ({{ s.fetch_note }}){% endif %}</small>{% endif %}
     {% else %}<span class="fname">{{ s.original_filename }}</span>
+      {% if s.fetch_status == 'done' and s.url %}<small class="linkcheck">· {{ fetch_label('done') }}: <a class="extlink" href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url }}</a></small>{% endif %}
       {% if sh.decision.audio %}<audio controls preload="none" src="/admin/file/{{ s.id }}"></audio>{% else %}<small>(audio preview unavailable)</small>{% endif %}{% endif %}
     <div class="shield {{ sh.cls }}">
       <img class="shieldicon" src="/static/img/shield.svg" alt="">
@@ -74,11 +76,12 @@
 {% macro modform(s, label='Reason / message') %}
 <form method="post">
   {% if s.user_id %}<button class="txt" formaction="/admin/{{ s.id }}/send-back" title="Send back to the submitter to edit">Send back</button>{% endif %}
+  {% if s.source_type == 'link' and s.status in ('pending', 'approved') %}<button class="txt askaudio" formaction="/admin/{{ s.id }}/ask-audio" title="Ask for an audio file (or a screened video file) instead of this link. A signed-in submitter is sent the request; a guest's song is rejected with the request as its note.">Ask for audio file</button>{% endif %}
   {% if s.status in ('pending', 'approved') and s.payment_status != 'pending' %}<button class="txt holdbtn" formaction="/admin/{{ s.id }}/hold" title="Set this song aside for a future show: it leaves tonight's queue now and is added to the next show automatically. The reason (optional) is shown to the submitter.">Hold for next show</button>{% endif %}
   {% if s.status == 'approved' %}<button class="txt rmbtn" formaction="/admin/{{ s.id }}/remove" title="Take it out of the queue (e.g. the submitter asked to be removed). The reason is optional; you can put it back.">Remove</button>{% endif %}
   <button class="imgbtn icon" formaction="/admin/{{ s.id }}/reject" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button>
   <input name="reason" class="reasonbox" placeholder="{{ label }}" aria-label="{{ label }}">
-  {% if not s.user_id %}<small class="guestnote">Guest submission (no account), so it can't be sent back. Reject it with a note, or approve it.</small>{% endif %}
+  {% if not s.user_id %}<small class="guestnote">Guest submission (no account), so it can't be sent back. Reject it with a note, or approve it{% if s.source_type == 'link' %}; "Ask for audio file" rejects it with a request to submit again as a file{% endif %}.</small>{% endif %}
 </form>
 {% endmacro %}
 {% macro setting(action, label, on=false) %}

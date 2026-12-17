@@ -67,6 +67,10 @@ class Submission(Base):
     # Moved from the free queue into the paid queue by an operator (no payment taken). queue_ts is the position key
     # inside the paid queue: the approval time as a POSIX timestamp, or a hand-picked value between two neighbours.
     queue_ts: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Link fetching (see linkfetch.py): "" = not applicable | queued | fetching | done | platform | not_media | blocked
+    # | too_big | failed. A fetched link becomes a file submission ("done"); the others stay ordinary links.
+    fetch_status: Mapped[str] = mapped_column(String(12), default="", index=True)
+    fetch_note: Mapped[str] = mapped_column(String(200), default="")
     promoted_by: Mapped[str] = mapped_column(String(80), default="")
     promoted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -220,6 +224,7 @@ _NEW_COLUMNS = {
     "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
     "queue_ts": "FLOAT", "promoted_by": "VARCHAR(80) DEFAULT ''", "promoted_at": "DATETIME",
     "user_id": "INTEGER DEFAULT 0",
+    "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
 }
 
 

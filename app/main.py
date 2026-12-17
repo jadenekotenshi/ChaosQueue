@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, audit, config, db as dbmod, deck, export, notify, payments, queues, shows, logmask
+from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, queues, shows, logmask
 from . import terms as terms_mod
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
@@ -53,6 +53,7 @@ def asset(name: str) -> str:
 
 templates.env.globals["asset"] = asset
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
+templates.env.globals["fetch_label"] = linkfetch.label
 
 
 def _start_worker():
@@ -567,6 +568,7 @@ async def submit(
         url=url,
         file_name=stored,
         original_filename=original,
+        fetch_status=linkfetch.initial_status(url)[0] if source_type == "link" else "",
         tier=tier,
         price_cents=price,
         payment_status="pending" if price else "none",
@@ -654,6 +656,10 @@ async def edit_submit(
         return _edit_page(request, db, sub, str(e), 400)
     sub.title, sub.artist, sub.note = title.strip()[:200], artist.strip()[:200], note.strip()[:2000]
     sub.source_type, sub.url, sub.file_name, sub.original_filename = source_type, url, f_name, f_orig
+    if source_type == "link":
+        sub.fetch_status, sub.fetch_note = linkfetch.initial_status(url)       # a (new) link gets checked afresh
+    elif stored:
+        sub.fetch_status, sub.fetch_note = "", ""                              # a new upload replaces any fetched file
     # Any edit goes back through moderation (and out of the queue if it was approved)
     sub.status, sub.approved_at, sub.moderator_note = "pending", None, ""
     queues.unpromote(sub)
@@ -1333,6 +1339,43 @@ def send_back(sub_id: int, background: BackgroundTasks, reason: str = Form(""), 
         raise HTTPException(409, "A guest submission has no account to send it back to. Reject it with a note, or approve it.")
     if not reason.strip():
         raise HTTPException(400, "Please tell the submitter what to change")
+    return _do_send_back(db, sub, reason, background)
+
+
+ASK_AUDIO_TEXT = ("We can't check links to video sites for flashing images, and that matters for our host. Please send "
+                  "an audio file instead (MP3, M4A, WAV, FLAC or OGG): it is the quickest and is always safe to play. "
+                  "A video file also works, but it has to pass our screening first. On the edit page choose the file "
+                  "option and upload it. Thank you!")
+ASK_AUDIO_GUEST_NOTE = "Please submit again with an audio file instead of a link (MP3, M4A, WAV, FLAC or OGG). " \
+                       "A video file also works but has to pass our screening first. Thank you!"
+
+
+@app.post("/admin/{sub_id}/ask-audio", dependencies=[Depends(require_mod)])
+def ask_for_audio(sub_id: int, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """One click for a submitted link: ask for an audio file (or a video file, which is screened) instead. A signed-in
+    submitter is sent the request like any send-back (My songs, plus email if they have a confirmed address). A guest
+    has no account to reach, so the song is rejected with the same request as its note, visible on their status page."""
+    sub = get_sub(db, sub_id)
+    if sub.source_type != "link":
+        raise HTTPException(409, "Only a link can be swapped for a file")
+    if sub.status not in ("pending", "approved", "needs_edit"):
+        raise HTTPException(409, "Cannot ask this submission for a file")
+    if sub.user_id and sub.status != "needs_edit":
+        audit_detail(request, "asked for an audio file (signed-in submitter)")
+        return _do_send_back(db, sub, ASK_AUDIO_TEXT, background)
+    if sub.user_id:
+        raise HTTPException(409, "Already sent back: waiting for the submitter")
+    audit_detail(request, "asked for an audio file (guest: rejected with a note)")
+    sub.status = "rejected"
+    queues.unpromote(sub)
+    sub.moderator_note = ASK_AUDIO_GUEST_NOTE
+    db.commit()
+    return RedirectResponse("/admin?ok=" + quote("Rejected with a request to submit again as an audio file. "
+                                                 "(A guest song has no account to send back to; they see the note on their status page.)"),
+                            status_code=303)
+
+
+def _do_send_back(db: Session, sub: Submission, reason: str, background: BackgroundTasks) -> RedirectResponse:
     sub.status, sub.approved_at = "needs_edit", None
     queues.unpromote(sub)
     sub.moderator_note = reason.strip()[:1000]
