@@ -46,9 +46,11 @@ class Submission(Base):
     stripe_payment_intent: Mapped[str] = mapped_column(String(200), default="")
 
     # pending (moderation) | needs_edit (sent back to submitter) | approved
-    # | playing | played | rejected | removed
+    # | playing | played | rejected | removed | held (set aside for a future show)
     status: Mapped[str] = mapped_column(String(10), default="pending")
     moderator_note: Mapped[str] = mapped_column(Text, default="")
+    held_status: Mapped[str] = mapped_column(String(10), default="")    # status to return to when a held song is carried over
+    carried_from: Mapped[int] = mapped_column(Integer, default=0)       # show it was carried over from (0 = not carried over)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     played_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -166,6 +168,7 @@ _NEW_COLUMNS = {
     "terms_version": "VARCHAR(20) DEFAULT ''", "started_at": "DATETIME",
     "shuffle_key": "FLOAT DEFAULT 0.5", "show_id": "INTEGER DEFAULT 0", "warning": "INTEGER DEFAULT 0", "warning_note": "VARCHAR(200) DEFAULT ''",
     "youtube_username": "VARCHAR(100) DEFAULT ''", "youtube_key": "VARCHAR(100) DEFAULT ''", "first_time": "INTEGER DEFAULT 0",
+    "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
 }
 
 

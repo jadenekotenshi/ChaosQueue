@@ -817,9 +817,9 @@ def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(requi
            "played": queues.recently_played(db), "show": queues.show_state(db),
            "refunds": db.query(Submission).filter(
                Submission.status == "rejected", Submission.payment_status == "paid").all(),
-           "removed": queues.removed_recent(db)}
+           "removed": queues.removed_recent(db), "held": queues.held_here(db), "held_total": shows.held_count(db)}
     subs = (ctx["pending"] + ctx["awaiting"] + ctx["paid"] + ctx["free"] + ctx["played"]
-            + [x for x in (ctx["now"],) if x] + ctx["refunds"] + ctx["removed"])
+            + [x for x in (ctx["now"],) if x] + ctx["refunds"] + ctx["removed"] + ctx["held"])
     ctx["shield"] = shield_rows(db, subs)
     ctx["prot"] = shield_auth.protection_status(db)
     return templates.TemplateResponse(request, "admin.html", ctx)
@@ -844,6 +844,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
         "me": me, "is_admin": me.role == "administrator", "cur_show": shows.current(db),
         "show": queues.show_state(db), "shuffle_ago": _shuffle_ago(db), "error": error[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
+        "held": queues.held_here(db), "held_total": shows.held_count(db),
         "link_playback": queues.link_playback_allowed(db),
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
@@ -949,6 +950,42 @@ def remove_from_queue(sub_id: int, reason: str = Form(""), back_to: str = Form("
     sub.updated_at = utcnow()
     db.commit()
     log.info("%s removed submission %s from the queue", me.username, sub.id)
+    return _staff_back(back_to)
+
+
+HOLDABLE = ("pending", "approved", "needs_edit")
+
+
+@app.post("/admin/{sub_id}/hold")
+def hold_for_next_show(sub_id: int, reason: str = Form(""), back_to: str = Form(""),
+                       db: Session = Depends(get_db), me=Depends(require_user)):
+    """Set a song aside for a future show: it leaves tonight's queue now (its slot is freed) and is carried into the
+    next show that is started, back in the same state (approved songs stay approved, paid songs stay paid)."""
+    sub = get_sub(db, sub_id)
+    if sub.status not in HOLDABLE or sub.show_id != shows.current_id(db) or sub.payment_status == "pending":
+        if back_to == "/operator":
+            return _staff_back(back_to, "That song can't be held (it is on air, already played, unpaid, or not in this show).")
+        raise HTTPException(409, "That submission can't be held for a future show")
+    sub.held_status, sub.status = sub.status, "held"
+    note = " ".join(reason.split())[:1000]
+    if note:
+        sub.moderator_note = note
+    sub.updated_at = utcnow()
+    db.commit()
+    log.info("%s held submission %s for a future show", me.username, sub.id)
+    return _staff_back(back_to)
+
+
+@app.post("/admin/{sub_id}/unhold")
+def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_user)):
+    """Change of plan: put a held song back where it was in tonight's queue."""
+    sub = get_sub(db, sub_id)
+    if sub.status != "held" or sub.show_id != shows.current_id(db):
+        raise HTTPException(409, "That submission is not held in this show")
+    sub.status, sub.held_status, sub.updated_at = (sub.held_status or "approved"), "", utcnow()
+    db.commit()
+    queues.ensure_playing(db)
+    log.info("%s put held submission %s back in the queue", me.username, sub.id)
     return _staff_back(back_to)
 
 

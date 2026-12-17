@@ -1234,3 +1234,117 @@ def test_console_links_to_the_lite_view(operator_user, qclean):
     assert 'class="pill litepill" href="/operator/lite" target="_blank"' in html and "Lite view (for stream)" in html
     assert html.index("litepill") < html.index("Current show:")                        # in the top row, not buried near the controls
     assert 'href="/operator/lite"' in _admin().get("/operator").text
+
+
+# ------------------------------------------------- hold a song for a future show (carried into the next show)
+def _row(sid):
+    s = d.SessionLocal(); r = s.get(d.Submission, sid); out = dict(status=r.status, show=r.show_id, held=r.held_status, carried=r.carried_from,
+                                                                   note=r.moderator_note, tier=r.tier, pay=r.payment_status); s.close(); return out
+
+
+@pytest.fixture()
+def hclean(qclean):
+    """Also drop any extra shows these tests create, so later tests see the original single show."""
+    yield
+    s = d.SessionLocal()
+    keep = s.query(d.Show).order_by(d.Show.id).first().id
+    s.query(d.Submission).delete()
+    for sh in s.query(d.Show).filter(d.Show.id != keep).all():
+        s.delete(sh)
+    s.query(d.Show).filter(d.Show.id == keep).update({"ended_at": None}); s.commit(); s.close()
+
+
+def test_hold_takes_a_song_out_of_tonights_queue_and_frees_the_slot(operator_user, hclean):
+    from app import queues
+    o = op_login(); op_cl = client(PUBLIC)
+    o.post("/admin/limits", data={"free_max": "1", "max_queue": "0"}, headers=H)
+    a = _song("hold me", minutes=1)
+    s = d.SessionLocal(); assert queues.show_state(s)["free_full"]; s.close()
+    r = o.post(f"/admin/{a}/hold", data={"back_to": "/operator"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/operator"
+    assert _row(a)["status"] == "held" and _row(a)["held"] == "approved"
+    s = d.SessionLocal(); assert not queues.show_state(s)["free_full"] and a not in [x.id for x in queues.free_queue(s)]; s.close()
+    assert "hold me" not in op_cl.get("/queue").text and "hold me" not in str(op_cl.get("/overlay/data").json())
+    assert "hold me" in o.get("/operator").text and "Held for a future show (1)" in o.get("/operator").text
+    o.post("/admin/limits", data={"free_max": "0", "max_queue": "0"}, headers=H)
+
+
+def test_held_songs_join_the_next_show_in_their_old_state(operator_user, hclean):
+    o = op_login(); m = _mod()
+    approved = _song("approved one", minutes=1, tier="skip")
+    s = d.SessionLocal(); r = s.get(d.Submission, approved); r.price_cents, r.payment_status = 700, "paid"; s.commit(); s.close()
+    pending = _song("pending one", status="pending", minutes=2)
+    stay = _song("stays", minutes=3)
+    m.post(f"/admin/{approved}/hold", data={"reason": "Next week please"}, headers=H)
+    o.post(f"/admin/{pending}/hold", data={"back_to": "/operator"}, headers=H)
+    assert (_row(approved)["status"], _row(pending)["status"], _row(pending)["held"]) == ("held", "held", "pending")
+    old_show = _row(approved)["show"]
+    r = o.post("/admin/shows/new", data={"name": "Show Two"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303
+    a, p_, st = _row(approved), _row(pending), _row(stay)
+    new_id = a["show"]; assert new_id != old_show
+    assert (a["status"], a["carried"], a["held"], a["tier"], a["pay"]) == ("approved", old_show, "", "skip", "paid")    # paid skip stays paid
+    assert (p_["status"], p_["show"], p_["carried"]) == ("pending", new_id, old_show)                                 # back to moderation
+    assert st["show"] == old_show and st["status"] == "approved"                                                      # others stay in the old show
+    html = o.get("/operator").text
+    assert "approved one" in html and "stays" not in html and "Held for a future show" not in html
+    assert "pending one" in m.get("/admin").text and "carried over" in m.get("/admin").text
+    o.post("/admin/shows/new", data={"name": "Show Three"}, headers=H)
+    assert _row(approved)["show"] == new_id                                                                           # only HELD songs move on
+
+
+def test_put_a_held_song_back_and_limits_of_holding(operator_user, hclean):
+    o = op_login()
+    a, pend = _song("hold then back", minutes=1), _song("needs fixing", status="needs_edit")
+    on_air, played, unpaid = _song("air", status="playing"), _song("done", status="played"), _song("unpaid", tier="skip", status="pending")
+    s = d.SessionLocal(); u = s.get(d.Submission, unpaid); u.price_cents, u.payment_status = 700, "pending"; s.commit(); s.close()
+    for sid in (on_air, played, unpaid):
+        before = _row(sid)["status"]
+        r = o.post(f"/admin/{sid}/hold", data={"back_to": "/operator"}, headers=H, follow_redirects=False)
+        assert r.status_code == 303 and "msg=" in r.headers["location"] and _row(sid)["status"] == before
+    assert o.post(f"/admin/{on_air}/hold", headers=H).status_code == 409
+    assert o.post("/admin/424242/hold", headers=H).status_code == 404
+    o.post(f"/admin/{pend}/hold", headers=H); assert _row(pend)["status"] == "held" and _row(pend)["held"] == "needs_edit"
+    o.post(f"/admin/{a}/hold", headers=H)
+    r = o.post(f"/admin/{a}/unhold", data={"back_to": "/operator"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and _row(a)["status"] == "approved" and _row(a)["held"] == ""
+    assert o.post(f"/admin/{a}/unhold", headers=H).status_code == 409                                                 # not held any more
+    r = o.post(f"/admin/{pend}/unhold", data={"back_to": "https://evil.example/"}, headers=H, follow_redirects=False)
+    assert r.headers["location"] == "/admin" and _row(pend)["status"] == "needs_edit"
+
+
+def test_hold_needs_a_login_and_the_submitter_is_told(operator_user, hclean):
+    a = _song("mine", minutes=1)
+    for path in (f"/admin/{a}/hold", f"/admin/{a}/unhold"):
+        r = client(PUBLIC).post(path, headers=H, follow_redirects=False)
+        assert r.status_code in (303, 401, 403) and (r.status_code != 303 or "/login" in r.headers["location"])
+    assert _row(a)["status"] == "approved"
+    op_login().post(f"/admin/{a}/hold", data={"reason": "See you next show"}, headers=H)
+    s = d.SessionLocal(); tok = s.get(d.Submission, a).edit_token; s.close()
+    page = client(PUBLIC).get(f"/s/{tok}").text
+    assert "Held for a future show" in page and "set aside for a future show" in page and "See you next show" in page
+    assert client(PUBLIC).get(f"/s/{tok}/edit").status_code == 409                                                    # nothing to edit while held
+
+
+def test_moderator_page_shows_hold_buttons_and_the_held_list(operator_user, hclean):
+    a, b = _song("queued", minutes=1), _song("waiting", status="pending")
+    m = _mod(); html = m.get("/admin").text
+    assert html.count("Hold for next show") == 2 and f'formaction="/admin/{a}/hold"' in html
+    m.post(f"/admin/{a}/hold", data={"reason": "next week"}, headers=H)
+    html = m.get("/admin").text
+    assert "Held for a future show (1)" in html and f'action="/admin/{a}/unhold"' in html and "next week" in html
+    assert html.count("Hold for next show") == 1
+
+
+def test_new_show_confirmation_mentions_held_songs_and_export_has_the_column(operator_user, hclean):
+    o = op_login(); a = _song("export me", minutes=1)
+    assert "plus the" not in o.get("/operator").text
+    o.post(f"/admin/{a}/hold", headers=H)
+    assert "plus the 1 song held for a future show" in o.get("/operator").text
+    o.post("/admin/shows/new", data={"name": "Next Night"}, headers=H)
+    import csv, io
+    rows = list(csv.reader(io.StringIO(_admin().get("/admin/export.csv").content.decode("utf-8-sig"))))
+    h = rows[0]; r = [x for x in rows if "export me" in x][0]
+    assert h[-1] == "Carried over from show" and r[h.index("Show")] == "Next Night" and r[-1] != "" and r[-1] != "Next Night"
+    html = o.get("/operator").text
+    assert "export me" in html and 'class="badge carried"' in html and html.count("↪ carried over") == 1

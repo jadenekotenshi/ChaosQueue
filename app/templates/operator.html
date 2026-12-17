@@ -4,6 +4,7 @@
   <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
   {% if s.warning %}<span class="badge warn">⚠ Flashing lights</span>{% endif %}
   <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
+  {% if s.carried_from %}<span class="badge carried" title="Held over from an earlier show">↪ carried over</span>{% endif %}
   <small>from {{ s.submitter_name }}</small>{% if s.youtube_username %} <span class="ytname">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% endif %}
 {% endmacro %}
 {% macro row(s, play=False) %}
@@ -18,10 +19,15 @@
   {% else %}<small>· web link{% if blocked %} · <strong>can't be started (link playback is off)</strong>{% elif enforce %} · opens in a new tab, not screened by ChaosShield{% endif %}</small>{% endif %}
   {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
 </div>
-{% if play %}<form method="post" action="/admin/{{ s.id }}/remove" class="rmform"
+{% if play %}<div class="rowactions">
+<form method="post" action="/admin/{{ s.id }}/hold" class="rmform"
+    data-confirm="Hold &ldquo;{{ s.title or 'Untitled' }}&rdquo; for a future show? It leaves tonight's queue now and is added to the next show automatically.">
+  <input type="hidden" name="back_to" value="/operator">
+  <button class="txt holdbtn" title="Set aside for a future show: leaves tonight's queue, joins the next show automatically.">Next show</button></form>
+<form method="post" action="/admin/{{ s.id }}/remove" class="rmform"
     data-confirm="Remove &ldquo;{{ s.title or 'Untitled' }}&rdquo; from the queue? Their slot is freed for someone else.">
   <input type="hidden" name="back_to" value="/operator">
-  <button class="txt rmbtn" title="Remove from the queue, e.g. the submitter asked to be removed. A moderator can put it back.">Remove</button></form>{% endif %}
+  <button class="txt rmbtn" title="Remove from the queue, e.g. the submitter asked to be removed. A moderator can put it back.">Remove</button></form></div>{% endif %}
 </li>
 {% endmacro %}
 {% block body %}
@@ -38,7 +44,7 @@
 <div class="showbar">
   <strong>Current show:</strong> {{ cur_show.name }}
   <form method="post" action="/admin/shows/new" class="inline-form"
-        data-confirm="Start a new show? The current show's queue is saved and the new show starts with an empty queue.">
+        data-confirm="Start a new show? The current show's queue is saved and the new show starts with an empty queue{% if held_total %}, plus the {{ held_total }} song{{ '' if held_total == 1 else 's' }} held for a future show{% endif %}.">
     <input name="name" placeholder="New show name (optional)" maxlength="120" aria-label="New show name">
     <button class="txt">New show</button></form>
 </div>
@@ -130,6 +136,10 @@
 <ol class="list">{% for s in paid %}{{ row(s, True) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 <h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
 <ol class="list">{% for s in free %}{{ row(s, True) }}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
+{% if held %}<h2>Held for a future show ({{ held|length }})</h2>
+<p><small>They left tonight's queue and join the next show automatically when you start a new show.</small></p>
+<ul class="list">{% for s in held %}<li class="row"><div><span class="badge {{ s.tier }}">{{ s.tier_label }}</span> <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}</div>
+  <form method="post" action="/admin/{{ s.id }}/unhold" class="rmform"><input type="hidden" name="back_to" value="/operator"><button class="txt">Put back in tonight's queue</button></form></li>{% endfor %}</ul>{% endif %}
 <script src="/static/admin.js"></script>
 <script src="/static/shield.js"></script>
 <script src="/static/operator.js"></script>

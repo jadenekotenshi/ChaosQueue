@@ -118,3 +118,14 @@ account name, so it is safe to capture. Play goes through a redirect, so the lin
 It needs the same login, role (operator or administrator) and local network as the operator console, and is never
 served through Cloudflare. Sign in once in the browser first, then open the lite view in the window you capture (the
 login page itself would show on stream). Songs with a flashing-lights warning still ask for confirmation.
+
+## Holding a song for a future show
+Moderators, operators and administrators can set a song aside for a future show: **Hold for next show** on the
+moderator page (pending and approved songs, with an optional note shown to the submitter) and **Next show** on each
+queue entry of the operator console. The song leaves tonight's queue immediately (its slot is freed and it disappears
+from the public queue and overlays) and appears under "Held for a future show", where **Put back in tonight's queue**
+undoes it. When a **new show** is started, every held song moves into it automatically, back in the state it was
+held from: approved songs stay approved (and keep their place ahead of songs approved later), paid songs stay paid,
+songs held while awaiting moderation return to moderation. Carried songs show a "carried over" badge, the submitter's
+page says the song is held, and the exports have a "Carried over from show" column. The song on air, played songs
+and unpaid checkouts cannot be held. Only held songs move; everything else stays in the show it was submitted to.

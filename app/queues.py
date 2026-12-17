@@ -1,6 +1,6 @@
 """Queue logic.
 
-Statuses: pending -> approved -> playing -> played (or needs_edit / rejected / removed).
+Statuses: pending -> approved -> playing -> played (or needs_edit / rejected / removed / held for a future show).
 
 Play order of approved submissions:
   1. Super skips (oldest approval first)  -- head of the paid queue
@@ -160,6 +160,11 @@ def removed_recent(db: Session, limit: int = 20) -> list[Submission]:
     """Songs taken out of the queue (e.g. the submitter asked to be removed), newest first, so they can be put back."""
     q = select(Submission).where(Submission.status == "removed", _here(db)).order_by(Submission.id.desc()).limit(limit)
     return list(db.scalars(q))
+
+
+def held_here(db: Session) -> list[Submission]:
+    """Songs of this show that were set aside for a future show (they leave tonight's queue and free their slot)."""
+    return list(db.scalars(select(Submission).where(Submission.status == "held", _here(db)).order_by(Submission.id)))
 
 
 def recently_played(db: Session, limit: int = 10) -> list[Submission]:

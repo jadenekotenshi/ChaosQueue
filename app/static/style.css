@@ -144,3 +144,10 @@ body.lite main{max-width:640px;margin:0 auto;padding:1rem;text-align:center}
 body.lite .transport{justify-content:center;gap:1.5rem}
 body.lite .transport .imgbtn img{height:96px}
 body.lite .litenow{margin:.6rem 0 0;font-size:1.1rem}
+
+/* hold for a future show */
+.rowactions{display:flex;flex-direction:column;gap:.4rem;align-self:center;flex:none}
+.rowactions form.rmform{align-self:stretch}
+button.holdbtn{background:#1c2a4a;color:#fff;border:1px solid #4a74c9}
+button.holdbtn:hover,button.holdbtn:focus-visible{background:#27407a;outline:none}
+.badge.carried{background:#1c2a4a;color:#bcd1ff;border:1px solid #4a74c9}

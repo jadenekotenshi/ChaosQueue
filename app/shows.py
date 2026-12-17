@@ -62,6 +62,25 @@ def _apply_settings(db: Session, values: dict) -> None:
         set_setting(db, k, values.get(k, FRESH[k]))
 
 
+def held_count(db: Session) -> int:
+    """Songs set aside for a future show (any show); they all move into the next show that is started."""
+    from sqlalchemy import func
+    return db.scalar(select(func.count()).select_from(Submission).where(Submission.status == "held")) or 0
+
+
+def carry_held(db: Session, show: Show) -> int:
+    """Move every held song into `show`, back to the status it was held from. Approved songs keep their approval
+    time, so within their queue they stay ahead of songs approved later. Returns how many were carried."""
+    n = 0
+    for s in db.scalars(select(Submission).where(Submission.status == "held").order_by(Submission.id)):
+        s.carried_from, s.show_id = s.show_id, show.id
+        s.status, s.held_status = (s.held_status or "approved"), ""
+        n += 1
+    if n:
+        db.commit()
+    return n
+
+
 def new_show(db: Session, name: str) -> Show:
     name = " ".join((name or "").split())[:120] or default_name()
     _archive(db, current(db))
@@ -69,6 +88,7 @@ def new_show(db: Session, name: str) -> Show:
     db.add(show)
     db.commit()
     _apply_settings(db, FRESH)
+    carry_held(db, show)
     return show
 
 
