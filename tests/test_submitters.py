@@ -355,3 +355,81 @@ def test_unapproved_songs_have_no_separate_add_warning_button():
     a.post(f"/admin/{p.id}/approve", headers=H, follow_redirects=False)
     html = a.get("/admin").text
     assert "⚠ Add warning" in html[html.index("Plain Song"):html.index("Plain Song") + 6000]
+
+
+# ------------------------------------------------ administrators can see and change any user's email address
+
+def _upd(a, uid, action, value=""):
+    return a.post(f"/admin/users/{uid}/update", data={"action": action, "value": value}, headers=H, follow_redirects=False)
+
+
+def _fresh_user(name="eric_t", role="administrator", email="", verified=0):
+    s = d.SessionLocal()
+    u = accounts.create_user(s, name, PW + "!", role)
+    u.email, u.email_verified = email, verified
+    s.commit(); uid = u.id; s.close()
+    return uid
+
+
+def test_the_users_page_shows_each_users_email_and_whether_it_is_confirmed():
+    _fresh_user("has_none"); _fresh_user("unconf", email="u@example.com"); _fresh_user("conf", email="c@example.com", verified=1)
+    _fresh_user("a_submitter", role="submitter", email="s@example.com", verified=1)         # the submitters table appears once there is one
+    page = admin_client().get("/admin/users").text
+    assert "<th>Email</th>" in page and page.count("<th>Email</th>") == 2
+    assert 'value="u@example.com"' in page and 'value="c@example.com"' in page
+    assert "no address: no emails are sent to this user" in page and "not confirmed yet" in page and "✓ confirmed" in page
+
+
+def test_an_administrator_can_set_change_and_clear_a_users_email_and_it_must_be_confirmed_again():
+    uid = _fresh_user("mail_target", email="old@example.com", verified=1)
+    a = admin_client()
+    assert _upd(a, uid, "email", "new@example.com").status_code == 303
+    u = user("mail_target"); assert u.email == "new@example.com" and not u.email_verified      # a new address starts unconfirmed
+    assert _upd(a, uid, "email", "").status_code == 303 and user("mail_target").email == ""     # blank clears it
+    for bad in ("nope", "a@b", "x@example.com, y@example.com", "x@example.com\nBcc: z@example.com"):
+        r = _upd(a, uid, "email", bad)
+        assert "/admin/users?error=" in r.headers["location"] and user("mail_target").email == "", bad
+
+
+def test_an_administrator_can_mark_an_address_confirmed_or_send_a_confirmation_link(mail, monkeypatch):
+    uid = _fresh_user("mail_target2", email="t2@example.com")
+    a = admin_client()
+    r = _upd(a, uid, "email_send")
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    assert len(mail.sent) == 1 and mail.sent[0]["To"] == "t2@example.com" and "/verify/" in mail.sent[0].get_content()
+    link = verify_link(mail.sent[0])
+    assert guest().get(link, follow_redirects=False).status_code in (200, 303) and user("mail_target2").email_verified   # the link works
+    assert "no unconfirmed" in _upd(a, uid, "email_send").headers["location"].replace("%20", " ")              # nothing to confirm now
+    uid2 = _fresh_user("mail_target3", email="t3@example.com")
+    assert _upd(a, uid2, "email_confirm").status_code == 303 and user("mail_target3").email_verified            # the administrator vouches
+    uid3 = _fresh_user("mail_target4")
+    assert "no email address" in _upd(a, uid3, "email_confirm").headers["location"].replace("%20", " ")
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    uid4 = _fresh_user("mail_target5", email="t5@example.com")
+    assert "isn" in _upd(a, uid4, "email_send").headers["location"] and len(mail.sent) == 1                    # email off: refused, nothing sent
+
+
+def test_only_administrators_can_change_emails_and_the_audit_trail_never_holds_the_address():
+    uid = _fresh_user("mail_target6", email="six@example.com", verified=1)
+    reg = guest(); register(reg, "plain_fan"); 
+    assert _upd(reg, uid, "email", "evil@example.com").status_code in (303, 401, 403) and user("mail_target6").email == "six@example.com"
+    a = admin_client()
+    assert a.post(f"/admin/users/{uid}/update", data={"action": "email", "value": "x@example.com"}, follow_redirects=False).status_code == 403   # CSRF
+    _upd(a, uid, "email", "private.address@example.com")
+    s = d.SessionLocal()
+    trail = " ".join(f"{r.detail}" for r in s.query(d.AuditEntry).all()) if hasattr(d, "AuditEntry") else a.get("/admin/audit").text
+    s.close()
+    assert "private.address@example.com" not in trail and "private.address@example.com" not in a.get("/admin/audit").text
+    assert "email changed" in a.get("/admin/audit").text
+
+
+def test_a_confirmed_email_set_by_an_administrator_gets_send_back_notices(mail):
+    uid = _fresh_user("owner_t", role="administrator", email="owner_t@example.com", verified=0)
+    a = admin_client()
+    _upd(a, uid, "email_confirm")
+    s = d.SessionLocal(); owner = s.get(d.User, uid)
+    row = d.Submission(submitter_name="x", title="Quicksand", source_type="link", url="https://example.com/q", tier="free",
+                       status="pending", price_cents=0, payment_status="none", user_id=uid)
+    s.add(row); s.commit(); sid = row.id; s.close()
+    r = a.post(f"/admin/{sid}/send-back", data={"reason": "Fix it"}, headers=H, follow_redirects=False)
+    assert "is being emailed" in r.headers["location"].replace("%20", " ") and len(mail.sent) == 1 and mail.sent[0]["To"] == "owner_t@example.com"

@@ -21,6 +21,24 @@
       </select><button class="txt">Set role</button>
     </form>
   </td>
+  <td>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
+      <input type="hidden" name="action" value="email">
+      <input type="email" name="value" value="{{ u.email or '' }}" maxlength="254" placeholder="no email" autocomplete="off" aria-label="Email for {{ u.username }}">
+      <button class="txt">Save</button>
+    </form>
+    <small class="emailstate">{% if not u.email %}no address: no emails are sent to this user{% elif u.email_verified %}✓ confirmed{% else %}not confirmed yet: no emails are sent until it is{% endif %}</small>
+    {% if u.email and not u.email_verified %}
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">
+      <input type="hidden" name="action" value="email_send">
+      <button class="txt" title="Email them a one-time confirmation link"{% if not mail.on %} disabled{% endif %}>Send link</button>
+    </form>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form" data-confirm="Mark {{ u.username }}'s email address as confirmed without them clicking a link? Only do this if you know the address is theirs.">
+      <input type="hidden" name="action" value="email_confirm">
+      <button class="txt" title="You vouch that the address is theirs">Mark confirmed</button>
+    </form>
+    {% endif %}
+  </td>
   <td>{{ 'active' if u.active else 'disabled' }}</td>
   <td><small>{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '?' }} / {{ u.last_login_at.strftime('%Y-%m-%d %H:%M') if u.last_login_at else 'never signed in' }}</small></td>
   <td>
@@ -71,7 +89,7 @@
 </table>
 
 <table class="t">
-<tr><th>User</th><th>Role (permissions)</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
+<tr><th>User</th><th>Role (permissions)</th><th>Email</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
 {% for u in staff %}{{ urow(u) }}{% endfor %}
 </table>
 
@@ -79,7 +97,7 @@
 <p><small>People who signed up themselves. They have no access to any console. {{ 'Showing the newest ' ~ submitters|length ~ '.' if submitter_count > submitters|length }} Sign-up is {{ 'open' if config.ALLOW_REGISTRATION else 'closed (ALLOW_REGISTRATION=0)' }}.</small></p>
 {% if submitters %}
 <table class="t">
-<tr><th>User</th><th>Role (permissions)</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
+<tr><th>User</th><th>Role (permissions)</th><th>Email</th><th>Status</th><th>Created / last login</th><th>Actions</th></tr>
 {% for u in submitters %}{{ urow(u) }}{% endfor %}
 </table>
 {% endif %}

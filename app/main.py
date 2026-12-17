@@ -1148,11 +1148,12 @@ def users_create(request: Request, username: str = Form(...), password: str = Fo
 
 
 @app.post("/admin/users/{uid}/update")
-def users_update(request: Request, uid: int, action: str = Form(...), value: str = Form(""),
+def users_update(request: Request, background: BackgroundTasks, uid: int, action: str = Form(...), value: str = Form(""),
                  db: Session = Depends(get_db), me=Depends(require_admin)):
-    # what changed, never the new password itself
+    # what changed, never the new password itself (and no email addresses either)
     audit_detail(request, {"password": "password reset", "role": f"role -> {value[:20]}", "rename": f"renamed to {value[:40]!r}",
-                           "disable": "disabled", "enable": "enabled"}.get(action, action[:20]))
+                           "disable": "disabled", "enable": "enabled", "email": "email changed" if value.strip() else "email cleared",
+                           "email_confirm": "email marked confirmed", "email_send": "confirmation link sent"}.get(action, action[:20]))
     u = db.get(dbmod.User, uid)
     if u is None:
         raise HTTPException(404)
@@ -1170,6 +1171,24 @@ def users_update(request: Request, uid: int, action: str = Form(...), value: str
             u.active = 0
         elif action == "enable":
             u.active = 1
+        elif action == "email":
+            addr = value.strip()
+            if addr and not notify.valid_address(addr):
+                raise ValueError("That doesn't look like a valid email address.")
+            # a changed address must be confirmed again; a cleared one means no notices go out
+            u.email, u.email_verified, u.email_token_hash, u.email_token_at = addr, 0, "", None
+        elif action == "email_confirm":
+            if not u.email:
+                raise ValueError("There is no email address to confirm.")
+            u.email_verified = 1                                     # the administrator vouches for it (audited)
+            u.email_token_hash, u.email_token_at = "", None
+        elif action == "email_send":
+            if not u.email or u.email_verified:
+                raise ValueError("There is no unconfirmed email address to send a link to.")
+            if not notify.enabled():
+                raise ValueError("Email isn't set up, so no link can be sent.")
+            email_limiter.check(str(u.id))
+            _send_verification(background, db, u)
         else:
             raise HTTPException(400, "Unknown action")
         if was_admin and not (u.role == "administrator" and u.active) and accounts.active_admins(db) <= 1:
