@@ -138,3 +138,9 @@ button.rmbtn:hover,button.rmbtn:focus-visible{background:#5a1830;outline:none}
 /* YouTube username + first-time marker */
 .ytname{white-space:nowrap}
 .badge.firsttime{background:#173a2a;color:#7ee2a8;border:1px solid #2f8f5f;font-weight:800}
+
+/* lite operator view (shown on stream): centred controls, nothing else */
+body.lite main{max-width:640px;margin:0 auto;padding:1rem;text-align:center}
+body.lite .transport{justify-content:center;gap:1.5rem}
+body.lite .transport .imgbtn img{height:96px}
+body.lite .litenow{margin:.6rem 0 0;font-size:1.1rem}

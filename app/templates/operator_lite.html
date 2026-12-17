@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ChaosControl Lite</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="lite">
+<main>
+{% if msg %}<p class="notice" role="status">{{ msg }}</p>{% endif %}
+<div class="transport" role="group" aria-label="Playback controls">
+  <form method="post" action="/operator/previous"{% if prev and prev.warning %} data-confirm="The previous song has a FLASHING LIGHTS WARNING. Are you ready to play it again?"{% endif %}>
+    <input type="hidden" name="back_to" value="/operator/lite">
+    <button class="imgbtn"{% if not prev %} disabled{% endif %} title="{{ 'Go back to the last played song' if prev else 'Nothing earlier to go back to' }}"><img src="/static/img/previous.png" alt="Previous{{ '' if prev else ' (nothing earlier)' }}"></button><small class="cap">Previous</small></form>
+  {% if now and now.source_type == 'link' and link_playback %}
+  <div><a class="imgbtn playlink" href="/operator/{{ now.id }}/open" target="_blank" rel="noopener noreferrer"
+     {% if now.warning %}data-confirm="This song has a FLASHING LIGHTS WARNING. Open it now? Look away, close your eyes or put on your shades."{% endif %}
+     title="Open the song on air in a new tab"><img src="/static/img/play.png" alt="Play: open the song in a new tab"></a><small class="cap">Play</small></div>
+  {% else %}
+  <div><button class="imgbtn" disabled title="{{ 'This song plays through the ChaosShield player, not in a tab' if now else 'Nothing is on air yet' }}"><img src="/static/img/play.png" alt="Play (not available)"></button><small class="cap">Play</small></div>
+  {% endif %}
+  <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}>
+    <input type="hidden" name="back_to" value="/operator/lite">
+    <button class="imgbtn" title="Finish the current song and start the next"><img src="/static/img/next_track.png" alt="Next track"></button><small class="cap">Next</small></form>
+</div>
+{% if info %}<p class="litenow">{% if ended %}The show has ended.{% elif now %}Now playing: <strong>{{ now.title or 'Untitled' }}</strong>{% if now.artist %} — {{ now.artist }}{% endif %}{% else %}Nothing playing.{% endif %}{% if now and now.warning %} <span class="badge warn">⚠ Flashing lights</span>{% endif %}</p>{% endif %}
+</main>
+<script src="/static/admin.js"></script>
+<script src="/static/operator.js"></script>
+</body>
+</html>

@@ -849,6 +849,23 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
 
 
+@app.get("/operator/lite")
+def operator_lite(request: Request, msg: str = "", info: str = "1", db: Session = Depends(get_db),
+                  me=Depends(require_operator)):
+    """Previous / Play / Next only, for a browser window that is shown on stream. It carries nothing sensitive:
+    no names, emails, notes, usernames or links (Play goes through a redirect, the address is never in the page),
+    no navigation and no account name. Same login, role and local-network rules as the operator console."""
+    queues.ensure_playing(db)
+    now = queues.now_playing(db)
+    upnext = (queues.upcoming(db) or [None])[0]
+    resp = templates.TemplateResponse(request, "operator_lite.html", {
+        "now": now, "upnext": upnext, "prev": queues.previous_song(db),
+        "link_playback": queues.link_playback_allowed(db), "msg": msg[:200], "info": info != "0",
+        "ended": queues.show_state(db)["state"] == "ended"})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
 def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db)):
     """warn=1 approves WITH a flashing-lights warning shown to the operator (and on the public queue/overlay)."""
@@ -947,14 +964,18 @@ def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(
     return _staff_back(back_to)
 
 
+OP_PAGES = ("/operator", "/operator/lite")             # pages a transport button may return to (never anywhere else)
+
+
 @app.post("/admin/next", dependencies=[Depends(require_operator)])
-def next_track(db: Session = Depends(get_db)):
+def next_track(back_to: str = Form(""), db: Session = Depends(get_db)):
     queues.start_next(db)
-    return RedirectResponse("/operator", status_code=303)
+    return _op_back("", back_to)
 
 
-def _op_back(msg: str = "") -> RedirectResponse:
-    return RedirectResponse("/operator" + (f"?msg={quote(msg)}" if msg else ""), status_code=303)
+def _op_back(msg: str = "", to: str = "/operator") -> RedirectResponse:
+    to = to if to in OP_PAGES else "/operator"
+    return RedirectResponse(to + (f"?msg={quote(msg)}" if msg else ""), status_code=303)
 
 
 @app.post("/operator/{sub_id}/start")
@@ -967,11 +988,11 @@ def operator_start(sub_id: int, db: Session = Depends(get_db), me=Depends(requir
 
 
 @app.post("/operator/previous")
-def operator_previous(db: Session = Depends(get_db), me=Depends(require_operator)):
+def operator_previous(back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_operator)):
     song, err = queues.go_previous(db)
     if song:
         log.info("operator %s went back to submission %s", me.username, song.id)
-    return _op_back(err)
+    return _op_back(err, back_to)
 
 
 @app.get("/operator/{sub_id}/open")

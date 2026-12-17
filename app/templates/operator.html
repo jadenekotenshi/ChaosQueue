@@ -57,6 +57,7 @@
 {% if now %}{{ row(now) }}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
 </ul>
 {% if upnext and upnext.warning %}<div class="warnbox big" role="alert"><strong>⚠ NEXT UP HAS A FLASHING LIGHTS WARNING:</strong> {{ upnext.title or 'Untitled' }}{% if upnext.warning_note %} — {{ upnext.warning_note }}{% endif %}</div>{% endif %}
+<p><small><a href="/operator/lite" target="_blank" rel="noopener">Open the lite view</a> (just Previous / Play / Next; safe to show on stream)</small></p>
 <div class="transport" role="group" aria-label="Playback controls">
   <form method="post" action="/operator/previous"{% if prev and prev.warning %} data-confirm="The previous song has a FLASHING LIGHTS WARNING. Are you ready to play it again?"{% endif %}>
     <button class="imgbtn"{% if not prev %} disabled{% endif %} title="{{ 'Go back to: ' ~ (prev.title or 'Untitled') ~ ' (the song on air returns to the queue)' if prev else 'Nothing earlier to go back to' }}"><img src="/static/img/previous.png" alt="Previous"></button><small class="cap">Previous</small></form>

@@ -1152,3 +1152,82 @@ def test_existing_database_rows_get_the_new_columns_without_data_loss(tmp_path):
         row = conn.exec_driver_sql("SELECT title, youtube_username, first_time FROM submissions").one()
     assert tuple(row) == ("old song", "", 0)
     dbm._migrate(eng)                                                                              # idempotent
+
+
+# ------------------------------------------------- operator lite view (safe to show on stream)
+SECRETS = dict(email="leak.email@example.test", note="PRIVATE host note", yt="LeakyViewerName", link="https://leaky.example.test/secret-link-path",
+               who="LeakySubmitter", mod_note="PRIVATE moderator note")
+
+
+def _leaky_song(status, title, tier="free", **kw):
+    sid = _song(title, status=status, tier=tier, **kw)
+    s = d.SessionLocal(); r = s.get(d.Submission, sid)
+    r.submitter_email, r.note, r.youtube_username, r.first_time = SECRETS["email"], SECRETS["note"], SECRETS["yt"], 1
+    r.source_type, r.url, r.submitter_name, r.moderator_note = "link", SECRETS["link"], SECRETS["who"], SECRETS["mod_note"]
+    s.commit(); s.close(); return sid
+
+
+def test_lite_view_has_the_three_controls_and_leaks_nothing(operator_user, qclean):
+    s = d.SessionLocal(); s.query(d.Submission).delete(); d.set_setting(s, "link_playback", "1"); s.commit(); s.close()
+    played = _leaky_song("played", "Old Song"); on_air = _leaky_song("playing", "On Air Song"); nxt = _leaky_song("approved", "Next Song", minutes=1)
+    o = op_login(); r = o.get("/operator/lite")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store" and "noindex" in r.text
+    html = r.text
+    assert 'action="/operator/previous"' in html and 'action="/admin/next"' in html and f'href="/operator/{on_air}/open"' in html
+    assert html.count('name="back_to" value="/operator/lite"') == 2
+    assert "On Air Song" in html                                                    # what is on air is public anyway
+    for value in SECRETS.values():
+        assert value not in html, value                                             # no emails, notes, usernames, names or links
+    assert "Next Song" not in html and "Old Song" not in html
+    bare = html.replace("/admin/next", "").replace("/static/admin.js", "")
+    for fragment in ("/admin", "/logout", "Signed in", "op1", "Users", "Terms", "Kill", "href=\"/queue", "href=\"/\"", "Remove"):
+        assert fragment not in bare, fragment                                       # no navigation, account name or admin links
+    assert 'src="/static/admin.js"' in html and "<script>" not in html and "style=" not in html     # fits our strict CSP
+
+
+def test_lite_view_info_line_can_be_hidden_and_states_are_accurate(operator_user, qclean):
+    o = op_login()
+    empty = o.get("/operator/lite").text
+    assert "Nothing playing." in empty and "Nothing earlier to go back to" in empty
+    assert "Play (not available)" in empty                                              # nothing on air: Play is disabled
+    s = d.SessionLocal(); d.set_setting(s, "link_playback", "0"); s.commit(); s.close()          # the administrator's switch is off
+    sid = _leaky_song("playing", "Quiet", minutes=1)
+    assert "Play (not available)" in o.get("/operator/lite").text
+    s = d.SessionLocal(); d.set_setting(s, "link_playback", "1"); s.commit(); s.close()
+    assert f"/operator/{sid}/open" in o.get("/operator/lite").text
+    assert "Now playing" not in o.get("/operator/lite?info=0").text and "Quiet" not in o.get("/operator/lite?info=0").text
+    s = d.SessionLocal(); r = s.get(d.Submission, sid); r.warning = 1; s.commit(); s.close()
+    h = o.get("/operator/lite").text
+    assert "Flashing lights" in h and 'data-confirm="This song has a FLASHING LIGHTS WARNING' in h
+    s = d.SessionLocal(); d.set_setting(s, "link_playback", "0"); s.commit(); s.close()
+
+
+def test_lite_buttons_work_and_return_to_the_lite_page_only(operator_user, qclean):
+    o = op_login()
+    a = _song("first", status="played", minutes=1); b = _song("second", status="approved", minutes=2)
+    r = o.post("/admin/next", data={"back_to": "/operator/lite"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/operator/lite" and _status(b) == "playing"
+    r = o.post("/operator/previous", data={"back_to": "/operator/lite"}, headers=H, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/operator/lite") and _status(a) == "playing" and _status(b) == "approved"
+    r = o.post("/admin/next", data={"back_to": "https://evil.example/"}, headers=H, follow_redirects=False)
+    assert r.headers["location"] == "/operator"                                         # only our own two pages
+    r = o.post("/admin/next", headers=H, follow_redirects=False)
+    assert r.headers["location"] == "/operator"                                         # the console keeps working as before
+    r = o.post("/operator/previous", data={"back_to": "/operator/lite"}, headers=H, follow_redirects=False)
+    assert r.headers["location"].startswith("/operator/lite")
+
+
+def test_lite_view_is_for_local_operators_and_administrators_only(operator_user, qclean):
+    anon = client(PUBLIC).get("/operator/lite", follow_redirects=False)
+    assert anon.status_code in (303, 401, 403) and (anon.status_code != 303 or "/login" in anon.headers["location"])
+    m = _mod(); assert m.get("/operator/lite", follow_redirects=False).status_code in (303, 401, 403)
+    assert "Previous" not in m.get("/operator/lite").text
+    assert op_login().get("/operator/lite").status_code == 200
+    assert _admin().get("/operator/lite").status_code == 200
+    cf = client(LAN); ok_login(cf, "op1")
+    assert cf.get("/operator/lite", headers={"cf-ray": "abc"}, follow_redirects=False).status_code in (303, 401, 403)      # never via Cloudflare
+    assert "Previous" not in cf.get("/operator/lite", headers={"cf-ray": "abc"}).text
+
+
+def test_console_links_to_the_lite_view(operator_user, qclean):
+    assert 'href="/operator/lite"' in op_login().get("/operator").text

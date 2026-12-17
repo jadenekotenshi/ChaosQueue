@@ -110,3 +110,11 @@ username". A **★ First-time** badge (export column "First-time submitter") mar
 never been seen before: matching ignores case, a leading "@" and extra spaces, looks across all shows, and counts any
 earlier submission whatever its outcome, except a paid checkout that was never completed. The username cannot be
 changed by the submitter afterwards. Songs submitted before this feature have no username.
+
+## Operator lite view (for a browser window shown on stream)
+`/operator/lite` is a stripped-down operator page with only **Previous / Play / Next** and one line saying what is on
+air (`?info=0` hides that line). It has no names, emails, notes, YouTube usernames or links, no navigation and no
+account name, so it is safe to capture. Play goes through a redirect, so the link's address is never in the page.
+It needs the same login, role (operator or administrator) and local network as the operator console, and is never
+served through Cloudflare. Sign in once in the browser first, then open the lite view in the window you capture (the
+login page itself would show on stream). Songs with a flashing-lights warning still ask for confirmation.
