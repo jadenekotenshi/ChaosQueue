@@ -8,7 +8,7 @@ The plugin in `streamdeck-plugin/` puts the queue transport on a Stream Deck:
 | **Play (open link)** key | Opens the link of the song on air in **this Mac's** default browser (the window OBS captures). |
 | **Next track** key | Puts the next song on air. |
 | **Kill Video** key | Hides submitted video at once. Audio keeps playing. |
-| **Now playing infobar** (Stream Deck Neo) | Two short lines on the ChaosQueue-branded bar: what is on air, and what is up next. |
+| **Now playing infobar** (Stream Deck Neo) | Three short lines on the ChaosQueue-branded bar: what is on air, what is up next, and the date and time. |
 
 Keys are dimmed when they cannot be used right now (nothing to go back to, no link on air, show ended, next song has a
 warning). Kill Video is never dimmed.
@@ -23,6 +23,10 @@ the Stream Deck is plugged into. For this show that is the Mac that runs OBS and
   operator console asks for confirmation before starting such a song; a key press has no way to ask.
 - **The infobar is static text.** No scrolling, no animation, no flashing. A skip shows as plain text for about 20
   seconds (`PRIORITY SKIP` / `Maya: song title`). Titles are cleaned of control characters before display.
+- **The clock is the third line** (`Wed Dec 16  6:52 PM`). It redraws once a minute, never every second, and it stays
+  on screen when the server cannot be reached. It uses the computer's own locale, so a 24-hour computer shows `18:52`.
+  When the queue is not in its normal state the date is replaced by a gold status chip: `CLOSED  6:52 PM`,
+  `PAID ONLY  6:52 PM` (including when the free queue is full) or `QUEUE FULL  6:52 PM` (free-only mode).
 - **The text area is only about 114 px wide** (the bar's artwork takes the rest), so lines are short and anything that
   must not be missed comes first: a warning reads `FLASH WARNING: title`, so truncation can only cut the title.
 - **Kill Video** only ever makes things safer, and works even when the plugin cannot read the queue.
@@ -128,5 +132,8 @@ new one into the plugin settings.
   logic have unit tests, and the API was exercised end to end against a real instance. Nobody has yet pressed a key on
   an actual Stream Deck Neo, so the infobar's look (font size, truncation) may need small adjustments.
 - Long titles are cut off with "..." rather than scrolled (deliberately: no motion on the infobar).
+- The infobar's text is small (12, 10 and 9 px) because three lines share a band about 34 px tall. The sizes are in
+  `streamdeck-plugin/com.angelwreck.chaosqueue.sdPlugin/layouts/infobar.json` if they need adjusting on the real device.
+- The date and time format follows the computer's locale; there is no setting for it yet. Time zone is the computer's.
 - **Play** opens the default browser; it does not move or focus the captured window.
 - The key pictures are the ChaosQueue button art. **Kill Video** is a static icon drawn for this plugin.

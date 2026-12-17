@@ -13,9 +13,9 @@
     {
       "key": "line1",
       "type": "text",
-      "rect": [60, 6, 114, 20],
+      "rect": [60, 5, 114, 15],
       "zOrder": 1,
-      "font": { "size": 13, "weight": 700 },
+      "font": { "size": 12, "weight": 700 },
       "color": "#ffffff",
       "alignment": "left",
       "text-overflow": "ellipsis",
@@ -24,13 +24,24 @@
     {
       "key": "line2",
       "type": "text",
-      "rect": [60, 26, 114, 18],
+      "rect": [60, 19, 114, 13],
       "zOrder": 1,
-      "font": { "size": 11, "weight": 400 },
+      "font": { "size": 10, "weight": 400 },
       "color": "#c9c4d9",
       "alignment": "left",
       "text-overflow": "ellipsis",
       "value": "Connecting..."
+    },
+    {
+      "key": "line3",
+      "type": "text",
+      "rect": [60, 31, 114, 12],
+      "zOrder": 1,
+      "font": { "size": 9, "weight": 400 },
+      "color": "#9a95ad",
+      "alignment": "left",
+      "text-overflow": "ellipsis",
+      "value": ""
     }
   ]
 }

@@ -2,7 +2,8 @@ import streamDeck, { action, SingletonAction } from "@elgato/streamdeck";
 import type { KeyDownEvent, SendToPluginEvent, WillAppearEvent, WillDisappearEvent } from "@elgato/streamdeck";
 import type { ActionResult, DeckState } from "./api.ts";
 import { describeError } from "./api.ts";
-import { infobarView } from "./format.ts";
+import { infobarView, msToNextMinute } from "./format.ts";
+import type { Snapshot } from "./poller.ts";
 import type { Tone } from "./format.ts";
 import { currentClient, handleSettingsMessage, poller } from "./runtime.ts";
 
@@ -88,7 +89,7 @@ export class KillKey extends TransportKey {
 
 const COLOURS: Record<Tone, string> = { normal: "#ffffff", alert: "#ffd166", warn: "#ffb454", dim: "#9a95ad" };
 
-/** The Stream Deck Neo infobar: two lines of static text. */
+/** The Stream Deck Neo infobar: three lines of static text (song, next, clock). */
 @action({ UUID: `${UUID}.infobar` })
 export class Infobar extends SingletonAction {
   #unsubscribe = new Map<string, () => void>();
@@ -98,21 +99,35 @@ export class Infobar extends SingletonAction {
     const bar = ev.action;
     await bar.setFeedbackLayout("layouts/infobar.json");
     let shown = "";
-    this.#unsubscribe.set(
-      bar.id,
-      poller.subscribe((snap) => {
-        const v = infobarView(snap.state, snap.problem);
-        const feedback = {
-          line1: { value: v.line1, color: COLOURS[v.tone1] },
-          line2: { value: v.line2, color: COLOURS[v.tone2] },
-        };
-        const key = JSON.stringify(feedback);
-        if (key !== shown) {
-          shown = key;
-          void bar.setFeedback(feedback);
-        }
-      }),
-    );
+    let latest: Snapshot = poller.last;
+    const render = (): void => {
+      const v = infobarView(latest.state, latest.problem, new Date());
+      const feedback = {
+        line1: { value: v.line1, color: COLOURS[v.tone1] },
+        line2: { value: v.line2, color: COLOURS[v.tone2] },
+        line3: { value: v.line3, color: COLOURS[v.tone3] },
+      };
+      const key = JSON.stringify(feedback);
+      if (key !== shown) {
+        shown = key;
+        void bar.setFeedback(feedback);
+      }
+    };
+    // The clock redraws once, on the minute (never every second), whatever the server is doing.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = (): void => {
+      render();
+      timer = setTimeout(tick, msToNextMinute(Date.now()));
+    };
+    const unsubscribe = poller.subscribe((snap) => {
+      latest = snap;
+      render();
+    });
+    timer = setTimeout(tick, msToNextMinute(Date.now()));
+    this.#unsubscribe.set(bar.id, () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    });
   }
 
   onWillDisappear(ev: WillDisappearEvent): void {

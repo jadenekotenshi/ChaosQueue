@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DeckState, Song } from "../src/api.ts";
-import { clean, infobarView } from "../src/format.ts";
+import { clean, dateText, infobarView, msToNextMinute, timeText } from "../src/format.ts";
 
 const song = (over: Partial<Song> = {}): Song => ({ id: 1, title: "Midnight Static", artist: "Velvet Echo", by: "Maya", tier: "free", warning: false, is_link: true, ...over });
 function state(over: Partial<DeckState> = {}): DeckState {
@@ -71,5 +71,40 @@ describe("infobarView", () => {
   it("never produces animated or repeating text (a fixed pair of short lines)", () => {
     const v = infobarView(state({ now: song(), next: song() }));
     assert.equal(typeof v.line1, "string"); assert.equal(typeof v.line2, "string");
+  });
+});
+
+const AT = new Date("2026-12-16T18:52:30Z");            // Wed 16 Dec 2026, 6:52 PM UTC
+const UTC = { locale: "en-US", timeZone: "UTC" };
+
+describe("clock", () => {
+  it("formats the date and time without odd spaces", () => {
+    assert.equal(timeText(AT, UTC), "6:52 PM");
+    assert.equal(dateText(AT, UTC), "Wed Dec 16");
+    assert.ok(!/[\u00a0\u202f\u2009]/.test(timeText(AT, UTC)));
+  });
+  it("follows the computer's locale (24-hour clock)", () => assert.equal(timeText(AT, { locale: "en-GB", timeZone: "UTC" }), "18:52"));
+  it("redraws once a minute, just after the minute changes", () => {
+    assert.equal(msToNextMinute(0), 60_050);
+    assert.equal(msToNextMinute(59_999), 51);
+    assert.equal(msToNextMinute(Date.parse("2026-12-16T18:52:30Z")), 30_050);
+    for (const t of [0, 1, 12_345, 59_950, 123_456_789]) assert.ok(msToNextMinute(t) > 0 && msToNextMinute(t) <= 60_050);
+  });
+  it("always shows the clock, even when the server cannot be reached", () => {
+    const v = infobarView(null, "Server not reachable", AT, UTC);
+    assert.deepEqual([v.line2, v.line3, v.tone3], ["Server not reachable", "Wed Dec 16  6:52 PM", "dim"]);
+    assert.equal(infobarView(state(), null, AT, UTC).line3, "Wed Dec 16  6:52 PM");
+  });
+  it("shows a status chip with the time when the queue is not in its normal state", () => {
+    const show = (over: object) => state({ show: { name: "S", state: "open", paid_only: false, payments_enabled: true, free_full: false, ...over } });
+    assert.equal(infobarView(show({ state: "closed" }), null, AT, UTC).line3, "CLOSED  6:52 PM");
+    assert.equal(infobarView(show({ paid_only: true }), null, AT, UTC).line3, "PAID ONLY  6:52 PM");
+    assert.equal(infobarView(show({ payments_enabled: false, free_full: true }), null, AT, UTC).line3, "QUEUE FULL  6:52 PM");
+    assert.equal(infobarView(show({ payments_enabled: false, paid_only: true }), null, AT, UTC).line3, "Wed Dec 16  6:52 PM"); // free-only: "paid only" means nothing
+    assert.equal(infobarView(show({ state: "closed" }), null, AT, UTC).tone3, "alert");
+    assert.equal(infobarView(show({ state: "ended" }), null, AT, UTC).line3, "Wed Dec 16  6:52 PM");
+  });
+  it("keeps the clock line short enough for the text area", () => {
+    for (const loc of ["en-US", "en-GB", "de-DE"]) assert.ok(infobarView(state(), null, AT, { locale: loc, timeZone: "UTC" }).line3.length <= 22, loc);
   });
 });
