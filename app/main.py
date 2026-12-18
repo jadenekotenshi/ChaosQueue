@@ -34,6 +34,12 @@ from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shiel
 from .db import Submission, get_db, get_setting, set_setting, utcnow
 
 log = logging.getLogger("chaosqueue")
+if not log.handlers:
+    # uvicorn only configures its own loggers, so without this every INFO line below (refusals, staff actions) is dropped
+    log.setLevel(logging.INFO)
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:%(name)s:%(message)s"))
+    log.addHandler(_handler)
 logmask.install()                       # uvicorn's access log must not record the player key or submitters' edit links
 BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=BASE / "templates")
@@ -1053,7 +1059,7 @@ def register(request: Request, background: BackgroundTasks, username: str = Form
         user = accounts.register(db, username, password, email)
     except ValueError as e:
         return _register_page(request, str(e), form, 400)
-    log.info("new submitter account %r registered from %s", user.username, ip)
+    log.info("new submitter account %r registered", user.username)       # no address: the login log holds those
     accounts.record_login(db, username=user.username, outcome="success", reason="registered", ip=ip,
                           via_cloudflare=any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS), account=user,
                           user_agent=request.headers.get("user-agent", ""))

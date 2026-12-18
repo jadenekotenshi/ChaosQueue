@@ -675,3 +675,13 @@ def test_a_refused_submission_logs_only_the_reason(c, caplog):
     assert "submission refused: youtube_name (tier=free, source=link)" in caplog.text
     for private in ("Secret Name", "secret@example.com", "Secret Song", "files.example.org"):
         assert private not in caplog.text
+
+
+def test_the_app_logger_actually_emits_info_lines_and_registration_logs_no_address(c, caplog):
+    lg = logging.getLogger("chaosqueue")
+    assert lg.isEnabledFor(logging.INFO) and lg.handlers                                       # visible in `docker compose logs`
+    caplog.set_level(logging.INFO)
+    g = guest("203.0.113.77")
+    g.post("/register", data=dict(username="logcheck_user", email="logcheck@example.com", password="a long submitter passphrase",
+                                  confirm_password="a long submitter passphrase"), headers=H, follow_redirects=False)
+    assert "logcheck_user" in caplog.text and "203.0.113.77" not in caplog.text
