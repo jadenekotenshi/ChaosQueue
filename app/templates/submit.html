@@ -14,7 +14,7 @@
   <label>Your name <input name="name" required maxlength="120" value="{{ form.name or '' }}"></label>
   <label>Email {% if show.payments_enabled %}<small>(required for paid options)</small>{% else %}<small>(optional)</small>{% endif %}
     <input type="email" name="email" maxlength="254" value="{{ form.email or '' }}"></label>
-  <label>YouTube username <small>(required: the name you use in the live chat, so we can find you)</small>
+  <label>YouTube username <small>(required: the name you are in chat with. If we don't see you in chat, we may skip past your song.)</small>
     <input name="youtube_username" required maxlength="100" autocomplete="off" placeholder="@yourname" value="{{ form.youtube_username or '' }}"></label>
   <label>Song title <input name="title" maxlength="200" value="{{ form.title or '' }}"></label>
   <label>Artist <input name="artist" maxlength="200" value="{{ form.artist or '' }}"></label>

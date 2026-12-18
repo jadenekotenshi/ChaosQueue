@@ -699,3 +699,9 @@ def test_a_refusal_is_an_alert_box_that_says_nothing_was_sent_and_the_form_gives
     assert 'id="problem"' in r.text and 'role="alert"' in r.text and "Your song was not sent." in r.text
     js = g.get("/static/submit.js").text if g.get("/static/submit.js").status_code == 200 else ""
     assert "pageshow" in js and "scrollIntoView" in js                         # unlocks on Back; scrolls the alert into view
+
+
+def test_the_youtube_name_field_says_it_is_the_chat_name_and_what_happens_if_we_cannot_find_you(c):
+    page = guest("203.0.113.91").get("/").text
+    assert "the name you are in chat with" in page
+    assert "If we don&#39;t see you in chat, we may skip past your song." in page or "If we don't see you in chat, we may skip past your song." in page
