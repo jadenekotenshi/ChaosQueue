@@ -506,3 +506,24 @@ def test_the_button_appears_only_on_link_rows_and_the_audit_trail_records_it(c):
     submit(guest("198.51.100.40"), "https://www.youtube.com/watch?v=zzz")
     g = latest()
     assert f'formaction="/admin/{g.id}/ask-audio"' in c.get("/admin").text and "rejects it with a request to submit again as a file" in c.get("/admin").text
+
+
+# ---------------------------------------------------------------------- submission timestamps
+def test_submission_times_show_on_staff_pages_and_the_status_page_but_not_the_public_queue(c):
+    from datetime import datetime
+    submit(guest()); row = latest()
+    s = d.SessionLocal(); s.get(d.Submission, row.id).created_at = datetime(2026, 12, 17, 21, 5, 9); s.commit(); s.close()
+    stamp_html = '<time class="stamp" datetime="2026-12-17T21:05:09Z" title="2026-12-17 21:05 UTC">2026-12-17 21:05 UTC</time>'
+    assert "submitted " + stamp_html in c.get("/admin").text
+    s = d.SessionLocal(); s.get(d.Submission, row.id).status = "approved"; s.commit(); s.close()
+    assert stamp_html in c.get("/operator").text
+    assert "Submitted " + stamp_html in guest().get(f"/s/{row.edit_token}").text
+    assert 'class="stamp"' not in guest().get("/queue").text                                  # the public never sees these
+    page = c.get("/admin/shows/" + str(row.show_id)).text
+    assert stamp_html in page and "<th>Submitted</th>" in page
+
+
+def test_the_time_script_is_served_and_allowed_by_the_page_policy(c):
+    r = c.get("/")
+    assert "time.js" in r.text and "script-src 'self'" in r.headers["content-security-policy"]
+    js = c.get("/static/time.js"); assert js.status_code == 200 and "toLocaleString" in js.text

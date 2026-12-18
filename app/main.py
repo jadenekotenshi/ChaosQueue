@@ -56,6 +56,18 @@ templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 templates.env.globals["fetch_label"] = linkfetch.label
 
 
+def stamp(dt):
+    """A time as UTC text that /static/time.js shows in the viewer's own timezone (the UTC time stays in the tooltip)."""
+    if not dt:
+        return ""
+    from markupsafe import Markup
+    text = dt.strftime("%Y-%m-%d %H:%M UTC")
+    return Markup('<time class="stamp" datetime="{}" title="{}">{}</time>').format(dt.strftime("%Y-%m-%dT%H:%M:%SZ"), text, text)
+
+
+templates.env.globals["stamp"] = stamp
+
+
 def _start_worker():
     """Run the ChaosShield worker (and the OBS guard, if configured) as separate processes; restart if they die."""
     if config.SHIELD_WORKER_MODE != "subprocess":

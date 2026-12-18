@@ -7,10 +7,10 @@
 {% if msg %}<p class="notice" role="status">{{ msg }}</p>{% endif %}{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if not current %}<form method="post" action="/admin/shows/{{ sh.id }}/recall" data-confirm="Recall this show? The current show is saved and this one becomes current."><button class="txt">Recall this show</button></form>{% endif %}
 <table class="t">
-<tr><th>#</th><th>Title</th><th>Artist</th><th>From</th><th>YouTube</th><th>Tier</th><th>Payment</th><th>Status</th>{% if not is_current_show %}<th>Action</th>{% endif %}</tr>
-{% for s in subs %}<tr><td>{{ s.id }}</td><td>{{ s.title or 'Untitled' }}</td><td>{{ s.artist }}</td><td>{{ s.submitter_name }}</td><td>{% if s.youtube_username %}@{{ s.youtube_username }}{% if s.first_time %} ★{% endif %}{% endif %}</td><td>{{ s.tier_label }}</td><td>{{ s.payment_status }}</td><td>{{ s.status }}</td>{% if not is_current_show %}<td>{% if s.id in movable %}<form method="post" action="/admin/{{ s.id }}/move-to-current" class="inline-form" data-confirm="Move &quot;{{ s.title or 'Untitled' }}&quot; into the current show? It keeps its approval and payment.">
+<tr><th>#</th><th>Submitted</th><th>Title</th><th>Artist</th><th>From</th><th>YouTube</th><th>Tier</th><th>Payment</th><th>Status</th>{% if not is_current_show %}<th>Action</th>{% endif %}</tr>
+{% for s in subs %}<tr><td>{{ s.id }}</td><td>{{ stamp(s.created_at) }}</td><td>{{ s.title or 'Untitled' }}</td><td>{{ s.artist }}</td><td>{{ s.submitter_name }}</td><td>{% if s.youtube_username %}@{{ s.youtube_username }}{% if s.first_time %} ★{% endif %}{% endif %}</td><td>{{ s.tier_label }}</td><td>{{ s.payment_status }}</td><td>{{ s.status }}</td>{% if not is_current_show %}<td>{% if s.id in movable %}<form method="post" action="/admin/{{ s.id }}/move-to-current" class="inline-form" data-confirm="Move &quot;{{ s.title or 'Untitled' }}&quot; into the current show? It keeps its approval and payment.">
   <input type="hidden" name="back_to" value="/admin/shows/{{ sh.id }}"><button class="txt" title="Bring this song into the current show (it keeps its approval and payment; a removed song goes back to moderation)">Move to current show</button></form>{% endif %}</td>{% endif %}</tr>
-{% else %}<tr><td colspan="9">No submissions.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="10">No submissions.</td></tr>{% endfor %}
 </table>
 <p><a href="/admin/shows">&larr; All shows</a></p>
 <script src="{{ asset('admin.js') }}"></script>
