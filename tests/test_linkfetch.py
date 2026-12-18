@@ -527,3 +527,59 @@ def test_the_time_script_is_served_and_allowed_by_the_page_policy(c):
     r = c.get("/")
     assert "time.js" in r.text and "script-src 'self'" in r.headers["content-security-policy"]
     js = c.get("/static/time.js"); assert js.status_code == 200 and "toLocaleString" in js.text
+
+
+# ---------------------------------------------------------------------- permanent delete of removed songs
+def _removed_song(c, **fields):
+    submit(guest()); row = latest()
+    s = d.SessionLocal(); r = s.get(d.Submission, row.id); r.status = "removed"; r.show_id = shows.current_id(s)
+    for k, v in fields.items():
+        setattr(r, k, v)
+    s.commit(); s.close()
+    return row.id
+
+
+def _delete(client, sid):
+    return client.post(f"/admin/{sid}/delete-permanently", headers=H, follow_redirects=False)
+
+
+def test_an_administrator_can_erase_a_removed_song_with_its_file_and_screening(c):
+    f = config.UPLOAD_DIR / "gone.mp3"; f.write_bytes(MP3)
+    sid = _removed_song(c, source_type="file", file_name="gone.mp3")
+    s = d.SessionLocal(); s.add(d.Screening(submission_id=sid, file_name="gone.mp3", status="PASSED")); s.commit(); s.close()
+    page = c.get("/admin").text
+    assert f'action="/admin/{sid}/delete-permanently"' in page and "Delete permanently" in page and 'data-remember="removed"' in page
+    assert _delete(c, sid).status_code == 303
+    s = d.SessionLocal()
+    assert s.get(d.Submission, sid) is None and s.query(d.Screening).filter_by(submission_id=sid).count() == 0
+    s.close(); assert not f.exists()
+    assert "Permanently deleted a removed song" in c.get("/admin/audit").text
+
+
+def test_only_removed_unpaid_songs_can_be_erased(c):
+    submit(guest()); live = latest().id
+    assert _delete(c, live).status_code == 409                                                 # still in the queue: refused
+    paid = _removed_song(c, payment_status="paid", price_cents=700)
+    assert _delete(c, paid).status_code == 409 and d.SessionLocal().get(d.Submission, paid) is not None
+    assert f"/admin/{paid}/delete-permanently" not in c.get("/admin").text                     # no button for a paid one
+    s = d.SessionLocal(); s.get(d.Submission, paid).payment_status = "refunded"; s.commit(); s.close()
+    assert _delete(c, paid).status_code == 303 and d.SessionLocal().get(d.Submission, paid) is None
+    assert _delete(c, 99999).status_code == 404
+
+
+def test_only_administrators_can_erase_and_the_origin_check_applies(c):
+    sid = _removed_song(c)
+    assert c.post(f"/admin/{sid}/delete-permanently", follow_redirects=False).status_code == 403     # no Origin header
+    s = d.SessionLocal(); accounts.create_user(s, "mod_del", PW + "!", "moderator"); s.close()
+    m = TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50001))
+    assert m.post("/login", data={"username": "mod_del", "password": PW + "!"}, headers=H, follow_redirects=False).status_code == 303
+    assert "Delete permanently" not in m.get("/admin").text and "Removed from the queue" in m.get("/admin").text
+    assert _delete(m, sid).status_code == 403 and _delete(guest(), sid).status_code in (303, 401, 403)
+    assert d.SessionLocal().get(d.Submission, sid) is not None
+
+
+def test_the_removed_section_folds_and_remembers_its_state(c):
+    _removed_song(c)
+    page = c.get("/admin").text
+    assert '<details class="collapsible" data-remember="removed" open>' in page and "<summary><h2>Removed from the queue (1)" in page
+    assert "localStorage" in c.get("/static/admin.js").text and "details.collapsible" in c.get("/static/style.css").text

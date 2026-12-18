@@ -26,6 +26,7 @@ LABELS = {
     "/admin/{sub_id}/unhold": "Put a held song back in tonight's queue",
     "/admin/{sub_id}/remove": "Removed a song from the queue",
     "/admin/{sub_id}/restore": "Put a removed song back for moderation",
+    "/admin/{sub_id}/delete-permanently": "Permanently deleted a removed song",
     "/admin/{sub_id}/move-to-current": "Moved a song from a past show into the current show",
     "/admin/{sub_id}/refund": "Refunded a payment",
     "/admin/next": "Next track",

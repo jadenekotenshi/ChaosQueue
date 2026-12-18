@@ -118,6 +118,10 @@ the record is kept with status "removed" and the note (default: "Removed from th
 the submitter's status page says so, and it appears in the exports. The moderator page lists recent removals with
 **Put back for moderation**; administrators can refund a removed paid song there. The song on air and played songs
 cannot be removed (use Next track).
+The **Removed from the queue** list on the moderator console can be folded away (▾/▸ beside its heading; the page
+remembers how you left it). **Administrators** also get **Delete permanently** there: it erases the removed song's
+record, ChaosShield results and uploaded file, after a confirmation, and cannot be undone. It is refused for a song
+whose payment has not been refunded (refund it first, or keep the record), and it is written to the audit trail.
 
 ## YouTube username and first-time flag
 The submission form requires a **YouTube username** (the name used in the live chat), so staff can tell who a song

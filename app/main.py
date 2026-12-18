@@ -1556,6 +1556,25 @@ def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(
     return _staff_back(back_to)
 
 
+@app.post("/admin/{sub_id}/delete-permanently")
+def delete_permanently(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Erase a removed song for good: the record, its ChaosShield results and its uploaded file. Administrators only,
+    only for songs already taken out of the queue, and never while a payment for it is still unrefunded (the record is
+    what ties the money to a song). There is no undo."""
+    sub = get_sub(db, sub_id)
+    if sub.status != "removed":
+        raise HTTPException(409, "Only songs that were removed from the queue can be deleted permanently")
+    if sub.payment_status == "paid" and sub.price_cents:
+        raise HTTPException(409, "This song was paid for. Refund it first (or keep the record).")
+    file_name = sub.file_name
+    db.query(dbmod.Screening).filter(dbmod.Screening.submission_id == sub.id).delete(synchronize_session=False)
+    db.delete(sub)
+    db.commit()
+    remove_file(file_name)
+    log.info("%s permanently deleted removed submission %s", me.username, sub_id)
+    return _staff_back(back_to)
+
+
 OP_PAGES = ("/operator", "/operator/lite")             # pages a transport button may return to (never anywhere else)
 
 

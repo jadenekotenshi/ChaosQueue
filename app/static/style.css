@@ -170,3 +170,9 @@ form.promoteform{display:flex;gap:.3rem;align-items:center}
 button.promotebtn{background:#3a2060;color:#fff;border:1px solid #a070e0;white-space:nowrap}
 button.promotebtn:hover,button.promotebtn:focus-visible{background:#4b2a7c;outline:none}
 .srlabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+details.collapsible>summary{cursor:pointer;list-style:none}
+details.collapsible>summary::-webkit-details-marker{display:none}
+details.collapsible>summary h2{display:inline-block;margin:.6em 0}
+details.collapsible>summary h2::before{content:"\25BE\00a0"}
+details.collapsible:not([open])>summary h2::before{content:"\25B8\00a0"}

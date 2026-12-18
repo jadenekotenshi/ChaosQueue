@@ -6,6 +6,13 @@ document.querySelectorAll('form[data-confirm]').forEach(f =>
 document.querySelectorAll('a[data-confirm]').forEach(a =>
   a.addEventListener('click', e => { if (!confirm(a.dataset.confirm)) e.preventDefault(); }));
 
+// Sections that can be folded away (<details data-remember="name">) stay as you left them across reloads.
+document.querySelectorAll('details[data-remember]').forEach(d => {
+  const key = 'cq-open-' + d.dataset.remember;
+  try { const v = localStorage.getItem(key); if (v !== null) d.open = (v === '1'); } catch (e) { /* storage blocked: keep the default */ }
+  d.addEventListener('toggle', () => { try { localStorage.setItem(key, d.open ? '1' : '0'); } catch (e) { /* ignore */ } });
+});
+
 // Keep the moderator page current: every few seconds ask the server whether tonight's queue has changed (a song was
 // approved, moved, played, held... by anyone) and reload only then. Never reloads while you are typing or have
 // typed something, and a hidden tab catches up when you come back. A plain reload: no animation.
