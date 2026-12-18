@@ -34,3 +34,29 @@ document.querySelectorAll('a[data-confirm]').forEach(a =>
   setInterval(tick, 4000);
   document.addEventListener('visibilitychange', tick);
 })();
+
+// Moderator page layout: two columns by default, or the single-column list. Remembered in this browser.
+(function () {
+  const cols = document.getElementById('cols'), btn = document.getElementById('colstoggle');
+  if (!cols || !btn) return;
+  const KEY = 'cq-layout';
+  function stored() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function apply(mode) {
+    cols.classList.toggle('two', mode !== 'single');
+    cols.classList.toggle('one', mode === 'single');
+    btn.textContent = mode === 'single' ? 'View: single column. Switch to two columns' : 'View: two columns. Switch to single column';
+    // Folded sections default to folded in two columns and open in the single list, unless you have chosen yourself.
+    document.querySelectorAll('details[data-remember]').forEach(d => {
+      let chosen = null;
+      try { chosen = localStorage.getItem('cq-open-' + d.dataset.remember); } catch (e) { /* ignore */ }
+      if (chosen === null) d.open = (mode === 'single');
+    });
+  }
+  apply(stored() === 'single' ? 'single' : 'two');
+  btn.hidden = false;
+  btn.addEventListener('click', () => {
+    const next = cols.classList.contains('one') ? 'two' : 'single';
+    try { localStorage.setItem(KEY, next); } catch (e) { /* ignore */ }
+    apply(next);
+  });
+})();

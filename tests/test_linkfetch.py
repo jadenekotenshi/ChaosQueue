@@ -581,7 +581,7 @@ def test_only_administrators_can_erase_and_the_origin_check_applies(c):
 def test_the_removed_section_folds_and_remembers_its_state(c):
     _removed_song(c)
     page = c.get("/admin").text
-    assert '<details class="collapsible" data-remember="refused" open>' in page and "<summary><h2>Refused and removed (1)" in page
+    assert '<details class="collapsible" data-remember="refused">' in page and "<summary><h2>Refused and removed (1)" in page
     assert "fold.js" in page and "details.collapsible" in c.get("/static/style.css").text
     fold = c.get("/static/fold.js")
     assert fold.status_code == 200 and "localStorage" in fold.text and "details[data-remember]" in fold.text
@@ -719,8 +719,9 @@ def test_the_chaosvault_lists_every_song_played_and_folds_away_in_both_views(c):
                             status="played", played_at=t0 + timedelta(minutes=n), show_id=sid))
     db.commit(); db.close()
     staff, public = c.get("/admin").text, guest("203.0.113.92").get("/queue").text
+    assert '<details class="collapsible" data-remember="vault">' in staff                          # folded by default in two columns
+    assert '<details class="collapsible" data-remember="vault" open>' in public
     for page in (staff, public):
-        assert '<details class="collapsible" data-remember="vault" open>' in page
         assert "(14 played)" in page
         assert page.count("Vault song ") == 14                               # every one, not just the latest ten
     assert "fold.js" in public and "fold.js" in staff                        # remembers open/closed across the 30 s refresh
@@ -782,3 +783,25 @@ def test_the_submitters_status_page_updates_itself_when_the_status_changes(c):
     assert guest("203.0.113.134").get("/s/" + "x" * 30 + "/pulse").status_code == 404
     js = guest("203.0.113.135").get("/static/submitted.js").text
     assert "location.reload()" in js and "visibilityState" in js
+
+
+# ---------------------------------------------------------------------- moderator page: two columns or the single list
+def test_the_moderator_page_is_two_columns_by_default_with_a_switch_to_the_single_list(c):
+    _song_with("removed", title="Gone song")
+    page = c.get("/admin").text
+    assert '<div class="cols two" id="cols">' in page and 'id="colstoggle"' in page
+    left, right = page.split('<div class="col colL">')[1].split('<div class="col colR">')
+    right = right.split('<script')[0]
+    for mark in ("Now playing", "chaospass.png", "Free queue (", 'data-remember="vault"'):
+        assert mark in left and mark not in right                          # paid and free queues, with the vault below them
+    for mark in ("chaostrack.png", 'data-remember="refused"'):
+        assert mark in right and mark not in left                          # moderation queue, with removed items below it
+    assert left.index("chaospass.png") < left.index("Free queue (") < left.index('data-remember="vault"')
+    assert right.index("chaostrack.png") < right.index('data-remember="refused"')
+    css, js = c.get("/static/style.css").text, c.get("/static/admin.js").text
+    assert ".cols.two{display:grid" in css and ".cols.one>.col{display:contents}" in css and "max-width:1000px" in css
+    for n in range(1, 9):
+        assert f".o{n}{{order:{n}}}" in css                                # the single list keeps its original order
+    assert "cq-layout" in js and "colstoggle" in js
+    ops = c.get("/operator").text
+    assert 'id="cols"' not in ops                                          # the operator console is unchanged

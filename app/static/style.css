@@ -186,3 +186,21 @@ details.collapsible>summary h2.banner{display:inline-flex;align-items:center;gap
 details.collapsible>summary h2.banner::before{content:"\25BE\00a0"}
 details.collapsible:not([open])>summary h2.banner::before{content:"\25B8\00a0"}
 details.collapsible>summary>small{color:var(--mut)}
+
+/* Moderator page: two columns (default) or the single-column list; narrow screens always get the single column */
+.cols.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 2rem;align-items:start}
+main:has(.cols.two){max-width:1500px}
+.cols.one,.cols.two{--single:0}
+.cols.one{display:flex;flex-direction:column}
+.cols.one>.col{display:contents}
+.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}.o5{order:5}.o6{order:6}.o7{order:7}.o8{order:8}
+@media (min-width:1001px){   /* half-width cards: the buttons go under the song details instead of beside them */
+  .cols.two .row{flex-direction:column;gap:.6rem}
+  .cols.two .row .actions{min-width:0;width:100%}
+}
+@media (max-width:1000px){
+  .cols.two{display:flex;flex-direction:column}
+  .cols.two>.col{display:contents}
+  main:has(.cols.two){max-width:860px}
+}
+#colstoggle{margin-left:.8rem}

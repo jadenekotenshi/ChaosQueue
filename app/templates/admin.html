@@ -102,6 +102,7 @@
 <div class="showbar">
   <strong>Current show:</strong> {{ cur_show.name }} <small>(started {{ cur_show.created_at.strftime('%Y-%m-%d %H:%M') }} UTC)</small>
   {% if is_admin %}<a href="/admin/shows">All shows</a>{% endif %}
+  <button type="button" class="txt" id="colstoggle" hidden></button>
 </div>
 
 <div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
@@ -130,11 +131,26 @@
   </div>
 </div>
 
-<h2>Now playing</h2>
+<div class="cols two" id="cols">
+<div class="col colL">
+<div class="o1"><h2>Now playing</h2>
 <ul class="list">
 {% if now %}{% call item(now) %}{% endcall %}{% else %}<li class="empty">Nothing playing.{% if upnext %} Up next: <strong>{{ upnext.title or 'Untitled' }}</strong>.{% endif %}</li>{% endif %}
-</ul>
-<h2 class="banner"><img src="/static/img/chaostrack.png" alt="ChaosTrack — moderation queue"> <span class="count">{{ pending|length }}</span></h2>
+</ul></div>
+<div class="o5"><h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
+<ol class="list">{% for s in paid %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol></div>
+
+<div class="o6"><h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
+<ol class="list">{% for s in free %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol></div>
+
+<div class="o7"><details class="collapsible" data-remember="vault">
+<summary><h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2> <small>({{ played|length }} played)</small></summary>
+{% if is_admin %}<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a> <small>(this show)</small> · <a href="/admin/export.csv?show=all">CSV all shows</a> · <a href="/admin/export.xlsx?show=all">XLSX all</a> · <a href="/admin/export.ods?show=all">ODS all</a> · <a href="/admin/users">Users</a></p>{% endif %}
+<ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
+</details></div>
+</div>
+<div class="col colR">
+<div class="o2"><h2 class="banner"><img src="/static/img/chaostrack.png" alt="ChaosTrack — moderation queue"> <span class="count">{{ pending|length }}</span></h2>
 <ul class="list">
 {% for s in pending %}{% call item(s) %}
   {% if s.price_cents and s.payment_status != 'paid' %}<small>Awaiting payment</small>{% else %}
@@ -145,32 +161,19 @@
   </form>{% endif %}
   {{ modform(s) }}
 {% endcall %}{% else %}<li class="empty">Nothing to moderate.</li>{% endfor %}
-</ul>
+</ul></div>
 
-{% if awaiting %}<h2>Sent back — waiting on submitter ({{ awaiting|length }})</h2>
+{% if awaiting %}<div class="o3"><h2>Sent back — waiting on submitter ({{ awaiting|length }})</h2>
 <ul class="list">{% for s in awaiting %}{% call item(s) %}
   <form method="post"><input name="reason" placeholder="Reason"><button class="txt rmbtn" formaction="/admin/{{ s.id }}/remove" title="Take it out of the queue (e.g. the submitter isn't coming back). You can put it back.">Remove</button> <button class="imgbtn icon" formaction="/admin/{{ s.id }}/reject" title="Reject"><img src="/static/img/reject.png" alt="Reject"></button></form>
-{% endcall %}{% endfor %}</ul>{% endif %}
+{% endcall %}{% endfor %}</ul></div>{% endif %}
 
-{% if held %}<h2>Held for a future show ({{ held|length }})</h2>
+{% if held %}<div class="o4"><h2>Held for a future show ({{ held|length }})</h2>
 <p><small>Set aside; they left tonight's queue and are added to the next show automatically when a new show is started.</small></p>
 <ul class="list">{% for s in held %}{% call item(s) %}
   <form method="post" action="/admin/{{ s.id }}/unhold" class="inline-form"><button class="txt">Put back in tonight's queue</button></form>
-{% endcall %}{% endfor %}</ul>{% endif %}
-
-<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
-<ol class="list">{% for s in paid %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
-
-<h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
-<ol class="list">{% for s in free %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
-
-<details class="collapsible" data-remember="vault" open>
-<summary><h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2> <small>({{ played|length }} played)</small></summary>
-{% if is_admin %}<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a> <small>(this show)</small> · <a href="/admin/export.csv?show=all">CSV all shows</a> · <a href="/admin/export.xlsx?show=all">XLSX all</a> · <a href="/admin/export.ods?show=all">ODS all</a> · <a href="/admin/users">Users</a></p>{% endif %}
-<ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
-</details>
-
-{% if refused %}<details class="collapsible" data-remember="refused" open>
+{% endcall %}{% endfor %}</ul></div>{% endif %}
+{% if refused %}<div class="o8"><details class="collapsible" data-remember="refused">
 <summary><h2>Refused and removed ({{ refused|length }})</h2></summary>
 <p><small>Songs a moderator refused, and songs taken out of the queue (the slot is already free). Only staff see this list. "Put back" returns a removed song to moderation.{% if is_admin %} Paid skips are non-refundable under the terms, but you can refund at your discretion; "Delete permanently" erases a removed song for good. Paid songs refused in an earlier show stay listed here until they are refunded or you decide not to.{% endif %}</small></p>
 <ul class="list">{% for s in refused %}{% call item(s) %}
@@ -178,7 +181,9 @@
   {% if is_admin and s.price_cents and s.payment_status == 'paid' %}<form method="post" action="/admin/{{ s.id }}/refund" class="inline-form"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endif %}
   {% if is_admin and s.status == 'removed' and not (s.price_cents and s.payment_status == 'paid') %}<form method="post" action="/admin/{{ s.id }}/delete-permanently" class="inline-form" data-confirm="Permanently delete this submission{% if s.title %} ({{ s.title }}){% endif %}? Its record and any uploaded file are erased and this cannot be undone."><button class="txt rmbtn">Delete permanently</button></form>{% endif %}
 {% endcall %}{% endfor %}</ul>
-</details>{% endif %}
+</details></div>{% endif %}
+</div>
+</div>
 <script src="{{ asset('admin.js') }}"></script>
 <script src="{{ asset('shield.js') }}"></script>
 {% endblock %}

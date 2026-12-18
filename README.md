@@ -138,6 +138,12 @@ cannot be removed (use Next track).
 moderator console (and at the bottom of the operator console, read-only). Only staff see it: it never appears on the
 public queue or to submitters, who see only their own song's status. It can be folded away (▾/▸ beside its heading;
 the page remembers how you left it). Administrators also see paid songs refused in earlier shows until they are refunded.
+**Moderator page layout.** On a wide screen the moderator console shows two columns by default: the paid and free
+queues on the left (Now playing at the top, ChaosVault folded below them), and the moderation queue on the right
+(sent-back and held songs, then Refused and removed, folded, below it). The button beside the current show switches
+to the single-column list and back; the choice is remembered in that browser. Narrow screens always get the single
+column. ChaosVault and Refused and removed start folded in the two-column view and open in the single list, until you
+fold or unfold them yourself.
 A submitter's own status page (`/s/<link>`) updates itself when the song is approved, sent back, played, removed and so
 on (and when a payment comes through), so they can leave the tab open. **Administrators** also get **Delete permanently** there: it erases the removed song's
 record, ChaosShield results and uploaded file, after a confirmation, and cannot be undone. It is refused for a song
