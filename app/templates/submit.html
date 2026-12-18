@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <h1>Submit music for the show</h1>
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% if error %}<p class="error problem" id="problem" role="alert" tabindex="-1"><strong>Your song was not sent.</strong> {{ error }}</p>{% endif %}
 {% if acct %}<p class="notice" role="status">Signed in as <strong>{{ acct.username }}</strong>. Songs you submit appear under <a href="/my">My songs</a>, where you can edit them{% if email_on %}{% if acct.email_verified %}, and we'll email you if the moderators need a change{% else %}. <a href="/my">Confirm your email</a> to be told if a moderator needs a change{% endif %}{% endif %}.</p>
 {% elif can_register %}<p><small>Optional: <a href="/login">log in</a> or <a href="/register">create an account</a> to edit your songs later{% if email_on %} and be emailed if the moderators need you to change something{% endif %}. You can also submit without one.</small></p>{% endif %}
 {% if show.state == 'closed' %}<div class="notice">The queue is closed for the moment. Check back soon!</div>
@@ -50,6 +50,7 @@
     <span>{{ terms_checkbox }}</span></label>
   <p><small>Every submission is reviewed by a moderator before it is queued. {% if show.payments_enabled %}Paid skips are non-refundable, but if your song can't be played you can fix or replace it without paying again.{% else %}If your song can't be played you can fix or replace it.{% endif %}</small></p>
   <button type="submit" class="imgbtn submit"><img src="/static/img/submit_a_song.png" alt="Submit a song"></button>
+  <p id="sending" class="notice" role="status" hidden>Sending your song&hellip; please keep this page open. Large files can take a minute or two.</p>
   </fieldset>
 </form>
 <script src="{{ asset('submit.js') }}"></script>

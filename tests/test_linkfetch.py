@@ -685,3 +685,17 @@ def test_the_app_logger_actually_emits_info_lines_and_registration_logs_no_addre
     g.post("/register", data=dict(username="logcheck_user", email="logcheck@example.com", password="a long submitter passphrase",
                                   confirm_password="a long submitter passphrase"), headers=H, follow_redirects=False)
     assert "logcheck_user" in caplog.text and "203.0.113.77" not in caplog.text
+
+
+def test_a_refusal_is_an_alert_box_that_says_nothing_was_sent_and_the_form_gives_sending_feedback(c):
+    g = guest("203.0.113.90")
+    page = g.get("/").text
+    assert 'id="sending"' in page and 'role="status"' in page                  # shown by submit.js while the upload runs
+    assert 'id="problem"' not in page                                          # no alert on a fresh form
+    r = g.post("/submit", data=dict(youtube_username="", name="N", email="", title="T", artist="A",
+                                    source_type="link", url="https://files.example.org/a.mp3", tier="free", agree="yes"),
+               headers=H)
+    assert r.status_code == 400
+    assert 'id="problem"' in r.text and 'role="alert"' in r.text and "Your song was not sent." in r.text
+    js = g.get("/static/submit.js").text if g.get("/static/submit.js").status_code == 200 else ""
+    assert "pageshow" in js and "scrollIntoView" in js                         # unlocks on Back; scrolls the alert into view
