@@ -48,6 +48,17 @@ In OBS add a **Browser Source** with URL `https://your.domain/overlay`, width 19
   - **Total queue full:** every new submission (free and paid) is refused before any payment is taken.
   - The overlay chip reads "FREE QUEUE FULL: PAID ONLY" or "QUEUE FULL". Limits are checked when a submission arrives, so a few simultaneous submissions can slightly overshoot.
 
+### When someone says they "can't submit"
+- **Plain http.** Behind Cloudflare, a visitor on `http://` is redirected to the secure address (Cloudflare's own
+  **Always Use HTTPS** setting does the same earlier, and is worth turning on). A form sent from any address other than
+  `BASE_URL`/`EXTRA_ORIGINS` is refused with an explanation page and a link to the right address, not bare text.
+- **Explanations, not dumps.** An incomplete form, an over-size upload and the ten-minute limit each show a normal page
+  (the submit form keeps what was typed; a chosen file can't be kept by browsers).
+- **Why was it refused?** `docker compose logs app | grep refused` shows one line per refusal with a short reason
+  (`closed`, `youtube_name`, `person_limit`, `too_soon`, `rate_limit`, `upload_too_large`, `origin ... is not this site`,
+  `sent over plain http`...). Names, emails, titles and links are never logged. The log is cleared when the container
+  is recreated.
+
 ## Branding
 Button/header art lives in `app/static/img/` (supplied pack). `hold` = close queue, `pause` = paid only, `end_show` = end show; `skip` / `priority_skip` are used on the tier cards and overlay popup.
 

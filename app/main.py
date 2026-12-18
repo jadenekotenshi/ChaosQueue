@@ -17,6 +17,8 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -190,9 +192,16 @@ def throttle_submission(request: Request) -> str | None:
         try:
             burst_limiter.check(ip)
         except HTTPException:
+            log.info("submission refused: too_soon (under %s s since the last one)", config.SUBMIT_MIN_INTERVAL_S)
             return (f"Please wait {config.SUBMIT_MIN_INTERVAL_S} seconds between submissions, "
                     "then try again. Your entries are kept below.")
-    submit_limiter.check(ip)
+    try:
+        submit_limiter.check(ip)
+    except HTTPException:
+        log.info("submission refused: rate_limit (6 per 10 minutes from one address)")
+        return ("Several submissions have come from your connection in the last ten minutes, so please wait a few "
+                "minutes and try again. (Shared connections, such as a school, workplace or phone network, can reach "
+                "this limit together.) Your entries are kept below.")
     return None
 
 
@@ -256,20 +265,51 @@ async def audit_trail(request: Request, call_next):
     return resp
 
 
+def _notice_page(request: Request, title: str, message: str, status: int, link: tuple[str, str] = ("/", "Back to the submit page")):
+    """A plain explanation page for a refused request, in place of bare text or JSON. It needs no sign-in or session,
+    so the security middleware can use it before anything else has run."""
+    return templates.TemplateResponse(request, "notice.html", {"title": title, "message": message, "link": link},
+                                      status_code=status)
+
+
+def _safe(text: str, limit: int = 80) -> str:
+    """Client-supplied text made safe for one log line."""
+    return repr(text[:limit])
+
+
 @app.middleware("http")
 async def security(request: Request, call_next):
+    if config.TRUST_CF_CONNECTING_IP and config.BASE_URL.startswith("https://") \
+            and '"scheme":"http"' in request.headers.get("cf-visitor", "").replace(" ", ""):
+        # Cloudflare says the visitor used plain http. A form sent from that page would only be refused, so move them
+        # to the secure address (GET/HEAD) or explain (anything else, before any form data is read).
+        if request.method in ("GET", "HEAD"):
+            return RedirectResponse(str(request.url.replace(scheme="https", netloc=urlparse(config.BASE_URL).netloc)),
+                                    status_code=308)
+        log.info("refused %s %s: sent over plain http", request.method, request.url.path)
+        return _notice_page(request, "Please use the secure address",
+                            "This page was opened with plain http://, which can't be used to send a form. Please open "
+                            "the secure address below and try again.", 400, (config.BASE_URL + "/", "Open the secure page"))
     if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill")
             and not request.url.path.startswith("/deck/")):          # /deck/* is bearer-token only: no cookies, so no CSRF
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
         if origin != config.BASE_URL and origin not in config.EXTRA_ORIGINS:
-            return Response("Cross-origin request rejected", status_code=403)
+            log.info("refused %s %s: origin %s is not this site", request.method, request.url.path, _safe(origin or "(none)"))
+            return _notice_page(request, "We couldn't send that",
+                                "Your browser sent this form from an address our site doesn't accept (for example the plain "
+                                "http:// version, an old bookmark, or a page that was open in another app). Please open the "
+                                "site's own address below and try again.", 403, (config.BASE_URL + "/", "Open the submit page"))
     if request.method == "POST" and request.url.path == "/submit":
         try:
             if int(request.headers.get("content-length", "0")) > (config.MAX_UPLOAD_MB + 1) * 1024 * 1024:
-                return Response("Request too large", status_code=413)
+                log.info("refused submit: upload_too_large (over %s MB)", config.MAX_UPLOAD_MB)
+                return _notice_page(request, "That file is too large",
+                                    f"Files can be up to {config.MAX_UPLOAD_MB} MB. Please choose a smaller file, or send a link "
+                                    "to it instead.", 413)
         except ValueError:
-            return Response("Bad request", status_code=400)
+            return _notice_page(request, "We couldn't read that", "Your browser sent a request we couldn't understand. "
+                                "Please go back and try again.", 400)
     resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = content_security_policy()
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -281,6 +321,25 @@ async def security(request: Request, call_next):
     if request.url.path.startswith("/admin"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+FIELD_NAMES = {"name": "your name", "source_type": "whether you are sending a link or a file", "title": "the title",
+               "artist": "the artist", "agree": "the agreement box"}
+
+
+@app.exception_handler(RequestValidationError)
+async def incomplete_form(request: Request, exc: RequestValidationError):
+    """A browser form that arrived without a required part gets an explanation, not raw JSON. API-style callers
+    (the deck and shield routes, or anything sending JSON) keep the normal machine-readable answer."""
+    if request.url.path.startswith(("/deck/", "/shield/")) or "json" in request.headers.get("content-type", ""):
+        return await request_validation_exception_handler(request, exc)
+    missing = sorted({FIELD_NAMES[e["loc"][-1]] for e in exc.errors() if e.get("loc") and e["loc"][-1] in FIELD_NAMES})
+    log.info("refused %s %s: form arrived incomplete (%s)", request.method, request.url.path,
+             ", ".join(str(e["loc"][-1]) for e in exc.errors() if e.get("loc"))[:120])
+    detail = f" (missing: {', '.join(missing)})" if missing else ""
+    return _notice_page(request, "The form wasn't complete",
+                        f"Your browser didn't send every part of the form{detail}. Please go back, check it and try again. "
+                        "If it keeps happening, tell the hosts which phone or browser you are using.", 422)
 
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
@@ -506,6 +565,21 @@ def terms(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "terms.html", {"t": t, "body": terms_mod.render_page(t.page, config.SHOW_NAME)})
 
 
+REFUSAL_CODES = (("closed right now", "closed"), ("queue option", "bad_tier"), ("not available yet", "tier_unavailable"),
+                 ("free queue is full", "free_full"), ("queue is full right now", "queue_full"),
+                 ("free submissions are paused", "free_paused"), ("email address is required", "email_required"),
+                 ("enter your name", "name_missing"), ("youtube", "youtube_name"), ("already have", "person_limit"),
+                 ("terms", "terms"), ("permission to share", "terms"), ("larger than", "upload_too_large"),
+                 ("valid audio", "upload_not_audio"), ("choose an audio file", "upload_missing"),
+                 ("link", "link_invalid"), ("http", "link_invalid"))
+
+
+def _refusal_code(message: str) -> str:
+    """A short reason for the log. Only the code is logged: never what the person typed."""
+    low = message.lower()
+    return next((code for needle, code in REFUSAL_CODES if needle in low), "other")
+
+
 @app.post("/submit")
 async def submit(
     request: Request,
@@ -563,6 +637,8 @@ async def submit(
             stored, original = await save_upload(audio)
         url, stored, original = source_fields(source_type, url, stored, original, None)
     except ValueError as e:
+        log.info("submission refused: %s (tier=%s, source=%s)", _refusal_code(str(e)),
+                 tier if tier in config.TIERS else "?", source_type if source_type in ("link", "file") else "?")
         return _submit_page(request, db, str(e), form, 400)
 
     price = queues.tiers(db)[tier]["price"]

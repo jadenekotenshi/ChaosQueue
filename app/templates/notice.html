@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · {{ config.SHOW_NAME }}</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48 64x64">
+<link rel="stylesheet" href="{{ asset('style.css') }}">
+</head>
+<body>
+<header>
+  <a class="brand logo" href="/" title="{{ config.SHOW_NAME }}"><img src="/static/img/logo.png" alt="{{ config.SHOW_NAME }}"></a>
+</header>
+<main>
+<h1>{{ title }}</h1>
+<div class="card">
+  <p>{{ message }}</p>
+  <p><a class="pill" href="{{ link[0] }}">{{ link[1] }}</a></p>
+</div>
+</main>
+</body>
+</html>

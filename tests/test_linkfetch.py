@@ -583,3 +583,95 @@ def test_the_removed_section_folds_and_remembers_its_state(c):
     page = c.get("/admin").text
     assert '<details class="collapsible" data-remember="removed" open>' in page and "<summary><h2>Removed from the queue (1)" in page
     assert "localStorage" in c.get("/static/admin.js").text and "details.collapsible" in c.get("/static/style.css").text
+
+
+# ---------------------------------------------------------------------- refusals explain themselves and are logged
+import logging
+
+
+@pytest.fixture()
+def behind_cloudflare(monkeypatch):
+    monkeypatch.setattr(config, "BASE_URL", "https://queue.example.org")
+    monkeypatch.setattr(config, "TRUST_CF_CONNECTING_IP", True)
+    monkeypatch.setattr(config, "EXTRA_ORIGINS", set())
+    return {"cf-visitor": '{"scheme":"http"}'}
+
+
+def test_plain_http_visitors_are_sent_to_the_secure_address(c, behind_cloudflare):
+    g = guest()
+    r = g.get("/queue?x=1", headers=behind_cloudflare, follow_redirects=False)
+    assert r.status_code == 308 and r.headers["location"] == "https://queue.example.org/queue?x=1"
+    assert g.head("/", headers=behind_cloudflare, follow_redirects=False).headers["location"] == "https://queue.example.org/"
+    r = g.post("/submit", data={"name": "x"}, headers={**behind_cloudflare, "origin": "http://queue.example.org"})
+    assert r.status_code == 400 and "Please use the secure address" in r.text and 'href="https://queue.example.org/"' in r.text
+    assert "text/html" in r.headers["content-type"]
+    # https visitors (or no Cloudflare header at all) are left alone
+    assert g.get("/queue", headers={"cf-visitor": '{"scheme":"https"}'}, follow_redirects=False).status_code == 200
+    assert g.get("/queue", follow_redirects=False).status_code == 200
+
+
+def test_the_redirect_only_applies_behind_cloudflare_with_an_https_site(c, monkeypatch, behind_cloudflare):
+    monkeypatch.setattr(config, "TRUST_CF_CONNECTING_IP", False)
+    assert guest().get("/queue", headers=behind_cloudflare, follow_redirects=False).status_code == 200
+    monkeypatch.setattr(config, "TRUST_CF_CONNECTING_IP", True); monkeypatch.setattr(config, "BASE_URL", "http://localhost:8000")
+    assert guest().get("/queue", headers=behind_cloudflare, follow_redirects=False).status_code == 200
+
+
+@pytest.mark.parametrize("origin", ["http://queue.example.org", "https://evil.example", "null", None])
+def test_a_form_from_the_wrong_address_gets_an_explanation_and_a_log_line(c, behind_cloudflare, caplog, origin):
+    caplog.set_level(logging.INFO)
+    headers = {"origin": origin} if origin else {}
+    r = guest().post("/submit", data={"name": "Private Person"}, headers=headers)
+    assert r.status_code == 403 and "We couldn&#39;t send that" in r.text or "We couldn't send that" in r.text
+    assert 'href="https://queue.example.org/"' in r.text and "text/html" in r.headers["content-type"]
+    assert "origin" in caplog.text and "Private Person" not in caplog.text
+
+
+def test_an_incomplete_form_is_explained_not_dumped_as_json(c):
+    r = guest().post("/submit", data={"source_type": "link"}, headers=H)                    # no name at all
+    assert r.status_code == 422 and "text/html" in r.headers["content-type"]
+    assert "The form wasn" in r.text and "your name" in r.text and "tell the hosts which phone or browser" in r.text
+    j = guest().post("/submit", json={"nope": 1}, headers=H)                                # API-style callers keep JSON
+    assert j.status_code == 422 and "detail" in j.json()
+
+
+def test_a_too_large_upload_is_explained(c):
+    r = guest().post("/submit", data={"name": "x"}, headers={**H, "content-length": str((config.MAX_UPLOAD_MB + 50) * 1024 * 1024)})
+    assert r.status_code == 413 and "That file is too large" in r.text and f"{config.MAX_UPLOAD_MB} MB" in r.text
+
+
+def test_the_ten_minute_limit_keeps_the_form_and_says_why(c, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(main.submit_limiter, "limit", 0)
+    r = submit(guest(), title="Kept title", name="Kept Name")
+    assert r.status_code == 429 or r.status_code == 200
+    page = guest().post("/submit", data=dict(youtube_username="yt_x", name="Kept Name", email="", title="Kept title", artist="A",
+                                            source_type="link", url="https://files.example.org/a.mp3", tier="free", agree="yes"),
+                        headers=H)
+    assert page.status_code == 429 and "Several submissions have come from your connection" in page.text
+    assert 'value="Kept title"' in page.text and 'value="Kept Name"' in page.text
+    assert "rate_limit" in caplog.text and "Kept Name" not in caplog.text
+
+
+@pytest.mark.parametrize("message, code", [
+    ("Submissions are closed right now.", "closed"), ("Please enter your YouTube username (the name you use in the live chat).", "youtube_name"),
+    ("That YouTube username is too long (up to 100 characters).", "youtube_name"), ("You already have 2 songs in tonight's show", "person_limit"),
+    ("The free queue is full right now. Skip and Priority Skip are still open", "free_full"),
+    ("The queue is full right now, so no new songs are being accepted.", "queue_full"),
+    ("Please enter a valid http(s) link.", "link_invalid"), ("File is larger than 95 MB.", "upload_too_large"),
+    ("That file does not look like valid audio.", "upload_not_audio"), ("Please confirm you have permission to share this music and agree to the terms.", "terms"),
+    ("An email address is required for paid options (for your receipt).", "email_required"), ("something unexpected", "other"),
+])
+def test_refusal_reasons_are_logged_as_short_codes(message, code):
+    assert main._refusal_code(message) == code
+
+
+def test_a_refused_submission_logs_only_the_reason(c, caplog):
+    caplog.set_level(logging.INFO)
+    r = guest().post("/submit", data=dict(youtube_username="", name="Secret Name", email="secret@example.com", title="Secret Song",
+                                         artist="A", source_type="link", url="https://files.example.org/a.mp3", tier="free", agree="yes"),
+                     headers=H)
+    assert r.status_code == 400
+    assert "submission refused: youtube_name (tier=free, source=link)" in caplog.text
+    for private in ("Secret Name", "secret@example.com", "Secret Song", "files.example.org"):
+        assert private not in caplog.text
