@@ -299,9 +299,12 @@ def held_here(db: Session) -> list[Submission]:
     return list(db.scalars(select(Submission).where(Submission.status == "held", _here(db)).order_by(Submission.id)))
 
 
-def recently_played(db: Session, limit: int = 10) -> list[Submission]:
+def recently_played(db: Session, limit: int | None = None) -> list[Submission]:
+    """Everything played in this show, newest first (no limit unless one is asked for)."""
     q = (select(Submission).where(Submission.status == "played", _here(db))
-         .order_by(Submission.played_at.desc()).limit(limit))
+         .order_by(Submission.played_at.desc()))
+    if limit:
+        q = q.limit(limit)
     return list(db.scalars(q))
 
 

@@ -11,6 +11,8 @@
 {% if config.PAYMENT_MODE != 'off' %}<h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"></h2>
 <ol class="list">{{ rows(paid) }}</ol>{% endif %}
 <h2>{{ 'Up next' if config.PAYMENT_MODE == 'off' else 'Free queue' }}</h2><ol class="list">{{ rows(free) }}</ol>
-<h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — recently played"></h2>
+<details class="collapsible" data-remember="vault" open>
+<summary><h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played tonight"></h2> <small>({{ played|length }} played)</small></summary>
 <ul class="list">{{ rows(played) }}</ul>
+</details>
 {% endblock %}

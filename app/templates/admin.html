@@ -177,9 +177,11 @@
 <h2>Free queue ({{ free|length }}){% if show.free_order == 'random' %} <small>— random order</small>{% endif %}</h2>
 <ol class="list">{% for s in free %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
-<h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2>
+<details class="collapsible" data-remember="vault" open>
+<summary><h2 class="banner"><img src="/static/img/chaosvault.png" alt="ChaosVault — played and exports"></h2> <small>({{ played|length }} played)</small></summary>
 {% if is_admin %}<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a> <small>(this show)</small> · <a href="/admin/export.csv?show=all">CSV all shows</a> · <a href="/admin/export.xlsx?show=all">XLSX all</a> · <a href="/admin/export.ods?show=all">ODS all</a> · <a href="/admin/users">Users</a></p>{% endif %}
 <ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
+</details>
 <script src="{{ asset('admin.js') }}"></script>
 <script src="{{ asset('shield.js') }}"></script>
 {% endblock %}

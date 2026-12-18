@@ -582,7 +582,9 @@ def test_the_removed_section_folds_and_remembers_its_state(c):
     _removed_song(c)
     page = c.get("/admin").text
     assert '<details class="collapsible" data-remember="removed" open>' in page and "<summary><h2>Removed from the queue (1)" in page
-    assert "localStorage" in c.get("/static/admin.js").text and "details.collapsible" in c.get("/static/style.css").text
+    assert "fold.js" in page and "details.collapsible" in c.get("/static/style.css").text
+    fold = c.get("/static/fold.js")
+    assert fold.status_code == 200 and "localStorage" in fold.text and "details[data-remember]" in fold.text
 
 
 # ---------------------------------------------------------------------- refusals explain themselves and are logged
@@ -705,3 +707,20 @@ def test_the_youtube_name_field_says_it_is_the_chat_name_and_what_happens_if_we_
     page = guest("203.0.113.91").get("/").text
     assert "the name you are in chat with" in page
     assert "If we don&#39;t see you in chat, we may skip past your song." in page or "If we don't see you in chat, we may skip past your song." in page
+
+
+def test_the_chaosvault_lists_every_song_played_and_folds_away_in_both_views(c):
+    from datetime import datetime, timedelta
+    from app import shows
+    db = d.SessionLocal(); sid = shows.current_id(db); t0 = datetime(2026, 1, 1, 20, 0)
+    for n in range(14):
+        db.add(d.Submission(submitter_name="Ann", source_type="link", url=f"https://files.example.org/{n}.mp3",
+                            title=f"Vault song {n:02d}", artist="A", tier="free", price_cents=0, payment_status="none",
+                            status="played", played_at=t0 + timedelta(minutes=n), show_id=sid))
+    db.commit(); db.close()
+    staff, public = c.get("/admin").text, guest("203.0.113.92").get("/queue").text
+    for page in (staff, public):
+        assert '<details class="collapsible" data-remember="vault" open>' in page
+        assert "(14 played)" in page
+        assert page.count("Vault song ") == 14                               # every one, not just the latest ten
+    assert "fold.js" in public and "fold.js" in staff                        # remembers open/closed across the 30 s refresh
