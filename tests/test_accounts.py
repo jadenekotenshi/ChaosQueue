@@ -850,7 +850,10 @@ def test_operator_removes_an_approved_song_and_it_leaves_every_list(operator_use
     assert r.status_code == 303 and r.headers["location"] == "/operator"
     assert _status(a) == "removed" and _status(b) == "approved"
     assert "removed from the queue at the submitter" in _note(a).lower()
-    assert "alpha" not in o.get("/operator").text and "bravo" in o.get("/operator").text
+    page = o.get("/operator").text
+    queues_part, _, refused_part = page.partition("Refused and removed")
+    assert "alpha" not in queues_part and "bravo" in queues_part                                   # gone from every queue list...
+    assert "alpha" in refused_part                                                                  # ...and listed, for staff only, below
     anon = client(PUBLIC)
     assert "alpha" not in anon.get("/queue").text
     assert "alpha" not in str(anon.get("/overlay/data").json())
@@ -893,7 +896,7 @@ def test_moderator_removes_with_a_reason_and_puts_it_back(operator_user, qclean)
     assert _status(a) == "removed" and _note(a) == "Can't make it tonight"
     m.post(f"/admin/{sent_back}/remove", headers=H); assert _status(sent_back) == "removed"
     html = m.get("/admin").text
-    assert "Removed from the queue (2)" in html and "Removal note: Can&#39;t make it tonight" in html
+    assert "Refused and removed (2)" in html and "Removal note: Can&#39;t make it tonight" in html
     assert f'action="/admin/{a}/restore"' in html
     r = m.post(f"/admin/{a}/restore", headers=H, follow_redirects=False)
     assert r.status_code == 303 and _status(a) == "pending" and _note(a) == ""                           # back to moderation

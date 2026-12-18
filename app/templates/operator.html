@@ -173,6 +173,11 @@
 <p><small>They left tonight's queue and join the next show automatically when you start a new show.</small></p>
 <ul class="list">{% for s in held %}<li class="row"><div><span class="badge {{ s.tier }}">{{ s.tier_label }}</span> <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}</div>
   <form method="post" action="/admin/{{ s.id }}/unhold" class="rmform"><input type="hidden" name="back_to" value="/operator"><button class="txt">Put back in tonight's queue</button></form></li>{% endfor %}</ul>{% endif %}
+{% if refused %}<details class="collapsible" data-remember="refused" open>
+<summary><h2>Refused and removed ({{ refused|length }})</h2></summary>
+<p><small>Songs a moderator refused, and songs taken out of the queue. Only staff see this list. Moderators can put a removed song back.</small></p>
+<ul class="list">{% for s in refused %}<li class="row"><div>{{ summary(s) }} <small>· <strong>{{ 'Refused' if s.status == 'rejected' else 'Removed' }}</strong></small></div></li>{% endfor %}</ul>
+</details>{% endif %}
 <script src="{{ asset('admin.js') }}"></script>
 <script src="{{ asset('shield.js') }}"></script>
 <script src="{{ asset('operator.js') }}"></script>

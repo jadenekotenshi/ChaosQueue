@@ -548,7 +548,7 @@ def test_an_administrator_can_erase_a_removed_song_with_its_file_and_screening(c
     sid = _removed_song(c, source_type="file", file_name="gone.mp3")
     s = d.SessionLocal(); s.add(d.Screening(submission_id=sid, file_name="gone.mp3", status="PASSED")); s.commit(); s.close()
     page = c.get("/admin").text
-    assert f'action="/admin/{sid}/delete-permanently"' in page and "Delete permanently" in page and 'data-remember="removed"' in page
+    assert f'action="/admin/{sid}/delete-permanently"' in page and "Delete permanently" in page and 'data-remember="refused"' in page
     assert _delete(c, sid).status_code == 303
     s = d.SessionLocal()
     assert s.get(d.Submission, sid) is None and s.query(d.Screening).filter_by(submission_id=sid).count() == 0
@@ -573,7 +573,7 @@ def test_only_administrators_can_erase_and_the_origin_check_applies(c):
     s = d.SessionLocal(); accounts.create_user(s, "mod_del", PW + "!", "moderator"); s.close()
     m = TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50001))
     assert m.post("/login", data={"username": "mod_del", "password": PW + "!"}, headers=H, follow_redirects=False).status_code == 303
-    assert "Delete permanently" not in m.get("/admin").text and "Removed from the queue" in m.get("/admin").text
+    assert "Delete permanently" not in m.get("/admin").text and "Refused and removed" in m.get("/admin").text
     assert _delete(m, sid).status_code == 403 and _delete(guest(), sid).status_code in (303, 401, 403)
     assert d.SessionLocal().get(d.Submission, sid) is not None
 
@@ -581,7 +581,7 @@ def test_only_administrators_can_erase_and_the_origin_check_applies(c):
 def test_the_removed_section_folds_and_remembers_its_state(c):
     _removed_song(c)
     page = c.get("/admin").text
-    assert '<details class="collapsible" data-remember="removed" open>' in page and "<summary><h2>Removed from the queue (1)" in page
+    assert '<details class="collapsible" data-remember="refused" open>' in page and "<summary><h2>Refused and removed (1)" in page
     assert "fold.js" in page and "details.collapsible" in c.get("/static/style.css").text
     fold = c.get("/static/fold.js")
     assert fold.status_code == 200 and "localStorage" in fold.text and "details[data-remember]" in fold.text
@@ -724,3 +724,61 @@ def test_the_chaosvault_lists_every_song_played_and_folds_away_in_both_views(c):
         assert "(14 played)" in page
         assert page.count("Vault song ") == 14                               # every one, not just the latest ten
     assert "fold.js" in public and "fold.js" in staff                        # remembers open/closed across the 30 s refresh
+
+
+# ---------------------------------------------------------------------- refused and removed songs; live status page
+def _song_with(status, **fields):
+    submit(guest("203.0.113.%d" % (100 + len(fields) + len(status)))); row = latest()
+    s = d.SessionLocal(); r = s.get(d.Submission, row.id); r.status = status; r.show_id = shows.current_id(s)
+    for k, v in fields.items():
+        setattr(r, k, v)
+    s.commit(); tok = r.edit_token; s.close()
+    return row.id, tok
+
+
+def test_refused_and_removed_songs_share_one_staff_only_section_below_the_chaosvault(c):
+    removed, _ = _song_with("removed", title="Gone song", moderator_note="Asked to leave")
+    refused, _ = _song_with("rejected", title="Nope song", moderator_note="Not our style")
+    page = c.get("/admin").text
+    assert "Refused and removed (2)" in page and 'data-remember="refused"' in page
+    assert page.index('data-remember="vault"') < page.index('data-remember="refused"')          # below ChaosVault
+    assert "Reason given: Not our style" in page and "Removal note: Asked to leave" in page
+    assert f'action="/admin/{removed}/restore"' in page and f'action="/admin/{refused}/restore"' not in page
+    assert "Removed from the queue (" not in page and "Rejected paid submissions" not in page   # the old sections are gone
+    assert "Gone song" in c.get("/operator").text and "Refused and removed (2)" in c.get("/operator").text
+    for who in (guest("203.0.113.120"),):                                                      # the public never sees them
+        q = who.get("/queue").text
+        assert "Refused and removed" not in q and "Gone song" not in q and "Nope song" not in q
+        assert who.get("/admin", follow_redirects=False).status_code in (303, 401, 403)
+
+
+def test_a_paid_refused_song_still_offers_the_administrator_a_refund(c):
+    sid, _ = _song_with("rejected", tier="skip", price_cents=700, payment_status="paid")
+    page = c.get("/admin").text
+    assert f'action="/admin/{sid}/refund"' in page and "Refund $7.00" in page
+
+
+def test_the_moderator_page_notices_when_a_refused_song_is_removed_or_restored(c):
+    from app import queues
+    sid, _ = _song_with("rejected")
+    s = d.SessionLocal(); one = queues.fingerprint(s)
+    s.get(d.Submission, sid).status = "removed"; s.commit(); two = queues.fingerprint(s)
+    s.get(d.Submission, sid).status = "pending"; s.commit(); three = queues.fingerprint(s); s.close()
+    assert len({one, two, three}) == 3                  # rejected and removed songs are part of what the page shows
+
+
+def test_the_submitters_status_page_updates_itself_when_the_status_changes(c):
+    sid, tok = _song_with("pending")
+    page = guest("203.0.113.130").get(f"/s/{tok}")
+    assert f'data-pulse="/s/{tok}/pulse"' in page.text and "updates by itself" in page.text and "submitted.js" in page.text
+    mark = page.text.split('data-mark="')[1].split('"')[0]
+    pulse = guest("203.0.113.131").get(f"/s/{tok}/pulse")
+    assert pulse.status_code == 200 and pulse.json() == {"v": mark} and pulse.headers["cache-control"] == "no-store"
+    assert set(pulse.json()) == {"v"}                                                          # a digest only: no names or titles
+    s = d.SessionLocal(); r = s.get(d.Submission, sid); r.status = "approved"; r.updated_at = d.utcnow(); s.commit(); s.close()
+    assert guest("203.0.113.132").get(f"/s/{tok}/pulse").json()["v"] != mark                   # the page will reload itself
+    s = d.SessionLocal(); s.get(d.Submission, sid).status = "played"; s.commit(); s.close()
+    assert "data-pulse" not in guest("203.0.113.133").get(f"/s/{tok}").text                    # finished: nothing more to wait for
+    assert guest("203.0.113.134").get("/s/" + "x" * 30 + "/pulse").status_code == 404
+    js = guest("203.0.113.135").get("/static/submitted.js").text
+    assert "location.reload()" in js and "visibilityState" in js

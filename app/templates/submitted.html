@@ -2,7 +2,7 @@
 {% block body %}
 <h1>Thanks, {{ sub.submitter_name }}!</h1>
 {% if request.query_params.get('edited') %}<div class="notice">Your changes were saved and sent back for review.</div>{% endif %}
-<div class="card">
+<div class="card"{% if live %} data-pulse="/s/{{ sub.edit_token }}/pulse" data-mark="{{ mark }}"{% endif %}>
   <p><strong>{{ sub.title or 'Your song' }}</strong>{% if sub.artist %} by {{ sub.artist }}{% endif %}</p>
   <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span></p>
   <p><small>Submitted {{ stamp(sub.created_at) }}</small></p>
@@ -18,7 +18,9 @@
   {% elif sub.status == 'removed' %}<p>This song was taken out of the queue{% if sub.moderator_note %}: {{ sub.moderator_note }}{% endif %} If that was a mistake, please contact the hosts. You are welcome to <a href="/">submit again</a>.</p>{% endif %}
   {% if old_show %}<p class="notice">This song was submitted to an earlier show, which has ended, so it can no longer be edited. Feel free to submit it again for the current show.</p>{% endif %}
   {% if can_edit %}<p><a href="/s/{{ sub.edit_token }}/edit" class="btn">{{ 'Fix and resubmit' if sub.status == 'needs_edit' else 'Edit this submission' }}</a></p>{% endif %}
+  {% if live %}<p><small>This page updates by itself when the status changes.</small></p>{% endif %}
   <p><small>Bookmark this page &mdash; this private link is the only way to come back and edit your submission.</small></p>
 </div>
 <p><a href="/">Submit another</a> · <a href="/queue">See the queue</a></p>
+<script src="{{ asset('submitted.js') }}" defer></script>
 {% endblock %}

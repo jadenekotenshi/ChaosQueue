@@ -705,13 +705,32 @@ def get_by_token(db: Session, token: str) -> Submission:
     return sub
 
 
+def _sub_marker(db: Session, sub: Submission) -> str:
+    """A digest of everything the submitter's status page shows, so the page can tell when it has gone stale."""
+    import hashlib
+    basis = repr((sub.status, sub.payment_status, sub.tier, sub.price_cents, sub.moderator_note, sub.title, sub.artist,
+                  str(sub.updated_at), sub.show_id == shows.current_id(db), can_edit(db, sub)))
+    return hashlib.sha1(basis.encode()).hexdigest()[:16]
+
+
 @app.get("/s/{token}")
 def my_submission(token: str, request: Request, db: Session = Depends(get_db)):
     sub = get_by_token(db, token)
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request, "submitted.html",
-        {"sub": sub, "can_edit": can_edit(db, sub),
+        {"sub": sub, "can_edit": can_edit(db, sub), "mark": _sub_marker(db, sub),
+         "live": sub.status not in ("played", "rejected"),          # nothing more can change for these
          "old_show": sub.show_id != shows.current_id(db)})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/s/{token}/pulse")
+def my_submission_pulse(token: str, db: Session = Depends(get_db)):
+    """Lets the status page refresh itself when a moderator, the queue or a payment changes the submission.
+    Returns only a digest (no names, titles or notes); the private link is what grants access, as for the page."""
+    sub = get_by_token(db, token)
+    return JSONResponse({"v": _sub_marker(db, sub)}, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/s/{token}/edit")
@@ -1332,12 +1351,11 @@ def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(requi
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
            "played": queues.recently_played(db), "show": queues.show_state(db),
-           "refunds": db.query(Submission).filter(
-               Submission.status == "rejected", Submission.payment_status == "paid").all(),
-           "removed": queues.removed_recent(db), "held": queues.held_here(db), "held_total": shows.held_count(db),
+           "refused": queues.refused_and_removed(db, refunds_elsewhere=me.role == "administrator"),
+           "held": queues.held_here(db), "held_total": shows.held_count(db),
            "shuffle_ago": _shuffle_ago(db)}
     subs = (ctx["pending"] + ctx["awaiting"] + ctx["paid"] + ctx["free"] + ctx["played"]
-            + [x for x in (ctx["now"],) if x] + ctx["refunds"] + ctx["removed"] + ctx["held"])
+            + [x for x in (ctx["now"],) if x] + ctx["refused"] + ctx["held"])
     ctx["shield"] = shield_rows(db, subs)
     ctx["prot"] = shield_auth.protection_status(db)
     return templates.TemplateResponse(request, "admin.html", ctx)
@@ -1384,6 +1402,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
         "ok": ok[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
         "held": queues.held_here(db), "held_total": shows.held_count(db), "autostart_hold": queues.autostart_held(db),
+        "refused": queues.refused_and_removed(db),
         "link_playback": queues.link_playback_allowed(db), "now_audio": _now_audio(db, now),
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})

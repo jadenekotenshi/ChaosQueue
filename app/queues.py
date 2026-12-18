@@ -43,7 +43,7 @@ def fingerprint(db: Session) -> str:
     import hashlib
     rows = db.execute(select(Submission.id, Submission.status, Submission.tier, Submission.queue_ts, Submission.updated_at,
                              Submission.warning).where(_here(db), Submission.status.in_(
-        ("pending", "approved", "playing", "needs_edit", "held", "played"))).order_by(Submission.id)).all()
+        ("pending", "approved", "playing", "needs_edit", "held", "played", "rejected", "removed"))).order_by(Submission.id)).all()
     cfg = [get_setting(db, k) for k in ("queue_state", "free_order", "paid_only", "free_max", "max_queue", "user_max", "last_shuffle")]
     basis = repr((shows.current_id(db), [tuple(map(str, r)) for r in rows], cfg))
     return hashlib.sha1(basis.encode()).hexdigest()[:16]
@@ -286,6 +286,17 @@ def reshuffle(db: Session) -> None:
     for s in db.scalars(select(Submission).where(Submission.status == "approved", Submission.tier == "free", _here(db))):
         s.shuffle_key = random.random()
     db.commit()
+
+
+def refused_and_removed(db: Session, refunds_elsewhere: bool = False) -> list[Submission]:
+    """Every song of this show that was refused by a moderator or taken out of the queue, newest first. Staff only.
+    With refunds_elsewhere (administrators), paid songs refused in EARLIER shows stay listed too, so a refund that is
+    still owed is never lost when a new show starts."""
+    from sqlalchemy import and_, or_
+    here = and_(Submission.status.in_(("rejected", "removed")), _here(db))
+    if refunds_elsewhere:
+        here = or_(here, and_(Submission.status == "rejected", Submission.payment_status == "paid"))
+    return list(db.scalars(select(Submission).where(here).order_by(Submission.id.desc())))
 
 
 def removed_recent(db: Session, limit: int = 20) -> list[Submission]:

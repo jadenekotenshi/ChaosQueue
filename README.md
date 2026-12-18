@@ -3,7 +3,7 @@
 Music submission queue: submit (link or audio file) → moderation → free / paid queue. Paid options: Skip ($7) and Super Skip ($15, front of paid queue). Export to CSV / XLSX / ODS from `/admin`.
 
 **Play order:** Super Skips (oldest first) → Skips (oldest first) → Free (oldest first).
-Payment is taken at submission; moderators can only approve paid items once payment is confirmed. Rejected paid items appear in a "refund due" list with a one-click Stripe refund.
+Payment is taken at submission; moderators can only approve paid items once payment is confirmed. Refused paid items stay in the **Refused and removed** list (administrators) with a one-click Stripe refund.
 
 ## Local (Docker)
     cp .env.example .env   # set SECRET_KEY and ADMIN_PASSWORD
@@ -131,11 +131,15 @@ Anyone signed in (moderator, operator, administrator) can **Remove** a queued so
 asks to be removed: a **Remove** button on each entry of the operator console, and on approved and sent-back songs on
 the moderator page (with an optional reason). The slot is freed immediately for someone else. It is not a rejection:
 the record is kept with status "removed" and the note (default: "Removed from the queue at the submitter's request"),
-the submitter's status page says so, and it appears in the exports. The moderator page lists recent removals with
-**Put back for moderation**; administrators can refund a removed paid song there. The song on air and played songs
+the submitter's status page says so, and it appears in the exports. The moderator page lists removals (and
+refused songs) in **Refused and removed**, with **Put back for moderation**; administrators can refund a paid song there. The song on air and played songs
 cannot be removed (use Next track).
-The **Removed from the queue** list on the moderator console can be folded away (▾/▸ beside its heading; the page
-remembers how you left it). **Administrators** also get **Delete permanently** there: it erases the removed song's
+**Refused and removed** is one list of every song of the show that was refused or taken out, below ChaosVault on the
+moderator console (and at the bottom of the operator console, read-only). Only staff see it: it never appears on the
+public queue or to submitters, who see only their own song's status. It can be folded away (▾/▸ beside its heading;
+the page remembers how you left it). Administrators also see paid songs refused in earlier shows until they are refunded.
+A submitter's own status page (`/s/<link>`) updates itself when the song is approved, sent back, played, removed and so
+on (and when a payment comes through), so they can leave the tab open. **Administrators** also get **Delete permanently** there: it erases the removed song's
 record, ChaosShield results and uploaded file, after a confirmation, and cannot be undone. It is refused for a song
 whose payment has not been refunded (refund it first, or keep the record), and it is written to the audit trail.
 

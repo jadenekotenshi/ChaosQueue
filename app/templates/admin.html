@@ -48,6 +48,7 @@
     {% if s.note %}<br><em>{{ s.note }}</em>{% endif %}
     {% if s.status == 'needs_edit' and s.moderator_note %}<br><small>Asked to change: {{ s.moderator_note }}</small>{% endif %}
     {% if s.status == 'removed' and s.moderator_note %}<br><small>Removal note: {{ s.moderator_note }}</small>{% endif %}
+    {% if s.status == 'rejected' %}<br><small><span class="badge warn">Refused</span>{% if s.moderator_note %} Reason given: {{ s.moderator_note }}{% endif %}{% if s.price_cents %} · {{ 'paid ' ~ money(s.price_cents) if s.payment_status == 'paid' else 'payment ' ~ s.payment_status }}{% endif %}</small>{% endif %}
     {% if s.status == 'held' and s.moderator_note %}<br><small>Note to the submitter: {{ s.moderator_note }}</small>{% endif %}
   </div>
   <div class="actions">{{ caller() }}</div>
@@ -157,20 +158,6 @@
   <form method="post" action="/admin/{{ s.id }}/unhold" class="inline-form"><button class="txt">Put back in tonight's queue</button></form>
 {% endcall %}{% endfor %}</ul>{% endif %}
 
-{% if removed %}<details class="collapsible" data-remember="removed" open>
-<summary><h2>Removed from the queue ({{ removed|length }})</h2></summary>
-<p><small>Taken out at the submitter's request or by staff. The slot is already free. "Put back" returns a song to moderation.{% if is_admin %} "Delete permanently" erases it for good.{% endif %}</small></p>
-<ul class="list">{% for s in removed %}{% call item(s) %}
-  <form method="post" action="/admin/{{ s.id }}/restore" class="inline-form"><button class="txt">Put back for moderation</button></form>
-  {% if is_admin and s.price_cents and s.payment_status == 'paid' %}<form method="post" action="/admin/{{ s.id }}/refund" class="inline-form"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endif %}
-  {% if is_admin and not (s.price_cents and s.payment_status == 'paid') %}<form method="post" action="/admin/{{ s.id }}/delete-permanently" class="inline-form" data-confirm="Permanently delete this submission{% if s.title %} ({{ s.title }}){% endif %}? Its record and any uploaded file are erased and this cannot be undone."><button class="txt rmbtn">Delete permanently</button></form>{% endif %}
-{% endcall %}{% endfor %}</ul>
-</details>{% endif %}
-
-{% if refunds and is_admin %}<h2>Rejected paid submissions ({{ refunds|length }})</h2>
-<p><small>Paid skips are non-refundable under the terms, but you can refund at your discretion.</small></p>
-<ul class="list">{% for s in refunds %}{% call item(s) %}<form method="post" action="/admin/{{ s.id }}/refund"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endcall %}{% endfor %}</ul>{% endif %}
-
 <h2 class="banner"><img src="/static/img/chaospass.png" alt="ChaosPass — paid queue"> <span class="count">{{ paid|length }}</span></h2>
 <ol class="list">{% for s in paid %}{% call item(s) %}{{ placeform(s) }}{{ modform(s) }}{% endcall %}{% else %}<li class="empty">Empty.</li>{% endfor %}</ol>
 
@@ -182,6 +169,16 @@
 {% if is_admin %}<p class="exports">Export all submissions: <a href="/admin/export.csv">CSV</a> · <a href="/admin/export.xlsx">XLSX</a> · <a href="/admin/export.ods">ODS</a> <small>(this show)</small> · <a href="/admin/export.csv?show=all">CSV all shows</a> · <a href="/admin/export.xlsx?show=all">XLSX all</a> · <a href="/admin/export.ods?show=all">ODS all</a> · <a href="/admin/users">Users</a></p>{% endif %}
 <ul class="list">{% for s in played %}{% call item(s) %}{% endcall %}{% else %}<li class="empty">None yet.</li>{% endfor %}</ul>
 </details>
+
+{% if refused %}<details class="collapsible" data-remember="refused" open>
+<summary><h2>Refused and removed ({{ refused|length }})</h2></summary>
+<p><small>Songs a moderator refused, and songs taken out of the queue (the slot is already free). Only staff see this list. "Put back" returns a removed song to moderation.{% if is_admin %} Paid skips are non-refundable under the terms, but you can refund at your discretion; "Delete permanently" erases a removed song for good. Paid songs refused in an earlier show stay listed here until they are refunded or you decide not to.{% endif %}</small></p>
+<ul class="list">{% for s in refused %}{% call item(s) %}
+  {% if s.status == 'removed' %}<form method="post" action="/admin/{{ s.id }}/restore" class="inline-form"><button class="txt">Put back for moderation</button></form>{% endif %}
+  {% if is_admin and s.price_cents and s.payment_status == 'paid' %}<form method="post" action="/admin/{{ s.id }}/refund" class="inline-form"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endif %}
+  {% if is_admin and s.status == 'removed' and not (s.price_cents and s.payment_status == 'paid') %}<form method="post" action="/admin/{{ s.id }}/delete-permanently" class="inline-form" data-confirm="Permanently delete this submission{% if s.title %} ({{ s.title }}){% endif %}? Its record and any uploaded file are erased and this cannot be undone."><button class="txt rmbtn">Delete permanently</button></form>{% endif %}
+{% endcall %}{% endfor %}</ul>
+</details>{% endif %}
 <script src="{{ asset('admin.js') }}"></script>
 <script src="{{ asset('shield.js') }}"></script>
 {% endblock %}
