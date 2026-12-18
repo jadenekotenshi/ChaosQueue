@@ -19,6 +19,10 @@
   <div><a class="imgbtn playlink" href="/operator/{{ now.id }}/open" target="_blank" rel="noopener noreferrer"
      {% if now.warning %}data-confirm="This song has a FLASHING LIGHTS WARNING. Open it now? Look away, close your eyes or put on your shades."{% endif %}
      title="Open the song on air in a new tab"><img src="/static/img/play.png" alt="Play: open the song in a new tab"></a><small class="cap">Play</small></div>
+  {% elif now and now.source_type == 'file' and now_audio %}
+  <div><button type="button" class="imgbtn" id="playaudio" aria-pressed="false" data-play="Play" data-pause="Pause"
+     title="Play the audio of the song on air in this window"><img src="/static/img/play.png" alt="Play the audio in this window"></button><small class="cap" id="playcap">Play</small>
+  <audio id="localaudio" preload="none" src="/operator/{{ now.id }}/audio"></audio></div>
   {% else %}
   <div><button class="imgbtn" disabled title="{{ 'This song plays through the ChaosShield player, not in a tab' if now else 'Nothing is on air yet' }}"><img src="/static/img/play.png" alt="Play (not available)"></button><small class="cap">Play</small></div>
   {% endif %}

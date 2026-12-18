@@ -292,3 +292,52 @@ def test_edit_with_new_media_requires_new_screening(c, clips, monkeypatch):
     assert r.status_code == 303 and screening(sid).status == "PENDING"
     assert decision(sid, "preview").mode == "none"
     work(); assert screening(sid).status == "BLOCKED"
+
+
+def test_operator_consoles_play_the_song_on_air_as_audio_only(c, clips):
+    sid = upload(c, clips["mp3"], "secretname.mp3", title="Hidden Title"); work()
+    approve_and_play(c, sid)
+    assert sub_of(sid).status == "playing"
+    r = c.get(f"/operator/{sid}/audio")
+    assert r.status_code == 200 and r.content == clips["mp3"] and r.headers["cache-control"] == "no-store"
+    full, lite = c.get("/operator").text, c.get("/operator/lite").text
+    for page in (full, lite):
+        assert 'id="playaudio"' in page and f'src="/operator/{sid}/audio"' in page
+    quiet = c.get("/operator/lite?info=0").text                                              # the stream-safe form hides the title too
+    assert "secretname" not in lite and ".mp3" not in lite                                   # file names never reach the lite page
+    assert "Hidden Title" not in quiet and "Hidden Title" in lite and 'id="playaudio"' in quiet
+    assert "controls" in full.split('id="localaudio"')[1][:60]                               # full console shows a scrubber
+    assert "controls" not in lite.split('id="localaudio"')[1][:60]
+    js = c.get("/static/operator.js").text
+    assert "listening()" in js and "!listening()" in js                                      # the refresh must not cut a song off
+
+
+def test_a_video_is_never_sent_to_the_operator_only_its_audio(c, clips):
+    sid = upload(c, clips["strobe"], "strobe.mp4"); work()
+    approve_and_play(c, sid)
+    assert screening(sid).status == "BLOCKED"
+    r = c.get(f"/operator/{sid}/audio")
+    assert r.status_code == 200 and r.content != clips["strobe"] and r.content[4:8] == b"ftyp"
+    assert len(r.content) < len(clips["strobe"]) * 2
+
+
+def test_no_audio_means_no_play_button_and_a_refusal(c, clips):
+    sid = upload(c, clips["silent"], "silent.mp4"); work()
+    approve_and_play(c, sid)
+    assert sub_of(sid).status != "playing"                                  # ChaosShield won't start it at all
+    assert c.get(f"/operator/{sid}/audio").status_code == 409
+    db = d.SessionLocal(); db.get(d.Submission, sid).status = "playing"; db.commit(); db.close()   # even if forced onto the air
+    assert c.get(f"/operator/{sid}/audio").status_code == 403
+    assert 'id="playaudio"' not in c.get("/operator").text and 'id="playaudio"' not in c.get("/operator/lite").text
+
+
+def test_only_the_song_on_air_can_be_played_and_only_when_signed_in(c, clips):
+    on_air = upload(c, clips["mp3"], "a.mp3"); waiting = upload(c, clips["mp3"], "b.mp3"); work()
+    approve_and_play(c, on_air)
+    c.post(f"/admin/{waiting}/approve", headers=H)
+    assert sub_of(waiting).status == "approved"
+    assert c.get(f"/operator/{waiting}/audio").status_code == 409           # queued songs are not offered
+    assert c.get(f"/operator/{on_air}/audio").status_code == 200
+    with TestClient(app, base_url="http://localhost:8000", client=("127.0.0.1", 50001)) as anon:
+        r = anon.get(f"/operator/{on_air}/audio", follow_redirects=False)
+        assert r.status_code in (303, 401, 403) and r.content != clips["mp3"]

@@ -98,6 +98,11 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   available for link songs, and only when an administrator has allowed **manually-vetted links** in the ChaosShield
   panel (off by default). ChaosShield cannot screen links, so that tab is outside its protection: the moderator's
   review and the flashing-lights warning are what protect the operator. Warned songs ask for confirmation first.
+- **Play (audio)**: for an uploaded file on air, Play plays its **audio** in the console tab itself (a video plays its
+  sound only, never the picture), with a scrubber underneath. It uses the same ChaosShield decision as the OBS player,
+  is offered only for the song on air, and the page stops refreshing while a song is playing so it is not cut off.
+  Video appears only through the ChaosShield player in OBS, once screening allows it. The OBS player starts approved
+  audio by itself, so if it is open too you will hear both.
 - **Links to files are screened too.** If a submitted link points straight at an audio or video file (not a web page,
   and never YouTube or other video/music sites), the ChaosShield worker downloads it and from then on it is screened,
   authorized and played like an upload (the moderator row shows "Link check: fetched…"). The fetcher only connects to
@@ -148,7 +153,8 @@ air (`?info=0` hides that line). It has no names, emails, notes, YouTube usernam
 account name, so it is safe to capture. Play goes through a redirect, so the link's address is never in the page.
 It needs the same login, role (operator or administrator) and local network as the operator console, and is never
 served through Cloudflare. Sign in once in the browser first, then open the lite view in the window you capture (the
-login page itself would show on stream). Songs with a flashing-lights warning still ask for confirmation.
+login page itself would show on stream). Songs with a flashing-lights warning still ask for confirmation. For an uploaded
+file, Play/Pause plays the song's audio in that window (no picture, no file name).
 
 ## Moving a song from a past show into the current show
 Open a saved show (**All shows** -> the show) and use **Move to current show** on a song in it. The song keeps its

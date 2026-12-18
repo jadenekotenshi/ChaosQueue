@@ -92,11 +92,16 @@
   <div><a class="imgbtn playlink" href="/operator/{{ now.id }}/open" target="_blank" rel="noopener noreferrer"
      {% if now.warning %}data-confirm="This song has a FLASHING LIGHTS WARNING. Open it now? Look away, close your eyes or put on your shades."{% endif %}
      title="Open this song's link in a new tab"><img src="/static/img/play.png" alt="Play: open this song's link in a new tab"></a><small class="cap">Play (new tab)</small></div>
+  {% elif now and now.source_type == 'file' and now_audio %}
+  <div><button type="button" class="imgbtn" id="playaudio" aria-pressed="false" data-play="Play" data-pause="Pause"
+     title="Play this song's audio in this browser tab. Video is shown only through the ChaosShield player in OBS."><img src="/static/img/play.png" alt="Play the audio in this tab"></button><small class="cap" id="playcap">Play (audio)</small></div>
   {% else %}
   <div><button class="imgbtn" disabled title="{{ 'This song plays through the ChaosShield player in OBS, not in a tab' if now else 'Start a song first: click one in the queue, or press Next track' }}"><img src="/static/img/play.png" alt="Play (not available now)"></button><small class="cap">Play</small></div>
   {% endif %}
   <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track"></button><small class="cap">Next</small></form>
 </div>
+{% if now and now.source_type == 'file' and now_audio %}<audio id="localaudio" controls preload="none" src="/operator/{{ now.id }}/audio"></audio>
+<p><small>Play plays this song's <strong>audio</strong> in this tab (for a video, its sound only). Video is never shown here: it appears only through the ChaosShield player in OBS, and only once screening allows it. The OBS player starts approved audio by itself, so if it is open as well you will hear both.</small></p>{% endif %}
 {% if now and now.source_type == 'link' and link_playback %}<p><small>Play opens the link in a new tab. Links are not screened by ChaosShield: a moderator has reviewed this one{% if now.warning %}, and flagged it with a flashing-lights warning{% endif %}.</small></p>{% endif %}
 <p><small>{{ pending_count }} submission{{ '' if pending_count == 1 else 's' }} waiting for a moderator.</small></p>
 

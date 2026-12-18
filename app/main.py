@@ -1347,6 +1347,26 @@ def back() -> RedirectResponse:
     return RedirectResponse("/admin", status_code=303)
 
 
+def _now_audio(db: Session, now) -> bool:
+    """Can the song on air be played as audio in this browser? Same ChaosShield decision the OBS player uses
+    (the original video is never offered, only its audio track or an audio file)."""
+    return bool(now is not None and shield_auth.decide(db, now, "broadcast").audio)
+
+
+@app.get("/operator/{sub_id}/audio", dependencies=[Depends(require_operator)])
+def operator_audio(sub_id: int, db: Session = Depends(get_db)):
+    """AUDIO ONLY, and only for the song that is on air: lets the operator console play it in the browser.
+    Operators get no other uploads, and never the video: this is ChaosShield's 'broadcast' decision, re-checked
+    on every request (including range requests), exactly as for the OBS player."""
+    sub = get_sub(db, sub_id)
+    if sub.status != "playing":
+        raise HTTPException(409, "Only the song on air can be played here")
+    d = shield_auth.decide(db, sub, "broadcast")
+    if not d.audio or d.audio_path is None:
+        raise HTTPException(403, d.reason or "No authorized audio for this song")
+    return FileResponse(d.audio_path, media_type=_media_type(d.audio_path), headers={"Cache-Control": "no-store"})
+
+
 @app.get("/operator")
 def operator_console(request: Request, db: Session = Depends(get_db), me=Depends(require_operator), error: str = "",
                      msg: str = "", ok: str = ""):
@@ -1364,7 +1384,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
         "ok": ok[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
         "held": queues.held_here(db), "held_total": shows.held_count(db), "autostart_hold": queues.autostart_held(db),
-        "link_playback": queues.link_playback_allowed(db),
+        "link_playback": queues.link_playback_allowed(db), "now_audio": _now_audio(db, now),
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
 
@@ -1380,7 +1400,7 @@ def operator_lite(request: Request, msg: str = "", info: str = "1", db: Session 
     upnext = (queues.upcoming(db) or [None])[0]
     resp = templates.TemplateResponse(request, "operator_lite.html", {
         "now": now, "upnext": upnext, "prev": queues.previous_song(db),
-        "link_playback": queues.link_playback_allowed(db), "msg": msg[:200], "info": info != "0",
+        "link_playback": queues.link_playback_allowed(db), "now_audio": _now_audio(db, now), "msg": msg[:200], "info": info != "0",
         "waiting": queues.autostart_held(db) and now is None and upnext is not None,
         "ended": queues.show_state(db)["state"] == "ended"})
     resp.headers["Cache-Control"] = "no-store"

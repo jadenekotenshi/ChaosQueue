@@ -179,3 +179,6 @@ details.collapsible:not([open])>summary h2::before{content:"\25B8\00a0"}
 
 .problem{border:2px solid var(--bad);border-radius:10px;padding:.7rem .9rem;background:rgba(255,80,80,.12);color:inherit}
 button.imgbtn.busy{opacity:.5;cursor:progress;pointer-events:none}
+
+.imgbtn.on{filter:drop-shadow(0 0 10px rgba(194,77,255,.9))}
+#localaudio{display:block;width:min(100%,420px);margin:.4rem 0}
