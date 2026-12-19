@@ -193,7 +193,7 @@ class Setting(Base):
 DEFAULTS = {"queue_state": "open", "paid_only": "0", "free_order": "fifo",
             "shield_profile": "enhanced", "shield_armed": "0", "shield_killed": "0",
             "shield_heartbeat": "", "obs_status": "", "link_playback": "", "last_shuffle": "",
-            "free_max": "", "max_queue": "", "user_max": "", "autostart_hold": "0", "skip_price_cents": "", "super_price_cents": ""}
+            "free_max": "", "max_queue": "", "user_max": "", "autostart_hold": "0", "skip_price_cents": "", "super_price_cents": "", "public_access": "1"}
 
 
 def get_setting(db, key: str) -> str:

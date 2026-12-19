@@ -109,6 +109,22 @@ Follow `docs/chaosshield/OBS_SETUP.md`; the app reaches OBS via `SHIELD_OBS_URL=
 - To stop public access immediately: `docker compose stop cloudflared` (the site goes offline, the app keeps
   running locally for OBS).
 
+## 7a. The "Shut down public access" button
+Administrators (on the local network) get a button on the moderator page that cuts the public off in two clicks and
+restores it in one. While it is off the app itself answers every request that came through Cloudflare with a
+"Temporarily offline" page (HTTP 503, so Stripe retries its webhooks later), and a small helper on the Mac also stops
+the `cloudflared` container. This network, OBS and the Stream Deck are unaffected. The switch is stored in the database,
+so it survives restarts and deploys (a deploy that restarts `cloudflared` is undone by the helper within seconds, and
+the app keeps the public out meanwhile).
+
+One-time setup on the Mac that runs Docker:
+1. Put a random `TUNNEL_CONTROL_TOKEN` (24+ characters) in `.env` and rebuild (`up -d --build`).
+2. `deploy/tunnel/install-launchagent.sh` installs a per-user launchd agent that runs `tunnel-guard.sh`. It checks the
+   app every 2 seconds, stops or starts only the `cloudflared` container, and reports back, so the page can say whether
+   the tunnel is really stopped. (`deploy/tunnel/install-launchagent.sh uninstall` removes it.)
+
+Without the helper the button still works at the app, but the page warns that the tunnel process itself may be running.
+
 ## Rolling back
 `docker compose -f docker-compose.yml up -d` (without the tunnel file) removes `cloudflared`; delete the
 tunnel and public hostname in the Cloudflare dashboard.

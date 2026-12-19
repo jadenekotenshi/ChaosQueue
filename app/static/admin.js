@@ -14,6 +14,7 @@ document.querySelectorAll('a[data-confirm]').forEach(a =>
   if (!marker) return;
   let last = marker.dataset.liveQueue || null, busy = false;       // the state this page was drawn from
   function dirty() {
+    if (document.querySelector('dialog[open]')) return true;          // never reload under an open confirmation
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return true;
     return Array.from(document.querySelectorAll('input[name=reason], input[name=position], textarea')).some(el => el.value.trim() !== '');
@@ -59,4 +60,15 @@ document.querySelectorAll('a[data-confirm]').forEach(a =>
     try { localStorage.setItem(KEY, next); } catch (e) { /* ignore */ }
     apply(next);
   });
+})();
+
+// Shut down public access: a confirmation dialog first (Cancel has the focus). Turning it back on needs none.
+(function () {
+  const open = document.getElementById('pubshut'), dlg = document.getElementById('pubdialog'), cancel = document.getElementById('pubcancel');
+  if (!open || !dlg) return;
+  open.addEventListener('click', () => {
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else if (confirm('Shut down public access? Nobody outside this network can use the site until you turn it back on.')) dlg.querySelector('form').submit();
+  });
+  cancel.addEventListener('click', () => dlg.close());
 })();

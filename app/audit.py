@@ -42,6 +42,7 @@ LABELS = {
     "/admin/limits": "Changed the queue limits",
     "/admin/prices": "Changed the prices",
     "/operator/test-alert": "Sent a test alert",
+    "/admin/public-access": "Turned public access off or on",
     "/admin/shows/new": "Started a new show",
     "/admin/shows/{show_id}/recall": "Recalled a saved show",
     "/admin/shows/{show_id}/rename": "Renamed a show",
@@ -72,7 +73,7 @@ LABELS = {
 }
 AUDIT_GETS = {"/admin/export.{fmt}", "/admin/file/{sub_id}", "/operator/{sub_id}/open"}      # reads of submitter data
 # Not staff actions (the public, a payment provider, or recorded in the login log instead)
-EXEMPT = {"/login", "/register", "/submit", "/s/{token}/edit", "/mock-pay/{sub_id}", "/stripe/webhook"}
+EXEMPT = {"/login", "/register", "/submit", "/s/{token}/edit", "/mock-pay/{sub_id}", "/stripe/webhook", "/tunnel/ack"}
 
 
 def covered(path: str, methods: set[str]) -> bool:

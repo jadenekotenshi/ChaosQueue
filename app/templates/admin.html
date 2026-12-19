@@ -114,6 +114,35 @@
   <small>Emergency: Ctrl+Shift+K</small>
 </div>
 
+{% if is_admin %}<div class="pubaccess {{ 'on' if pub.on else 'off' }}">
+{% if pub.on %}
+  <button type="button" class="txt" id="pubshut">Shut down public access</button>
+  {% if pub.helper == 'unknown' %}<small>The tunnel helper on the host isn't reporting, so shutting down will turn the public away at the app but may not stop the tunnel itself.</small>{% endif %}
+  <dialog id="pubdialog" aria-labelledby="pubtitle">
+    <form method="post" action="/admin/public-access">
+      <input type="hidden" name="action" value="disable"><input type="hidden" name="confirm" value="yes">
+      <h2 id="pubtitle">Shut down public access?</h2>
+      <p>This turns the Cloudflare tunnel off. Until you turn it back on:</p>
+      <ul>
+        <li>nobody outside this network can open the queue, submit a song, see a status page or pay;</li>
+        <li>operators and moderators working remotely are locked out;</li>
+        <li>anyone paying right now sees an "offline" page (Stripe keeps the payment and retries, so it is not lost).</li>
+      </ul>
+      <p>This computer, OBS, the Stream Deck and this administrator page are not affected. Turning it back on is one click, with no confirmation.</p>
+      <div class="dlgbtns">
+        <button type="button" id="pubcancel" autofocus>Cancel: keep public access on</button>
+        <button class="danger">Shut down public access</button>
+      </div>
+    </form>
+  </dialog>
+{% else %}
+  <form method="post" action="/admin/public-access"><input type="hidden" name="action" value="enable">
+    <button class="pubbtn"><strong>PUBLIC ACCESS DISABLED</strong><span>click to activate CloudFlare tunnel</span></button></form>
+  <small>{% if pub.helper == 'stopped' %}The tunnel is stopped, and the app also turns away anyone who still arrives through Cloudflare.{% elif pub.helper == 'running' %}The app is turning the public away; the tunnel is still shutting down.{% else %}The app is turning the public away, but the tunnel helper on the host isn't reporting, so the tunnel itself may still be running.{% endif %}</small>
+{% endif %}
+</div>
+{% endif %}
+
 <div class="controls">
   <div class="status">
     <span class="pill {{ show.state }}">Queue: {{ show.state|upper }}</span>

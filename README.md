@@ -138,6 +138,14 @@ cannot be removed (use Next track).
 moderator console (and at the bottom of the operator console, read-only). Only staff see it: it never appears on the
 public queue or to submitters, who see only their own song's status. It can be folded away (▾/▸ beside its heading;
 the page remembers how you left it). Administrators also see paid songs refused in earlier shows until they are refunded.
+**Shut down public access.** Administrators (on the local network) have a button on the moderator page that cuts off
+everything that comes through the Cloudflare tunnel. It asks first (a dialog that spells out what stops, with Cancel
+selected); afterwards it turns into a red **PUBLIC ACCESS DISABLED / click to activate CloudFlare tunnel** button that
+restores access in one click with no confirmation. While it is off, public visitors get a "Temporarily offline" page,
+remote operators are locked out, and Stripe retries its webhooks later. This network, OBS and the Stream Deck keep
+working. The app turns the public away by itself; a helper on the host (`deploy/tunnel/`, see
+`docs/DEPLOY_CLOUDFLARE_TUNNEL.md`) also stops the tunnel and tells the page whether it did. Both directions are in
+the audit trail.
 **Moderator page layout.** On a wide screen the moderator console shows two columns by default: the paid and free
 queues on the left (Now playing at the top, ChaosVault folded below them), and the moderation queue on the right
 (sent-back and held songs, then Refused and removed, folded, below it). The button beside the current show switches

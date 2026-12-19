@@ -29,6 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, queues, shows, logmask
 from . import terms as terms_mod
+from . import tunnel
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
@@ -129,6 +130,10 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("DECK_API_TOKEN must be at least 24 characters (it controls the queue from a Stream Deck)")
     if config.DECK_READ_TOKEN and len(config.DECK_READ_TOKEN) < 24:
         raise RuntimeError("DECK_READ_TOKEN must be at least 24 characters")
+    if config.TUNNEL_CONTROL_TOKEN and len(config.TUNNEL_CONTROL_TOKEN) < 24:
+        raise RuntimeError("TUNNEL_CONTROL_TOKEN must be at least 24 characters")
+    if config.TUNNEL_CONTROL_TOKEN and config.TUNNEL_CONTROL_TOKEN in (config.DECK_API_TOKEN, config.DECK_READ_TOKEN):
+        raise RuntimeError("TUNNEL_CONTROL_TOKEN must differ from the Stream Deck tokens")
     if config.DECK_READ_TOKEN and config.DECK_READ_TOKEN == config.DECK_API_TOKEN:
         raise RuntimeError("DECK_READ_TOKEN must differ from DECK_API_TOKEN (otherwise it is not read-only)")
     try:
@@ -285,6 +290,15 @@ def _safe(text: str, limit: int = 80) -> str:
 
 @app.middleware("http")
 async def security(request: Request, call_next):
+    if not tunnel.is_open() and any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS):
+        # Public access is switched off: anything that came through Cloudflare is turned away (a 503, so Stripe retries
+        # its webhook later). This network, OBS and the Stream Deck do not come through Cloudflare and are unaffected.
+        resp = _notice_page(request, "Temporarily offline",
+                            "The queue is closed to the public for a little while. Please try again in a few minutes. "
+                            "Nothing you already sent has been lost.", 503, ("", ""))
+        resp.headers["Retry-After"] = "120"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     if config.TRUST_CF_CONNECTING_IP and config.BASE_URL.startswith("https://") \
             and '"scheme":"http"' in request.headers.get("cf-visitor", "").replace(" ", ""):
         # Cloudflare says the visitor used plain http. A form sent from that page would only be refused, so move them
@@ -297,7 +311,7 @@ async def security(request: Request, call_next):
                             "This page was opened with plain http://, which can't be used to send a form. Please open "
                             "the secure address below and try again.", 400, (config.BASE_URL + "/", "Open the secure page"))
     if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill")
-            and not request.url.path.startswith("/deck/")):          # /deck/* is bearer-token only: no cookies, so no CSRF
+            and not request.url.path.startswith(("/deck/", "/tunnel/"))):   # bearer-token only: no cookies, so no CSRF
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
         if origin != config.BASE_URL and origin not in config.EXTRA_ORIGINS:
@@ -1347,7 +1361,7 @@ def admin_pulse(db: Session = Depends(get_db), me=Depends(require_mod)):
 @app.get("/admin", dependencies=[Depends(require_mod)])
 def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(require_mod), ok: str = "", error: str = ""):
     ctx = {"pulse": queues.fingerprint(db), "ok": ok[:200], "error": error[:200], "me": me, "is_admin": me.role == "administrator", "can_operate": me.role in accounts.OPERATE_ROLES,
-           "cur_show": shows.current(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
+           "cur_show": shows.current(db), "pub": tunnel.view(db), "pending": queues.moderation_queue(db), "awaiting": queues.awaiting_edit(db),
            "paid": queues.paid_queue(db), "free": queues.free_queue(db),
            "now": queues.now_playing(db), "upnext": (queues.upcoming(db) or [None])[0],
            "played": queues.recently_played(db), "show": queues.show_state(db),
@@ -1806,6 +1820,62 @@ def _limit_value(raw: str, label: str) -> str:
     if not raw.isdigit() or int(raw) > 10000:
         raise ValueError(f"{label} must be a whole number from 0 (unlimited) to 10000.")
     return str(int(raw))
+
+
+@app.post("/admin/public-access")
+def set_public_access(request: Request, action: str = Form(""), confirm: str = Form(""),
+                      db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Shut the public out (needs the confirmation sent by the dialog) or let it back in (one click, no confirmation)."""
+    from urllib.parse import quote
+    if action == "disable":
+        if confirm != "yes":
+            audit_detail(request, "shut down refused: not confirmed")
+            return RedirectResponse("/admin?error=" + quote("Public access was NOT shut down: it needs the confirmation "
+                                                            "dialog."), status_code=303)
+        tunnel.set_open(db, False)
+        audit_detail(request, "public access off")
+        return RedirectResponse("/admin?ok=" + quote("Public access is off. Turn it back on with the red button."),
+                                status_code=303)
+    if action == "enable":
+        tunnel.set_open(db, True)
+        audit_detail(request, "public access on")
+        return RedirectResponse("/admin?ok=" + quote("Public access is on again. The tunnel can take a few seconds to "
+                                                      "reconnect."), status_code=303)
+    raise HTTPException(400, "Unknown action")
+
+
+tunnel_bad_token_limiter = RateLimiter(20, 5 * 60)
+
+
+def tunnel_auth(request: Request) -> None:
+    """Bearer token for the host helper, never through Cloudflare. The route is off (404) when no token is set."""
+    want = config.TUNNEL_CONTROL_TOKEN
+    if not want:
+        raise HTTPException(404)
+    if any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS):
+        raise HTTPException(403, "Not available through Cloudflare")
+    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {want}".encode()):
+        tunnel_bad_token_limiter.check(client_ip(request))
+        raise HTTPException(401)
+
+
+@app.get("/tunnel/state", dependencies=[Depends(tunnel_auth)])
+def tunnel_state(db: Session = Depends(get_db)):
+    """What the host helper reads: should the public be let in?"""
+    return JSONResponse({"public_access": tunnel.is_open(db)}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/tunnel/ack", dependencies=[Depends(tunnel_auth)])
+async def tunnel_ack(request: Request):
+    """The host helper reports whether the cloudflared container is running."""
+    try:
+        running = (await request.json())["running"]
+    except Exception:
+        raise HTTPException(400, "Expected {\"running\": true|false}")
+    if not isinstance(running, bool):
+        raise HTTPException(400, "running must be true or false")
+    tunnel.record_ack(running)
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/admin/limits")

@@ -15,7 +15,7 @@
 <h1>{{ title }}</h1>
 <div class="card">
   <p>{{ message }}</p>
-  <p><a class="pill" href="{{ link[0] }}">{{ link[1] }}</a></p>
+  {% if link[0] %}<p><a class="pill" href="{{ link[0] }}">{{ link[1] }}</a></p>{% endif %}
 </div>
 </main>
 </body>
