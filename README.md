@@ -246,3 +246,7 @@ seconds on its own.
 - **It does not stick if the song leaves the queue:** if the song is edited by the submitter, sent back, rejected or
   removed, it becomes a free song again and has to be approved afresh. Holding it for the next show keeps its place.
 - There is no "move back to free" button; remove the song and a moderator can put it back for moderation.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

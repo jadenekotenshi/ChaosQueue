@@ -343,10 +343,10 @@ def test_the_test_email_goes_to_the_address_typed_and_says_so(c, mail):
 
 
 def test_the_sender_may_be_a_bare_address_or_a_name_and_address(monkeypatch, mail):
-    for value in ("angelwreckmusic@gmail.com", "Angelwreck Queue <angelwreckmusic@gmail.com>", ' "Angelwreck, Queue" <angelwreckmusic@gmail.com> '):
+    for value in ("queue@example.test", "Show Queue <queue@example.test>", ' "Show, Queue" <queue@example.test> '):
         monkeypatch.setattr(config, "SMTP_FROM", value)
-        assert notify.from_address() == "angelwreckmusic@gmail.com" and notify.enabled()
-        assert notify.build_test("a@example.com", "Angelwreck Music", "adm")["From"].endswith("<angelwreckmusic@gmail.com>")
+        assert notify.from_address() == "queue@example.test" and notify.enabled()
+        assert notify.build_test("a@example.com", "Angelwreck Music", "adm")["From"].endswith("<queue@example.test>")
         assert str(notify.build_test("a@example.com", "Angelwreck Music", "adm")["From"]).count("<") == 1     # one well-formed address
     monkeypatch.setattr(config, "SMTP_FROM", "not an address")
     monkeypatch.setattr(config, "SMTP_USER", "")

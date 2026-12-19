@@ -17,7 +17,7 @@ the app's port.
 
 ## 2. Key and CSR (done on this Mac; the private key never leaves it)
 ```
-scripts/make-csr.sh chaosqueue.angel.xebec.ws 172.16.10.138     # hostname, then any extra names/IPs people will use
+scripts/make-csr.sh chaosqueue.angel.xebec.ws 192.168.1.50     # hostname, then any extra names/IPs people will use
 ```
 This writes `certs/chaosqueue.angel.xebec.ws.key` (private, mode 600, git-ignored) and
 `certs/chaosqueue.angel.xebec.ws.csr`. Send **only the .csr** to the CA. It asks for an ECDSA P-256 server
@@ -52,7 +52,7 @@ submission paid) unless `BASE_URL` is localhost, so with an https `BASE_URL` you
 
 ```
 BASE_URL=https://chaosqueue.angel.xebec.ws
-ADMIN_ALLOWED_NETS=172.16.10.0/24          # your LAN subnet (administrators may only act from here)
+ADMIN_ALLOWED_NETS=192.168.1.0/24          # your LAN subnet (administrators may only act from here)
 SECRET_KEY=...                             # 32+ random characters
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=...                         # 12+ characters; creates the first administrator once
