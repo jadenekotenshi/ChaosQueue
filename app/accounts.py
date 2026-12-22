@@ -41,6 +41,15 @@ def hash_password(password: str) -> str:
     return "scrypt${}${}${}${}${}".format(_N, _R, _P, base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
 
 
+def no_password() -> str:
+    """For an account made with Google, Apple or Facebook: matches no password. Random, because sessions are tied to it."""
+    return "none$" + secrets.token_hex(16)
+
+
+def has_password(user: User) -> bool:
+    return user.password_hash.startswith("scrypt$")
+
+
 def verify_password(password: str, stored: str) -> bool:
     try:
         _, n, r, p, salt, dk = stored.split("$")
@@ -77,7 +86,7 @@ def check_login(db: Session, username: str, password: str) -> tuple[User | None,
     The same work is done whether or not the account exists (timing), and a disabled account only reports "disabled"
     after the password was right, so the log never says more than the person at the keyboard could learn."""
     account = db.scalars(select(User).where(User.username == normalize(username))).first()
-    ok = verify_password(password, account.password_hash if account else _DUMMY)
+    ok = verify_password(password, account.password_hash if account and has_password(account) else _DUMMY)
     if account is None:
         return None, "unknown_user", None
     if not ok:

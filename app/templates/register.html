@@ -7,6 +7,10 @@
 {% else %}
 <p><small>An account lets you see and edit your submissions, and{% if email_on %} we'll email you if the moderators need you to change something{% else %} see any requests from the moderators{% endif %}. You don't need one to submit a song.</small></p>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if social %}<div class="social">
+  {% for p, name in social %}<a class="socialbtn {{ p }}" href="/auth/{{ p }}">Continue with {{ name }}</a>{% endfor %}
+</div>
+<p><small>We only use your name and email address from them, and we never post anything. Or create an account with a password:</small></p>{% endif %}
 <form method="post" action="/register" class="card">
   <label>Username <small>(3-40 characters: letters, digits, dot, dash, underscore)</small>
     <input name="username" required maxlength="40" autocomplete="username" autofocus value="{{ form.username or '' }}"></label>

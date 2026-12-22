@@ -2,7 +2,7 @@ import random
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, create_engine, inspect, text, select
+from sqlalchemy import DateTime, Float, Integer, String, Text, UniqueConstraint, create_engine, inspect, text, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from . import config
@@ -149,6 +149,17 @@ class User(Base):
     email_token_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class SocialIdentity(Base):
+    """A Google, Apple or Facebook sign-in connected to an account. `subject` is the person's permanent id there."""
+    __tablename__ = "social_identities"
+    __table_args__ = (UniqueConstraint("provider", "subject"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    subject: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class LoginAttempt(Base):

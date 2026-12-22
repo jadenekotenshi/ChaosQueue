@@ -65,6 +65,7 @@ LABELS = {
     "/admin/shield/rescan": "Re-scanned a submission",
     "/admin/shield/cache/clear": "Cleared the screening cache",
     "/account/password": "Changed their own password",
+    "/my/social/{provider}/disconnect": "Disconnected a Google/Apple/Facebook sign-in",
     "/my/email": "Changed their email address",
     "/my/verify-email": "Asked for a new email confirmation",
     "/logout": "Signed out",
@@ -74,7 +75,8 @@ LABELS = {
 }
 AUDIT_GETS = {"/admin/export.{fmt}", "/admin/file/{sub_id}", "/operator/{sub_id}/open"}      # reads of submitter data
 # Not staff actions (the public, a payment provider, or recorded in the login log instead)
-EXEMPT = {"/login", "/register", "/submit", "/s/{token}/edit", "/mock-pay/{sub_id}", "/stripe/webhook", "/tunnel/ack"}
+EXEMPT = {"/login", "/register", "/submit", "/s/{token}/edit", "/mock-pay/{sub_id}", "/stripe/webhook", "/tunnel/ack",
+          "/auth/apple/callback"}
 
 
 def covered(path: str, methods: set[str]) -> bool:

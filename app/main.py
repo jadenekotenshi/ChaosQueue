@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, queues, shows, logmask
 from . import terms as terms_mod
-from . import tunnel
+from . import social, tunnel
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
@@ -108,6 +108,8 @@ async def lifespan(app: FastAPI):
         shield_jobs.ensure_current(_db)
     finally:
         _db.close()
+    for w in social.startup_warnings():
+        log.warning(w)
     worker = _start_worker()
     local = urlparse(config.BASE_URL).hostname in ("localhost", "127.0.0.1", "::1")
     if config.PAYMENT_MODE not in ("mock", "stripe", "off"):
@@ -310,7 +312,7 @@ async def security(request: Request, call_next):
         return _notice_page(request, "Please use the secure address",
                             "This page was opened with plain http://, which can't be used to send a form. Please open "
                             "the secure address below and try again.", 400, (config.BASE_URL + "/", "Open the secure page"))
-    if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill")
+    if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill", "/auth/apple/callback")
             and not request.url.path.startswith(("/deck/", "/tunnel/"))):   # bearer-token only: no cookies, so no CSRF
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
@@ -945,8 +947,8 @@ LOGIN_ERROR = "Invalid username or password, or that account can't sign in from 
 
 
 @app.get("/login")
-def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"error": None})
+def login_page(request: Request, social_note: str = ""):
+    return templates.TemplateResponse(request, "login.html", {"error": SOCIAL_NOTES.get(social_note), "social": social.providers()})
 
 
 @app.get("/admin/login")
@@ -976,7 +978,7 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         user, reason = None, "network_refused"    # same response as a wrong password: reveals nothing to the visitor
     if user is None:
         note("failure", reason, account)
-        return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR}, status_code=401)
+        return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR, "social": social.providers()}, status_code=401)
     _start_session(request, user)
     user.last_login_at = utcnow()
     db.commit()
@@ -997,7 +999,7 @@ password_limiter = RateLimiter(5, 15 * 60)          # per account: a stolen sess
 def _password_page(request: Request, user, error: str = "", msg: str = "", status: int = 200):
     return templates.TemplateResponse(request, "password.html", {
         "me": user, "is_admin": user.role == "administrator", "can_operate": user.role in accounts.OPERATE_ROLES,
-        "error": error, "msg": msg, "min_pw": accounts.MIN_PASSWORD}, status_code=status)
+        "error": error, "msg": msg, "min_pw": accounts.MIN_PASSWORD, "has_pw": accounts.has_password(user)}, status_code=status)
 
 
 @app.get("/account/password")
@@ -1013,7 +1015,7 @@ def change_password(request: Request, current_password: str = Form(""), new_pass
     """Any signed-in account changes its own password. The current password is required; the new one must meet the
     same rule as everywhere else. This session stays signed in; every other session of the account is ended."""
     password_limiter.check(str(user.id))
-    if not accounts.verify_password(current_password, user.password_hash):
+    if accounts.has_password(user) and not accounts.verify_password(current_password, user.password_hash):
         log.warning("%s gave the wrong current password when changing it", user.username)
         return _password_page(request, user, "Your current password is not right.", status=400)
     try:
@@ -1047,6 +1049,7 @@ verify_limiter = RateLimiter(30, 10 * 60)
 email_limiter = RateLimiter(3, 60 * 60)             # per account: confirmation emails (stops using us to mail someone)
 
 MY_NOTES = {"bademail": "That doesn't look like a valid email address.", "welcome": "Your account is ready. Songs you submit while signed in appear here, and you can edit them.",
+            "connected": "Connected. You can now sign in that way too.", "disconnected": "Disconnected.",
             "sent": "We sent a confirmation link to your email address.",
             "saved": "Your email address was changed. We sent a confirmation link to the new address.",
             "toosoon": "A confirmation email was sent recently. Please check your inbox (and spam), or try again later.",
@@ -1056,7 +1059,7 @@ MY_NOTES = {"bademail": "That doesn't look like a valid email address.", "welcom
 def _register_page(request: Request, error: str = "", form: dict | None = None, status: int = 200):
     return templates.TemplateResponse(request, "register.html", {
         "error": error, "form": form or {}, "min_pw": accounts.MIN_PASSWORD, "open": config.ALLOW_REGISTRATION,
-        "email_on": notify.enabled()}, status_code=status)
+        "email_on": notify.enabled(), "social": social.providers()}, status_code=status)
 
 
 def _send_verification(background: BackgroundTasks, db: Session, user: dbmod.User) -> None:
@@ -1104,6 +1107,128 @@ def register(request: Request, background: BackgroundTasks, username: str = Form
     return RedirectResponse("/my?note=welcome", status_code=303)
 
 
+# ------------------------------------------------------------------ Google / Apple / Facebook (submitters; see social.py)
+social_limiter = RateLimiter(20, 10 * 60)           # per visitor address
+SOCIAL_NOTES = {
+    "cancelled": "Sign-in was cancelled. Nothing was changed.",
+    "expired": "That sign-in took too long or was started in another browser. Please try again.",
+    "failed": "That sign-in didn't work. Please try again, or use a username and password.",
+    "unreachable": "We couldn't reach that sign-in service. Please try again in a moment.",
+    "staff": "Staff accounts sign in with a username and password.",
+    "disabled": "That account can't sign in. Please contact the hosts.",
+    "closed": "Sign-up is closed right now. You can still submit a song without an account.",
+    "taken": "That sign-in already belongs to a different account here.",
+    "second": "Your account already has a different sign-in from that service. Disconnect it first.",
+    "last": "That is your only way to sign in. Set a password first, then disconnect it."}
+
+
+@app.get("/auth/{provider}")
+def social_start(provider: str, request: Request, connect: str = "", db: Session = Depends(get_db)):
+    if not social.enabled(provider):
+        raise HTTPException(404)
+    social_limiter.check(client_ip(request))
+    if f"{request.url.scheme}://{request.headers.get('host', '')}" in config.EXTRA_ORIGINS:
+        # The provider returns people to BASE_URL, where a cookie set on this other address would not be sent
+        return RedirectResponse(config.BASE_URL + "/login", status_code=303)
+    user = optional_user(request, db)
+    if user is not None and (connect != "1" or user.role != "submitter"):
+        return RedirectResponse("/home", status_code=303)
+    url, cookie = social.begin(provider, user)
+    resp = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    # Apple answers with a cross-site POST, and browsers only send a SameSite=None cookie with one of those
+    secure = config.BASE_URL.startswith("https://")
+    resp.set_cookie(social.COOKIE, cookie, max_age=social.STATE_MAX_AGE, path="/auth", httponly=True, secure=secure,
+                    samesite="none" if provider == "apple" and secure else "lax")
+    return resp
+
+
+def _social_finish(provider: str, request: Request, background: BackgroundTasks, db: Session, code: str, state: str,
+                   error: str, apple_user: str = "") -> RedirectResponse:
+    if not social.enabled(provider):
+        raise HTTPException(404)
+    ip = client_ip(request)
+    social_limiter.check(ip)
+    account, linking = None, False
+
+    def note(outcome: str, reason: str) -> None:
+        accounts.record_login(db, username=account.username if account else "", outcome=outcome, reason=reason, ip=ip,
+                              via_cloudflare=any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS),
+                              account=account, user_agent=request.headers.get("user-agent", ""))
+    try:
+        st = social.check_state(provider, request.cookies.get(social.COOKIE, ""), state)
+        linking = "uid" in st
+        if error or not code:
+            raise social.SocialError("cancelled" if "denied" in error or "cancel" in error else "failed", "provider reported an error")
+        prof = social.fetch_profile(provider, code, st, apple_user)
+        if linking:
+            account = db.get(dbmod.User, st["uid"])
+            if account is None or not account.active or account.role != "submitter" or not hmac.compare_digest(
+                    st["pws"], accounts.session_stamp(account)):
+                raise social.SocialError("expired", "the account changed meanwhile")
+            social.attach(db, account, prof)
+            log.info("%s connected a %s sign-in", account.username, provider)
+            to = "/my?note=connected"
+        else:
+            account, to = social.find(db, prof), "/home"
+            if account is None:
+                account = social.match_by_email(db, prof)
+                if account is not None:
+                    social.attach(db, account, prof)
+                    log.info("%s sign-in attached to %s (same confirmed address)", provider, account.username)
+            if account is None:
+                if not config.ALLOW_REGISTRATION:
+                    raise social.SocialError("closed")
+                register_ip_limiter.check(ip)
+                register_all_limiter.check("all")
+                account, to = social.create(db, prof), "/my?note=welcome"
+                log.info("new submitter account %r registered with %s", account.username, provider)
+                if account.email and not account.email_verified and notify.enabled():
+                    _send_verification(background, db, account)
+            if account.role != "submitter":
+                raise social.SocialError("staff")
+            if not account.active:
+                raise social.SocialError("disabled")
+            _start_session(request, account)
+            account.last_login_at = utcnow()
+            db.commit()
+            note("success", f"social_{provider}")
+        resp = RedirectResponse(to, status_code=303)
+    except social.SocialError as e:
+        db.rollback()
+        log.info("%s sign-in refused: %s (%s)", provider, e.code, e)
+        if e.code in ("staff", "disabled"):
+            note("failure", "social_staff" if e.code == "staff" else "social_disabled")
+        resp = RedirectResponse(f"/my?note={e.code}" if linking else f"/login?social_note={e.code}", status_code=303)
+    resp.delete_cookie(social.COOKIE, path="/auth")
+    resp.headers["Cache-Control"], resp.headers["Referrer-Policy"] = "no-store", "no-referrer"
+    return resp
+
+
+@app.get("/auth/{provider}/callback")
+def social_callback(provider: str, request: Request, background: BackgroundTasks, code: str = "", state: str = "",
+                    error: str = "", db: Session = Depends(get_db)):
+    return _social_finish(provider, request, background, db, code, state, error)
+
+
+@app.post("/auth/apple/callback")
+def apple_callback(request: Request, background: BackgroundTasks, code: str = Form(""), state: str = Form(""),
+                   error: str = Form(""), user: str = Form(""), db: Session = Depends(get_db)):
+    """Apple's cross-site form POST. The signed one-time cookie checked in _social_finish takes the place of the Origin check."""
+    return _social_finish("apple", request, background, db, code, state, error, user[:2000])
+
+
+@app.post("/my/social/{provider}/disconnect")
+def social_disconnect(provider: str, request: Request, db: Session = Depends(get_db), user=Depends(require_user)):
+    if provider not in social.LABELS:
+        raise HTTPException(404)
+    audit_detail(request, social.LABELS[provider])
+    try:
+        social.disconnect(db, user, provider)
+    except social.SocialError as e:
+        return RedirectResponse(f"/my?note={e.code}", status_code=303)
+    return RedirectResponse("/my?note=disconnected", status_code=303)
+
+
 @app.get("/verify/{token}")
 def verify_email_link(token: str, request: Request, db: Session = Depends(get_db)):
     """The link in the confirmation email. One use; the token is only ever stored as a hash."""
@@ -1121,7 +1246,9 @@ def my_songs(request: Request, db: Session = Depends(get_db), user=Depends(requi
     """The signed-in person's own songs, with a link to edit each one that can still be edited."""
     rows = list(db.scalars(select(Submission).where(Submission.user_id == user.id).order_by(Submission.id.desc()).limit(200)))
     resp = templates.TemplateResponse(request, "my.html", {
-        "me": user, "items": [(s, can_edit(db, s)) for s in rows], "note": MY_NOTES.get(note, ""),
+        "me": user, "items": [(s, can_edit(db, s)) for s in rows], "note": MY_NOTES.get(note) or SOCIAL_NOTES.get(note, ""),
+        "social": [(p, name, p in social.connected(db, user)) for p, name in social.LABELS.items()
+                   if social.enabled(p) or p in social.connected(db, user)] if user.role == "submitter" else [],
         "email_on": notify.enabled(), "is_admin": user.role == "administrator",
         "can_operate": user.role in accounts.OPERATE_ROLES})
     resp.headers["Cache-Control"] = "no-store"
@@ -1190,6 +1317,7 @@ def users_page(request: Request, db: Session = Depends(get_db), me=Depends(requi
     mail = {"on": notify.enabled(), "host": config.SMTP_HOST, "port": config.SMTP_PORT, "security": config.SMTP_SECURITY,
             "from": notify.from_address(), "user": bool(config.SMTP_USER)}
     return templates.TemplateResponse(request, "users.html", {"staff": staff, "submitters": subs, "submitter_count": count,
+                                                              "social": {u.id: [social.LABELS[p] for p in social.connected(db, u)] for u in staff + subs},
                                                               "me": me, "error": error[:300], "msg": msg[:300], "mail": mail,
                                                               "min_pw": accounts.MIN_PASSWORD})
 
@@ -1230,7 +1358,10 @@ def audit_page(request: Request, user: str = "", action: str = "", outcome: str 
 
 REASONS = {"ok": "Signed in", "unknown_user": "No such account", "bad_password": "Wrong password",
            "disabled": "Account disabled (right password)", "network_refused": "Refused: a local-network-only account signed in from outside",
-           "rate_limited": "Blocked: too many attempts"}
+           "rate_limited": "Blocked: too many attempts", "registered": "Created an account",
+           "social_google": "Signed in with Google", "social_apple": "Signed in with Apple",
+           "social_facebook": "Signed in with Facebook", "social_disabled": "Account disabled (Google/Apple/Facebook)",
+           "social_staff": "Refused: staff accounts must use their password"}
 LOG_PAGE = 100
 
 
@@ -1347,6 +1478,7 @@ def users_delete(uid: int, db: Session = Depends(get_db), me=Depends(require_adm
     except ValueError as e:
         return _users_back(str(e))
     log.warning("user %r (%s) deleted by %r", u.username, u.role, me.username)
+    social.forget(db, u.id)                         # or a later account that got the same id would inherit the sign-in
     db.delete(u)
     db.commit()
     return _users_back()

@@ -20,6 +20,11 @@
     <label>Change email <input type="email" name="email" maxlength="254" required autocomplete="email" placeholder="you@example.com"></label>
     <button class="txt">Save</button>
   </form>
+  {% for p, name, on in social %}
+  <p>{{ name }} sign-in: {% if on %}<span class="badge pay-paid">connected</span>
+    <form method="post" action="/my/social/{{ p }}/disconnect" class="inline-form"><button class="txt">Disconnect {{ name }}</button></form>
+    {% else %}<a class="pill" href="/auth/{{ p }}?connect=1">Connect {{ name }}</a>{% endif %}</p>
+  {% endfor %}
 </section>
 
 {% if items %}

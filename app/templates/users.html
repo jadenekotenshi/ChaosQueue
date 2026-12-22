@@ -27,6 +27,7 @@
       <input type="email" name="value" value="{{ u.email or '' }}" maxlength="254" placeholder="no email" autocomplete="off" aria-label="Email for {{ u.username }}">
       <button class="txt">Save</button>
     </form>
+    {% if social.get(u.id) %}<small class="emailstate">Signs in with {{ social[u.id]|join(', ') }}{% if u.role != 'submitter' %} (not usable while staff: needs a password){% endif %}</small>{% endif %}
     <small class="emailstate">{% if not u.email %}no address: no emails are sent to this user{% elif u.email_verified %}✓ confirmed{% else %}not confirmed yet: no emails are sent until it is{% endif %}</small>
     {% if u.email and not u.email_verified %}
     <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">

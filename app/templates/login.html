@@ -9,4 +9,8 @@
   <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
   <button class="imgbtn"><img src="/static/img/log_in.png" alt="Log in"></button>
 </form>
+{% if social %}<div class="social">
+  {% for p, name in social %}<a class="socialbtn {{ p }}" href="/auth/{{ p }}">Continue with {{ name }}</a>{% endfor %}
+</div>
+<p><small>Google, Apple and Facebook sign-in is for people who submit songs; staff use their username and password. If you already have an account here, log in to it first and connect the service under My songs, so your songs stay together.</small></p>{% endif %}
 {% endblock %}

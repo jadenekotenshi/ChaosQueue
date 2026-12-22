@@ -32,6 +32,16 @@ USER_SUBMISSION_MAX = _int("USER_SUBMISSION_MAX", 0)
 # People can create their own "submitter" account (to see and edit their songs and be emailed when one is sent back).
 # Set ALLOW_REGISTRATION=0 to close sign-up (existing accounts keep working).
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip() not in ("0", "false", "no", "off")
+# Sign in with Google / Apple / Facebook, for submitters (docs/SOCIAL_LOGIN.md). A button shows once all of a provider's
+# values are set.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+FACEBOOK_APP_ID = os.environ.get("FACEBOOK_APP_ID", "").strip()
+FACEBOOK_APP_SECRET = os.environ.get("FACEBOOK_APP_SECRET", "").strip()
+APPLE_CLIENT_ID = os.environ.get("APPLE_CLIENT_ID", "").strip()              # the Services ID, not the App ID
+APPLE_TEAM_ID = os.environ.get("APPLE_TEAM_ID", "").strip()
+APPLE_KEY_ID = os.environ.get("APPLE_KEY_ID", "").strip()
+APPLE_PRIVATE_KEY = os.environ.get("APPLE_PRIVATE_KEY", "").strip().strip("\"'").replace("\\n", "\n")   # one line, \n between lines
 
 # Optional email, used to tell a submitter their song was sent back. Leave SMTP_HOST empty to turn email off
 # (submitters can still see the request on their private status page).
