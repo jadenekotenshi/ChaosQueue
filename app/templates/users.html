@@ -52,14 +52,15 @@
       <input type="password" name="value" placeholder="New password" minlength="{{ min_pw }}" autocomplete="new-password" aria-label="New password for {{ u.username }}" required>
       <button class="txt">Reset password</button>
     </form>
-    {% if u.id != me.id %}<form method="post" action="/admin/users/{{ u.id }}/delete" class="inline-form" data-confirm="Permanently delete the user {{ u.username }}? This cannot be undone. (Disabling keeps the account but blocks sign-in.)">
+    {% if u.id != me.id %}<form method="post" action="/admin/users/{{ u.id }}/delete" class="inline-form" data-confirm="Permanently delete the user {{ u.username }}? This cannot be undone. Their songs stay, with the name on them; use Erase data for a privacy request. (Disabling keeps the account but blocks sign-in.)">
       <button class="txt danger">Delete</button>
     </form>{% endif %}
+    {% if u.role == 'submitter' %}<a class="pill" href="/admin/erase?uid={{ u.id }}" title="For a &quot;delete my data&quot; request: the account and the personal details on its songs">Erase data…</a>{% endif %}
   </td>
 </tr>
 {% endmacro %}
 <h1>Users &amp; permissions</h1>
-<p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a></p>
+<p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a> <a class="pill" href="/admin/erase">Erase a person's data</a></p>
 <p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links.{% if config.OPERATOR_REMOTE_LOGIN %} They can sign in from anywhere too, so a co-host can take over remotely.{% endif %} <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Administrators{% if not config.OPERATOR_REMOTE_LOGIN %} and operators{% endif %} can <strong>only sign in from the local network</strong>.</small></p>
 {% if msg %}<p class="notice okmsg" role="status">{{ msg }}</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

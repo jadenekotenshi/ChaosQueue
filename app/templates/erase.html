@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Erase a person's data · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1>Erase a person's data</h1>
+{% if msg %}<p class="notice okmsg" role="status">{{ msg }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<p><small>For "delete my data" requests (see <a href="/privacy#delete">the privacy page</a>). First make sure the request really comes from that person. Nothing is erased until you confirm on the next step.</small></p>
+<form method="post" action="/admin/erase/find" class="card">
+  <label>Username, email address, YouTube username or name <input name="q" required maxlength="254" autocomplete="off" value="{{ q }}"></label>
+  <button class="txt">Find their data</button>
+</form>
+{% if searched %}
+{% if not user and not songs %}<p>Nothing found.</p>{% else %}
+<form method="post" action="/admin/erase" class="card" id="eraseform">
+  <h2>What will be erased</h2>
+  {% if user %}<input type="hidden" name="uid" value="{{ user.id }}"><input type="hidden" name="username" value="{{ user.username }}">
+  <p><strong>Account: {{ user.username }}</strong>{% if user.email %} ({{ user.email }}){% endif %}. The account, its password, its Google/Facebook connection and its login records are deleted.</p>
+  {% else %}<p>No submitter account matches, so only the songs you tick are erased.</p>{% endif %}
+  {% if songs %}
+  <p>Tick the songs that are theirs. Names and YouTube usernames are whatever people typed, so check the ones that aren't ticked.</p>
+  <table class="t">
+  <tr><th>Erase</th><th>#</th><th>Song</th><th>Name</th><th>YouTube</th><th>Email</th><th>Submitted</th><th>Status</th><th>Why it's listed</th></tr>
+  {% for m in songs %}<tr>
+    <td>{% if m.problem %}<span title="{{ m.problem }}">no</span>{% else %}<input type="checkbox" name="sub" value="{{ m.sub.id }}" aria-label="Erase song {{ m.sub.id }}"{{ ' checked' if m.sure }}>{% endif %}</td>
+    <td>{{ m.sub.id }}</td><td>{{ m.sub.title or 'Untitled' }}{% if m.sub.artist %} · {{ m.sub.artist }}{% endif %}</td><td>{{ m.sub.submitter_name }}</td>
+    <td>{% if m.sub.youtube_username %}@{{ m.sub.youtube_username }}{% endif %}</td><td>{{ m.sub.submitter_email }}</td><td>{{ m.sub.created_at.strftime('%Y-%m-%d') }}</td>
+    <td>{{ m.sub.status }}{% if m.sub.price_cents %}, {{ m.sub.payment_status }}{% endif %}</td>
+    <td>{{ m.why }}{% if m.problem %}<br><strong>{{ m.problem }}</strong>{% endif %}</td>
+  </tr>{% endfor %}
+  </table>
+  {% endif %}
+  {% if user and songs|selectattr('problem')|list %}<p class="error">This account can't be erased yet: deal with the songs marked "no" first.</p>{% endif %}
+  <p><strong>Erased for each song:</strong> name, email, YouTube username, title, artist, notes, link, and the uploaded file. Songs still waiting are taken out of the queue. <strong>Kept:</strong> the song's number, show, dates, tier, amount paid and Stripe reference.</p>
+  <p><small>Not covered: older database backups, spreadsheets you exported, emails, Stripe's own records and published recordings.</small></p>
+  <label>This can't be undone. Type ERASE to confirm <input name="confirm" required maxlength="20" autocomplete="off"></label>
+  <button class="txt danger">Erase permanently</button>
+</form>
+{% endif %}{% endif %}
+<p><a href="/admin/users">&larr; Users &amp; permissions</a></p>
+{% endblock %}

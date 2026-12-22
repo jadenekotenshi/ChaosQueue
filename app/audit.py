@@ -51,6 +51,8 @@ LABELS = {
     "/admin/users/test-email": "Sent a test email",
     "/admin/users/{uid}/update": "Changed a user",
     "/admin/users/{uid}/delete": "Deleted a user",
+    "/admin/erase/find": "Looked up a person's data to erase",
+    "/admin/erase": "Erased a person's data",
     "/admin/terms": "Edited the terms",
     "/admin/shield/arm": "Armed ChaosShield playback",
     "/admin/shield/disarm": "Disarmed ChaosShield playback",

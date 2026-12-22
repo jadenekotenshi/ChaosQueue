@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, queues, shows, logmask
 from . import terms as terms_mod
-from . import social, tunnel
+from . import erase, social, tunnel
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
@@ -1490,10 +1490,62 @@ def users_delete(uid: int, db: Session = Depends(get_db), me=Depends(require_adm
     except ValueError as e:
         return _users_back(str(e))
     log.warning("user %r (%s) deleted by %r", u.username, u.role, me.username)
+    erase.release_songs(db, u.id)                   # same reason as the next line: account numbers get used again
     social.forget(db, u.id)                         # or a later account that got the same id would inherit the sign-in
     db.delete(u)
     db.commit()
     return _users_back()
+
+
+def _erase_page(request: Request, *, q: str = "", user=None, songs=(), searched: bool = False, error: str = "", msg: str = "",
+                status: int = 200):
+    return templates.TemplateResponse(request, "erase.html", {"q": q, "user": user, "songs": songs, "searched": searched,
+                                                              "error": error, "msg": msg}, status_code=status,
+                                      headers={"Cache-Control": "no-store"})
+
+
+@app.get("/admin/erase")
+def erase_page(request: Request, uid: int = 0, done: int = -1, db: Session = Depends(get_db), me=Depends(require_admin)):
+    user = db.get(dbmod.User, uid) if uid else None
+    if user is not None and user.role != "submitter":
+        return _erase_page(request, error="Staff accounts can't be erased here. Set the role to submitter first.")
+    msg = f"Done. The account (if there was one) and {done} song{'' if done == 1 else 's'} were erased." if done >= 0 else ""
+    return _erase_page(request, user=user, songs=erase.find_songs(db, user) if user else [], searched=user is not None, msg=msg)
+
+
+@app.post("/admin/erase/find")
+def erase_find(request: Request, q: str = Form(...), db: Session = Depends(get_db), me=Depends(require_admin)):
+    """A POST so that the name or address looked for never ends up in the access log."""
+    q = q.strip()[:254]
+    user = erase.find_account(db, q)
+    return _erase_page(request, q=q, user=user, songs=erase.find_songs(db, user, q), searched=True)
+
+
+@app.post("/admin/erase")
+def erase_person(request: Request, uid: int = Form(0), username: str = Form(""), sub: list[int] = Form([]), confirm: str = Form(""),
+                 db: Session = Depends(get_db), me=Depends(require_admin)):
+    ids = sorted(set(sub))[:1000]
+    audit_detail(request, f"account #{uid or '-'}, {len(ids)} song(s): {', '.join(f'#{i}' for i in ids)}")    # numbers only
+    user = db.get(dbmod.User, uid) if uid else None
+    songs = [s for s in (db.get(Submission, i) for i in ids) if s is not None and not s.erased_at]
+
+    def again(why: str, status: int = 400):
+        return _erase_page(request, user=user, songs=erase.find_songs(db, user) if user else [], searched=user is not None,
+                           error=why, status=status)
+    if uid and (user is None or user.username != username):
+        user = None
+        return again("That account changed or was already deleted. Please look it up again. Nothing was changed.", 409)
+    if not erase.valid_confirmation(confirm):
+        return again("Type ERASE to confirm. Nothing was changed.")
+    if user is None and not songs:
+        return again("Tick at least one song. Nothing was changed.")
+    try:
+        n = erase.erase(db, user, songs)
+    except ValueError as e:
+        db.rollback()
+        return again(str(e), 409)
+    log.warning("personal data erased on request by %s: account #%s, %d song(s)", me.username, uid or "-", n)
+    return RedirectResponse(f"/admin/erase?done={n}", status_code=303)
 
 
 @app.get("/admin/pulse")
@@ -1872,8 +1924,8 @@ def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), 
 def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
     """Undo a removal: the song goes back to moderation (a moderator approves it again)."""
     sub = get_sub(db, sub_id)
-    if sub.status != "removed" or sub.show_id != shows.current_id(db):
-        raise HTTPException(409, "That submission was not removed")
+    if sub.status != "removed" or sub.erased_at or sub.show_id != shows.current_id(db):
+        raise HTTPException(409, "That submission was not removed, or was erased")
     sub.status, sub.moderator_note, sub.updated_at = "pending", "", utcnow()
     db.commit()
     log.info("%s put submission %s back for moderation", me.username, sub.id)

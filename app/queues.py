@@ -279,7 +279,7 @@ def start_specific(db: Session, sub_id: int) -> tuple[Submission | None, str]:
 
 def previous_song(db: Session) -> Submission | None:
     """The song played just before now (what Previous would bring back), or None."""
-    q = (select(Submission).where(Submission.status == "played", _here(db))
+    q = (select(Submission).where(Submission.status == "played", Submission.erased_at.is_(None), _here(db))
          .order_by(Submission.played_at.desc(), Submission.id.desc()))
     return db.scalars(q).first()
 
@@ -329,8 +329,8 @@ def held_here(db: Session) -> list[Submission]:
 
 
 def recently_played(db: Session, limit: int | None = None) -> list[Submission]:
-    """Everything played in this show, newest first (no limit unless one is asked for)."""
-    q = (select(Submission).where(Submission.status == "played", _here(db))
+    """Everything played in this show, newest first (no limit unless one is asked for). Not songs erased on request."""
+    q = (select(Submission).where(Submission.status == "played", Submission.erased_at.is_(None), _here(db))
          .order_by(Submission.played_at.desc()))
     if limit:
         q = q.limit(limit)

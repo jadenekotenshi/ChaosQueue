@@ -216,7 +216,7 @@
 <summary><h2>Refused and removed ({{ refused|length }})</h2></summary>
 <p><small>Songs a moderator refused, and songs taken out of the queue (the slot is already free). Only staff see this list. "Put back" returns a removed song to moderation.{% if is_admin %} Paid skips are non-refundable under the terms, but you can refund at your discretion; "Delete permanently" erases a removed song for good. Paid songs refused in an earlier show stay listed here until they are refunded or you decide not to.{% endif %}</small></p>
 <ul class="list">{% for s in refused %}{% call item(s) %}
-  {% if s.status == 'removed' %}<form method="post" action="/admin/{{ s.id }}/restore" class="inline-form"><button class="txt">Put back for moderation</button></form>{% endif %}
+  {% if s.status == 'removed' and not s.erased_at %}<form method="post" action="/admin/{{ s.id }}/restore" class="inline-form"><button class="txt">Put back for moderation</button></form>{% endif %}
   {% if is_admin and s.price_cents and s.payment_status == 'paid' %}<form method="post" action="/admin/{{ s.id }}/refund" class="inline-form"><button class="txt">Refund {{ money(s.price_cents) }}</button></form>{% endif %}
   {% if is_admin and s.status == 'removed' and not (s.price_cents and s.payment_status == 'paid') %}<form method="post" action="/admin/{{ s.id }}/delete-permanently" class="inline-form" data-confirm="Permanently delete this submission{% if s.title %} ({{ s.title }}){% endif %}? Its record and any uploaded file are erased and this cannot be undone."><button class="txt rmbtn">Delete permanently</button></form>{% endif %}
 {% endcall %}{% endfor %}</ul>

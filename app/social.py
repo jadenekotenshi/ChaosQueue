@@ -284,8 +284,9 @@ def disconnect(db: Session, user: User, p: str) -> None:
     forget(db, user.id, p)
 
 
-def forget(db: Session, user_id: int, p: str = "") -> None:
+def forget(db: Session, user_id: int, p: str = "", commit: bool = True) -> None:
     from sqlalchemy import delete
     q = delete(SocialIdentity).where(SocialIdentity.user_id == user_id)
     db.execute(q.where(SocialIdentity.provider == p) if p else q)
-    db.commit()
+    if commit:
+        db.commit()

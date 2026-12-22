@@ -60,6 +60,7 @@ class Submission(Base):
     edit_count: Mapped[int] = mapped_column(Integer, default=0)
     admin_edited_by: Mapped[str] = mapped_column(String(80), default="")   # administrator who last corrected the link/title for them
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    erased_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # personal details erased on request (erase.py)
     # Consent record: submitter attested to rights + agreed to the terms
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     terms_version: Mapped[str] = mapped_column(String(20), default="")
@@ -236,7 +237,7 @@ _NEW_COLUMNS = {
     "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
     "queue_ts": "FLOAT", "promoted_by": "VARCHAR(80) DEFAULT ''", "promoted_at": "DATETIME",
     "user_id": "INTEGER DEFAULT 0",
-    "admin_edited_by": "VARCHAR(80) DEFAULT ''",
+    "admin_edited_by": "VARCHAR(80) DEFAULT ''", "erased_at": "DATETIME",
     "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
 }
 

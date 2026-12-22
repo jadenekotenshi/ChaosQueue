@@ -89,6 +89,8 @@ def move_problem(db: Session, sub: Submission) -> str:
     cur = current(db)
     if sub.show_id == cur.id:
         return "That song is already in the current show."
+    if sub.erased_at:
+        return "That song was erased at the submitter's request."
     if sub.status not in MOVABLE:
         return "Only songs that haven't played, aren't on air and weren't rejected can be moved."
     if sub.payment_status in ("pending", "refunded"):
