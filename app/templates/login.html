@@ -12,5 +12,5 @@
 {% if social %}<div class="social">
   {% for p, name in social %}<a class="socialbtn {{ p }}" href="/auth/{{ p }}">Continue with {{ name }}</a>{% endfor %}
 </div>
-<p><small>Google, Apple and Facebook sign-in is for people who submit songs; staff use their username and password. If you already have an account here, log in to it first and connect the service under My songs, so your songs stay together.</small></p>{% endif %}
+<p><small>Signing in with {{ social|map(attribute=1)|join(' or ') }} is for people who submit songs; staff use their username and password. If you already have an account here, log in to it first and connect the service under My songs, so your songs stay together.</small></p>{% endif %}
 {% endblock %}

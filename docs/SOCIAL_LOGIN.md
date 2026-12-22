@@ -40,6 +40,8 @@ Google refuses to sign people in inside some apps' built-in browsers; they need 
 5. `.env`: `FACEBOOK_APP_ID=` and `FACEBOOK_APP_SECRET=`
 
 ## Apple (needs a paid Apple Developer Program membership)
+Skip this section to leave Apple out: with its values empty, the site never mentions it.
+
 1. <https://developer.apple.com/account> -> Identifiers -> an **App ID** with *Sign in with Apple* enabled.
 2. Identifiers -> a **Services ID** (for example `org.example.queue.web`), enable *Sign in with Apple*, configure it with
    that App ID, domain `queue.example.org`, and return URL `https://queue.example.org/auth/apple/callback`.

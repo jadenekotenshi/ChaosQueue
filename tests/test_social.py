@@ -244,3 +244,15 @@ def test_the_local_address_sends_people_to_the_public_one(web, monkeypatch):
 
 def test_the_one_time_code_never_reaches_the_access_log():
     assert logmask.mask("/auth/google/callback?state=abc&code=4/xyz&scope=email") == "/auth/google/callback?state=***&code=***&scope=email"
+
+
+def test_apple_is_not_mentioned_anywhere_while_it_is_off(web, monkeypatch):
+    for k in ("APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"):
+        monkeypatch.setattr(config, k, "")
+    make("ann"); b = browser()
+    pages = [b.get("/login").text, b.get("/register").text]; pw_login(b, "ann"); pages.append(b.get("/my").text)
+    for t in pages:
+        assert "Google" in t and "Facebook" in t and "Apple" not in t
+    assert "Signing in with Google or Facebook is for" in pages[0]
+    assert b.get("/auth/apple").status_code == 404 and social.startup_warnings() == []
+    assert browser().post("/auth/apple/callback", data={"code": "c", "state": "s"}).status_code == 404
