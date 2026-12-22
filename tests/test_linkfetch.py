@@ -805,3 +805,37 @@ def test_the_moderator_page_is_two_columns_by_default_with_a_switch_to_the_singl
     assert "cq-layout" in js and "colstoggle" in js
     ops = c.get("/operator").text
     assert 'id="cols"' not in ops                                          # the operator console is unchanged
+
+
+# ---------------------------------------------------------------------- the moderator page notices everything its cards show
+def test_a_payment_arriving_refreshes_the_moderator_page(c):
+    sid, _ = _song_with("pending", tier="skip", price_cents=700, payment_status="pending", title="Paying song")
+    page = c.get("/admin").text
+    drawn_from = page.split('data-live-queue="')[1].split('"')[0]
+    assert "Awaiting payment" in page and c.get("/admin/pulse").json()["v"] == drawn_from      # nothing changed: no reload
+    s = d.SessionLocal(); main.mark_paid(s, s.get(d.Submission, sid), "pi_test"); s.close()      # what the Stripe webhook does
+    assert c.get("/admin/pulse").json()["v"] != drawn_from
+    page = c.get("/admin").text
+    assert "Awaiting payment" not in page and f'action="/admin/{sid}/approve"' in page
+
+
+def test_screening_link_checks_and_warning_notes_refresh_the_moderator_page_but_scan_progress_does_not(c):
+    from app import queues
+    sid, _ = _song_with("pending", title="Checked song")
+    s = d.SessionLocal(); seen = [queues.fingerprint(s)]
+    def changed():
+        s.commit(); seen.append(queues.fingerprint(s)); return seen[-1] != seen[-2]
+    sub = s.get(d.Submission, sid)
+    sub.fetch_status = "fetching"; assert changed()
+    sub.fetch_note = "too large"; assert changed()
+    sub.warning_note = "strobe at 1:10"; assert changed()
+    job = d.Screening(submission_id=sid, file_name="a.mp3", status="PENDING"); s.add(job); assert changed()
+    job.status = "SCANNING"; assert changed()
+    job.progress = 0.4; assert not changed()                    # a percentage tick must not reload the page every few seconds
+    job.status = "PASSED"; assert changed()
+    s.close()
+
+
+def test_the_moderator_page_does_not_reload_over_a_preview_that_is_playing(c):
+    js = c.get("/static/admin.js").text
+    assert "querySelectorAll('audio')" in js and "!a.paused" in js

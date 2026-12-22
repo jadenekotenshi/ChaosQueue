@@ -15,6 +15,7 @@ document.querySelectorAll('a[data-confirm]').forEach(a =>
   let last = marker.dataset.liveQueue || null, busy = false;       // the state this page was drawn from
   function dirty() {
     if (document.querySelector('dialog[open]')) return true;          // never reload under an open confirmation
+    if (Array.from(document.querySelectorAll('audio')).some(a => !a.paused)) return true;   // nor cut off a preview
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return true;
     return Array.from(document.querySelectorAll('input[name=reason], input[name=position], textarea')).some(el => el.value.trim() !== '');

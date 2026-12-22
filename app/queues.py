@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config, shows
-from .db import Submission, get_setting, set_setting, utcnow
+from .db import Screening, Submission, get_setting, set_setting, utcnow
 
 _RANK = {"super": 0, "skip": 1, "free": 2}
 
@@ -38,14 +38,19 @@ def _here(db: Session):
 def fingerprint(db: Session) -> str:
     """A short digest of everything the moderator page shows about tonight's queue: who is waiting, approved, on air,
     sent back or held, in what order and tier, and the queue settings. It changes whenever a song is approved, moved,
-    played, held, removed and so on, by anyone, so a page can refresh itself exactly when it has gone stale.
+    paid for, played, held, removed and so on, by anyone, so a page can refresh itself exactly when it has gone stale.
+    Anything a song's card shows that can change by itself (payment, screening, link check) must be in here. Scan
+    progress is left out on purpose: it would reload the page every few seconds.
     Contains no titles, names or links."""
     import hashlib
     rows = db.execute(select(Submission.id, Submission.status, Submission.tier, Submission.queue_ts, Submission.updated_at,
-                             Submission.warning).where(_here(db), Submission.status.in_(
+                             Submission.warning, Submission.warning_note, Submission.payment_status,
+                             Submission.fetch_status, Submission.fetch_note).where(_here(db), Submission.status.in_(
         ("pending", "approved", "playing", "needs_edit", "held", "played", "rejected", "removed"))).order_by(Submission.id)).all()
+    scans = db.execute(select(Screening.id, Screening.submission_id, Screening.status).where(
+        Screening.submission_id.in_([r.id for r in rows])).order_by(Screening.id)).all()
     cfg = [get_setting(db, k) for k in ("queue_state", "free_order", "paid_only", "free_max", "max_queue", "user_max", "last_shuffle")]
-    basis = repr((shows.current_id(db), [tuple(map(str, r)) for r in rows], cfg))
+    basis = repr((shows.current_id(db), [tuple(map(str, r)) for r in rows], [tuple(r) for r in scans], cfg))
     return hashlib.sha1(basis.encode()).hexdigest()[:16]
 
 
