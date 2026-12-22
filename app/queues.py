@@ -90,6 +90,19 @@ def unpromote(sub: Submission) -> None:
         sub.queue_ts = None                     # a hand-placed position is lost when the song leaves the queue
 
 
+def back_to_moderation_keeping_place(sub: Submission) -> None:
+    """The song's media changed, so it must be reviewed again, but it is the same (perhaps paid) slot: remember where it
+    stood, so approving it puts it back there instead of at the end. A song moved into the paid queue stays paid-tier."""
+    was = sub.held_status if sub.status == "held" else sub.status
+    if was == "approved":
+        sub.queue_ts = _sort_ts(sub)
+    sub.approved_at = None
+    if sub.status == "held":
+        sub.held_status = "pending"                 # stays held; comes back to moderation, not straight into a queue
+    else:
+        sub.status = "pending"
+
+
 def _slot_ts(peers: list[Submission], pos: int) -> float:
     """A sort time that puts a song at 1-based `pos` among `peers` (the other songs of its queue, in play order).
     If two neighbours are almost tied, the whole group is spaced out again first (keeping its order)."""

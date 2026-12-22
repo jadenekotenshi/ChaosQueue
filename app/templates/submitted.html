@@ -6,6 +6,7 @@
   <p><strong>{{ sub.title or 'Your song' }}</strong>{% if sub.artist %} by {{ sub.artist }}{% endif %}</p>
   <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span></p>
   <p><small>Submitted {{ stamp(sub.created_at) }}</small></p>
+  {% if sub.admin_edited_by %}<p><small>✎ Edited by an administrator{% if sub.url %}. Link: <span class="inert">{{ sub.url }}</span>{% endif %}</small></p>{% endif %}
   {% if sub.price_cents %}
     {% if sub.payment_status == 'paid' %}<p>Payment received ({{ money(sub.price_cents) }}).</p>
     {% elif sub.payment_status == 'refunded' %}<p>Your payment was refunded.</p>

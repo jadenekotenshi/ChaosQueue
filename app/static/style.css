@@ -218,3 +218,10 @@ main:has(.cols.two){max-width:1500px}
 #pubdialog .dlgbtns{display:flex;flex-wrap:wrap;gap:.8rem;margin-top:1rem}
 #pubdialog button{font:inherit;padding:.5rem 1rem;border-radius:8px;cursor:pointer}
 #pubdialog button.danger{background:#b3261e;color:#fff;border:2px solid #ff8a80}
+
+/* Administrator corrects a submitter's link */
+.badge.adminedit{background:#3a2a10;color:#ffd58a;border:1px solid #b98524}
+.editlink{margin:.5rem 0}.editlink summary{cursor:pointer;color:var(--acc)}
+.editlink form{display:grid;gap:.5rem;margin-top:.5rem;max-width:34rem}
+.editlink label{display:grid;gap:.2rem;font-size:.85rem}.editlink input{width:100%;box-sizing:border-box}
+.editlink button{justify-self:start}

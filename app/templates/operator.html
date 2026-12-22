@@ -4,6 +4,7 @@
   <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
   {% if s.warning %}<span class="badge warn">⚠ Flashing lights</span>{% endif %}
   <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
+  {% if s.admin_edited_by %}<span class="badge adminedit" title="An administrator ({{ s.admin_edited_by }}) corrected this for the submitter">✎ edited by admin</span>{% endif %}
   {% if s.carried_from %}<span class="badge carried" title="Held over from an earlier show">↪ carried over</span>{% endif %}
   {% if s.promoted_by %}<span class="badge carried" title="Moved into the paid queue by {{ s.promoted_by }}. Nobody paid for it.">↑ moved up</span>{% endif %}
   <small>from {{ s.submitter_name }} · {{ stamp(s.created_at) }}</small>{% if s.youtube_username %} <span class="ytname">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% endif %}

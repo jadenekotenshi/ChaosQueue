@@ -22,6 +22,7 @@ LABELS = {
     "/admin/{sub_id}/send-back": "Sent a submission back to the submitter",
     "/admin/{sub_id}/ask-audio": "Asked a submitter for an audio file instead of a link",
     "/admin/{sub_id}/warning": "Changed a flashing-lights warning",
+    "/admin/{sub_id}/edit-link": "Edited a submitter's link",
     "/admin/{sub_id}/hold": "Held a song for a future show",
     "/admin/{sub_id}/unhold": "Put a held song back in tonight's queue",
     "/admin/{sub_id}/remove": "Removed a song from the queue",

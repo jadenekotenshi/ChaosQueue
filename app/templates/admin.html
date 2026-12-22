@@ -6,6 +6,7 @@
     <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
     {% if s.price_cents %}<span class="badge pay-{{ s.payment_status }}">{{ s.payment_status }}</span>{% endif %}
     {% if s.edit_count %}<span class="badge">edited ×{{ s.edit_count }}</span>{% endif %}
+    {% if s.admin_edited_by %}<span class="badge adminedit" title="An administrator ({{ s.admin_edited_by }}) corrected this for the submitter">✎ edited by admin</span>{% endif %}
     {% if s.carried_from %}<span class="badge carried" title="Held over from an earlier show">↪ carried over</span>{% endif %}
     <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
     <small>#{{ s.id }} · submitted {{ stamp(s.created_at) }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small>
@@ -45,6 +46,15 @@
       {% if s.warning %}<button class="txt" name="action" value="set">Update note</button><button class="txt" name="action" value="clear">Clear warning</button>
       {% else %}<button class="txt" name="action" value="set">⚠ Add warning</button>{% endif %}
     </form>{% endif %}
+    {% if is_admin and s.url and s.status in ('pending', 'approved', 'needs_edit', 'held') %}
+    <details class="editlink"><summary>Edit link (admin)</summary>
+      <form method="post" action="/admin/{{ s.id }}/edit-link">
+        <label>Link <input name="url" type="url" required maxlength="2000" value="{{ s.url }}"></label>
+        <label>Title <input name="title" maxlength="200" value="{{ s.title }}"></label>
+        <label>Artist <input name="artist" maxlength="200" value="{{ s.artist }}"></label>
+        <small>The payment is not affected. A new link has to be approved again{% if s.status == 'approved' %}, then the song returns to this place in the queue{% endif %}{% if s.warning %}. Its flashing-lights warning is cleared{% endif %}.</small>
+        <button class="txt">Save change</button>
+      </form></details>{% endif %}
     {% if s.note %}<br><em>{{ s.note }}</em>{% endif %}
     {% if s.status == 'needs_edit' and s.moderator_note %}<br><small>Asked to change: {{ s.moderator_note }}</small>{% endif %}
     {% if s.status == 'removed' and s.moderator_note %}<br><small>Removal note: {{ s.moderator_note }}</small>{% endif %}

@@ -138,6 +138,13 @@ cannot be removed (use Next track).
 moderator console (and at the bottom of the operator console, read-only). Only staff see it: it never appears on the
 public queue or to submitters, who see only their own song's status. It can be folded away (▾/▸ beside its heading;
 the page remembers how you left it). Administrators also see paid songs refused in earlier shows until they are refunded.
+**Edit link (administrators only).** Every waiting, approved, sent-back or held song that was submitted as a link has an
+**Edit link (admin)** fold on the moderator page, for when someone sent the wrong video. It changes the link, title and
+artist without touching the payment or the tier. Because nobody has checked the new link for flashing lights, the song
+goes back to moderation and its old warning is cleared; once approved it returns to the place it had. Correcting only the
+title or artist needs no new approval. The song is tagged **edited by admin** on the moderator and operator pages, the
+submitter's status page says so, the exports have an "Edited by admin" column, and the audit trail keeps both links.
+Songs that are on air, played, refused or removed can't be edited.
 **Shut down public access.** Administrators (on the local network) have a button on the moderator page that cuts off
 everything that comes through the Cloudflare tunnel. It asks first (a dialog that spells out what stops, with Cancel
 selected); afterwards it turns into a red **PUBLIC ACCESS DISABLED / click to activate CloudFlare tunnel** button that

@@ -18,6 +18,7 @@ document.querySelectorAll('a[data-confirm]').forEach(a =>
     if (Array.from(document.querySelectorAll('audio')).some(a => !a.paused)) return true;   // nor cut off a preview
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return true;
+    if (Array.from(document.querySelectorAll('.editlink input')).some(el => el.value !== el.defaultValue)) return true;
     return Array.from(document.querySelectorAll('input[name=reason], input[name=position], textarea')).some(el => el.value.trim() !== '');
   }
   async function tick() {

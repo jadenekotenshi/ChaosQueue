@@ -1629,6 +1629,51 @@ def change_position(sub_id: int, request: Request, position: str = Form(""), bac
     return _console_back(back_to, message, ok)
 
 
+ADMIN_EDITABLE = ("pending", "approved", "needs_edit", "held")
+
+
+@app.post("/admin/{sub_id}/edit-link")
+def admin_edit_link(sub_id: int, request: Request, url: str = Form(""), title: str = Form(""), artist: str = Form(""),
+                    db: Session = Depends(get_db), me=Depends(require_admin)):
+    """An administrator corrects the link (and title/artist) of someone's song. The payment and tier are untouched.
+    A new link has not been looked at by anyone, so the song goes back to moderation, keeping its place in the queue,
+    and any flashing-lights warning (which was about the old video) is cleared."""
+    sub = get_sub(db, sub_id)
+
+    def done(kind: str, text: str):
+        return RedirectResponse(f"/admin?{kind}={quote(text)}", status_code=303)
+
+    if sub.status not in ADMIN_EDITABLE or sub.show_id != shows.current_id(db) or not sub.url:
+        return done("error", "That link can't be edited now (the song is on air, played, refused, or not in this show).")
+    try:
+        new = clean_url(url)
+    except ValueError as e:
+        return done("error", str(e))
+    title, artist = title.strip()[:200], artist.strip()[:200]
+    relinked = new != sub.url
+    if not relinked and (title, artist) == (sub.title, sub.artist):
+        return done("ok", "Nothing was changed.")
+    old_url, old_file = sub.url, ""
+    sub.title, sub.artist = title, artist
+    if relinked:
+        old_file = sub.file_name                             # an earlier direct link that was fetched for screening
+        sub.source_type, sub.url, sub.file_name, sub.original_filename = "link", new, "", ""
+        sub.fetch_status, sub.fetch_note = linkfetch.initial_status(new)
+        sub.warning, sub.warning_note = 0, ""
+        if sub.status == "needs_edit":
+            sub.moderator_note = ""                          # the change that was asked for has been made
+        queues.back_to_moderation_keeping_place(sub)
+    sub.admin_edited_by, sub.updated_at = me.username[:80], utcnow()
+    db.commit()
+    remove_file(old_file)
+    audit_detail(request, f"link was {old_url[:130]} now {new[:130]}" if relinked else "title/artist only")
+    log.info("%s edited submission %s for the submitter (%s)", me.username, sub.id, "link" if relinked else "title/artist")
+    if not relinked:
+        return done("ok", f"Saved the title and artist of #{sub.id}.")
+    return done("ok", f"Changed the link of #{sub.id}. It needs approving again, because nobody has checked the new link yet"
+                      + (", and then returns to its place in the queue." if sub.queue_ts is not None else "."))
+
+
 HOLDABLE = ("pending", "approved", "needs_edit")
 
 

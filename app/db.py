@@ -58,6 +58,7 @@ class Submission(Base):
     # Secret link the submitter uses to view / edit their submission
     edit_token: Mapped[str] = mapped_column(String(64), default=lambda: secrets.token_urlsafe(24), index=True)
     edit_count: Mapped[int] = mapped_column(Integer, default=0)
+    admin_edited_by: Mapped[str] = mapped_column(String(80), default="")   # administrator who last corrected the link/title for them
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Consent record: submitter attested to rights + agreed to the terms
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -224,6 +225,7 @@ _NEW_COLUMNS = {
     "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
     "queue_ts": "FLOAT", "promoted_by": "VARCHAR(80) DEFAULT ''", "promoted_at": "DATETIME",
     "user_id": "INTEGER DEFAULT 0",
+    "admin_edited_by": "VARCHAR(80) DEFAULT ''",
     "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
 }
 
