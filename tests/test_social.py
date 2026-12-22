@@ -256,3 +256,15 @@ def test_apple_is_not_mentioned_anywhere_while_it_is_off(web, monkeypatch):
     assert "Signing in with Google or Facebook is for" in pages[0]
     assert b.get("/auth/apple").status_code == 404 and social.startup_warnings() == []
     assert browser().post("/auth/apple/callback", data={"code": "c", "state": "s"}).status_code == 404
+
+
+def test_the_privacy_page_is_public_linked_and_has_deletion_instructions(web, monkeypatch):
+    monkeypatch.setattr(config, "PRIVACY_CONTACT", "privacy@example.test")
+    r = browser().get("/privacy"); assert r.status_code == 200
+    assert 'id="delete"' in r.text and "mailto:privacy@example.test" in r.text and "about 6 months" in r.text and "about 12 months" in r.text
+    for page in ("/", "/login", "/register", "/queue", "/terms"):
+        assert 'href="/privacy"' in browser().get(page).text, page
+    monkeypatch.setattr(config, "PRIVACY_CONTACT", ""); monkeypatch.setattr(config, "SMTP_FROM", "Show <show@example.test>")
+    assert "mailto:show@example.test" in browser().get("/privacy").text
+    monkeypatch.setattr(config, "SMTP_FROM", ""); monkeypatch.setattr(config, "SMTP_USER", "")
+    t = browser().get("/privacy").text; assert "mailto:" not in t and "through the show" in t

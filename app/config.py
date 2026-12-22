@@ -32,6 +32,8 @@ USER_SUBMISSION_MAX = _int("USER_SUBMISSION_MAX", 0)
 # People can create their own "submitter" account (to see and edit their songs and be emailed when one is sent back).
 # Set ALLOW_REGISTRATION=0 to close sign-up (existing accounts keep working).
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip() not in ("0", "false", "no", "off")
+# The address shown on /privacy for questions and deletion requests. Empty = the address the site's email comes from.
+PRIVACY_CONTACT = os.environ.get("PRIVACY_CONTACT", "").strip()
 # Sign in with Google / Apple / Facebook, for submitters (docs/SOCIAL_LOGIN.md). A button shows once all of a provider's
 # values are set.
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()

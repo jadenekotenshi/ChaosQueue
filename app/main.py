@@ -587,6 +587,18 @@ def terms(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "terms.html", {"t": t, "body": terms_mod.render_page(t.page, config.SHOW_NAME)})
 
 
+PRIVACY_UPDATED = "December 22, 2026"          # change this whenever privacy.html changes
+
+
+@app.get("/privacy")
+def privacy(request: Request):
+    """What the site collects and how to have it deleted (Google and Facebook ask for this page; #delete is the
+    data deletion instructions). Keep it in step with what the app really does."""
+    return templates.TemplateResponse(request, "privacy.html", {
+        "updated": PRIVACY_UPDATED, "contact_email": config.PRIVACY_CONTACT or notify.from_address(),
+        "login_months": accounts.LOG_KEEP_DAYS // 30, "audit_months": audit.KEEP_DAYS // 30})
+
+
 REFUSAL_CODES = (("closed right now", "closed"), ("queue option", "bad_tier"), ("not available yet", "tier_unavailable"),
                  ("free queue is full", "free_full"), ("queue is full right now", "queue_full"),
                  ("free submissions are paused", "free_paused"), ("email address is required", "email_required"),

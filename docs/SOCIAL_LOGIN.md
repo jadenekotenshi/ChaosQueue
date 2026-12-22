@@ -17,9 +17,10 @@ nothing changes. Replace `queue.example.org` below with the host in your `BASE_U
 - We store the service's id for the person, a username made from their name, and their email. No tokens are kept.
 - Users & permissions shows who uses what, and the login log records these sign-ins.
 
-All three services want the address of a **privacy policy** page on your site, and Facebook also wants instructions for
-**deleting an account's data**. ChaosQueue has an editable `/terms` page (Administrator -> Terms) but ships no privacy
-policy: write one before you apply. The menus below move around; go by the names of the settings.
+All three services want the address of a **privacy policy**: use `https://queue.example.org/privacy`. Facebook also wants
+**data deletion instructions**: use `https://queue.example.org/privacy#delete`. The page (`app/templates/privacy.html`)
+describes what ChaosQueue itself does; read it through and make sure it is true for you. It shows `PRIVACY_CONTACT` (or
+the site's sending address) for deletion requests, which someone has to answer. The menus below move around; go by the names of the settings.
 
 ## Google (free)
 1. <https://console.cloud.google.com/> -> new project -> **Google Auth Platform** (OAuth consent screen): audience

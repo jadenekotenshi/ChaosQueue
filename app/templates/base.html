@@ -25,6 +25,7 @@
   </nav>
 </header>
 <main>{% block body %}{% endblock %}</main>
+{% block footer %}<footer class="foot"><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer>{% endblock %}
 <script src="{{ asset('time.js') }}" defer></script>
 <script src="{{ asset('fold.js') }}" defer></script>
 </body>

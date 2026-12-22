@@ -232,3 +232,6 @@ main:has(.cols.two){max-width:1500px}
 .socialbtn.google{background:#fff;color:#1f1f1f;border-color:#747775}
 .socialbtn.apple{background:#000;color:#fff;border-color:#fff}
 .socialbtn.facebook{background:#0866ff;color:#fff}
+
+.foot{text-align:center;font-size:.85rem;color:var(--mut);padding:0 1rem 2rem}
+.prose ol{padding-left:1.4rem}
