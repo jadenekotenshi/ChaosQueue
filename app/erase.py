@@ -112,7 +112,7 @@ def _blank(s: Submission) -> None:
         s.status, s.held_status = "removed", ""
     s.submitter_name, s.title = ERASED, "Erased song"
     s.submitter_email = s.youtube_username = s.youtube_key = s.artist = s.note = s.moderator_note = s.warning_note = ""
-    s.url = s.file_name = s.original_filename = s.fetch_status = s.fetch_note = ""
+    s.url = s.file_name = s.original_filename = s.fetch_status = s.fetch_note = s.malware_checked = ""
     s.user_id = s.first_time = 0
     s.edit_token = secrets.token_urlsafe(24)                 # the private link they were given stops working
     s.erased_at = s.updated_at = utcnow()

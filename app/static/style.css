@@ -235,3 +235,7 @@ main:has(.cols.two){max-width:1500px}
 
 .foot{text-align:center;font-size:.85rem;color:var(--mut);padding:0 1rem 2rem}
 .prose ol{padding-left:1.4rem}
+
+.profilelinks form{display:flex;flex-direction:column;gap:.7rem}.profilelinks input{width:100%;box-sizing:border-box}
+.profilelinks fieldset{display:flex;flex-direction:column;gap:.5rem;border-radius:8px}.profilelinks [aria-invalid]{border-color:#ff6b6b}
+.proflinks{overflow-wrap:anywhere}

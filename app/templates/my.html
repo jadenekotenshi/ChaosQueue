@@ -27,6 +27,24 @@
   {% endfor %}
 </section>
 
+<details class="card profilelinks" id="links"{% if link_errors %} open{% endif %}><summary><strong>Your social media links</strong>{% if links and not link_errors %} <small>({{ links.keys()|reject('in', ['other1_label', 'other2_label'])|list|length }} saved)</small>{% endif %}</summary>
+  <p><small>Optional. The people who run the show see these beside your songs. They are not shown on the public queue page.</small></p>
+  {% if link_errors %}<p class="error" role="alert">Nothing was saved yet. Please fix the links marked below.</p>{% endif %}
+  <form method="post" action="/my/links">
+    {% macro problem(k) %}{% if link_errors.get(k) %}<small class="error" id="err-{{ k }}">This link {{ link_errors[k] }}.</small>{% endif %}{% endmacro %}
+    {% for k, site in sites.items() %}
+    <label>{{ site.label }} <input name="{{ k }}" value="{{ links.get(k, '') }}" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="{{ site.example }}"{% if link_errors.get(k) %} aria-invalid="true" aria-describedby="err-{{ k }}"{% endif %}>{{ problem(k) }}</label>
+    {% endfor %}
+    {% for k in others %}
+    <fieldset><legend>Other link {{ loop.index }}</legend>
+      <label>What it is <input name="{{ k }}_label" value="{{ links.get(k ~ '_label', '') }}" maxlength="30" placeholder="My website"></label>
+      <label>Address <input name="{{ k }}" value="{{ links.get(k, '') }}" maxlength="300" inputmode="url" autocapitalize="none" spellcheck="false" placeholder="https://example.com"{% if link_errors.get(k) %} aria-invalid="true" aria-describedby="err-{{ k }}"{% endif %}>{{ problem(k) }}</label>
+    </fieldset>
+    {% endfor %}
+    <button class="txt">Save links</button>
+  </form>
+</details>
+
 {% if items %}
 <ul class="list">
 {% for s, editable in items %}

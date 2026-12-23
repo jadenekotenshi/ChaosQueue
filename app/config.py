@@ -58,6 +58,14 @@ SMTP_SECURITY = os.environ.get("SMTP_SECURITY", "starttls").strip().lower()     
 LINK_FETCH = os.environ.get("LINK_FETCH", "1").strip().lower() not in ("0", "false", "no", "off")
 LINK_FETCH_MAX_MB = _int("LINK_FETCH_MAX_MB", 0) or _int("MAX_UPLOAD_MB", 200)
 LINK_FETCH_TIMEOUT_S = _int("LINK_FETCH_TIMEOUT_S", 300)
+# Malware scan of uploads and fetched files (malware.py). The compose files run ClamAV and set CLAMAV_HOST; with no host, or
+# MALWARE_SCAN=0, files are not scanned. CLAMAV_MAX_MB must not exceed the scanner's own StreamMaxLength.
+MALWARE_SCAN = os.environ.get("MALWARE_SCAN", "1").strip().lower() not in ("0", "false", "no", "off")
+CLAMAV_HOST = os.environ.get("CLAMAV_HOST", "").strip()
+CLAMAV_PORT = _int("CLAMAV_PORT", 3310)
+CLAMAV_MAX_MB = _int("CLAMAV_MAX_MB", 300)
+# Look up the site name of an "other" profile link on Cloudflare's malware-blocking DNS before saving it (profile_links.py).
+LINK_REPUTATION = os.environ.get("LINK_REPUTATION", "1").strip().lower() not in ("0", "false", "no", "off")
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".flac", ".ogg", ".oga", ".opus", ".m4a", ".aac"}
 
 # Accounts live in the database. If no user exists yet and ADMIN_PASSWORD is set, an initial

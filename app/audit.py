@@ -69,6 +69,7 @@ LABELS = {
     "/account/password": "Changed their own password",
     "/my/social/{provider}/disconnect": "Disconnected a Google/Apple/Facebook sign-in",
     "/my/email": "Changed their email address",
+    "/my/links": "Changed their profile links",
     "/my/verify-email": "Asked for a new email confirmation",
     "/logout": "Signed out",
     "/admin/logout": "Signed out",

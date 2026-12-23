@@ -28,6 +28,10 @@
       <button class="txt">Save</button>
     </form>
     {% if social.get(u.id) %}<small class="emailstate">Signs in with {{ social[u.id]|join(', ') }}{% if u.role != 'submitter' %} (not usable while staff: needs a password){% endif %}</small>{% endif %}
+    {% if links.get(u.id) %}<small class="emailstate">Links: {% for t, url in links[u.id] %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer nofollow">{{ t }}</a>{{ ' · ' if not loop.last }}{% endfor %}</small>
+    <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form" data-confirm="Remove all of {{ u.username }}'s social media links? They can add them again.">
+      <input type="hidden" name="action" value="links_clear"><button class="txt">Remove links</button>
+    </form>{% endif %}
     <small class="emailstate">{% if not u.email %}no address: no emails are sent to this user{% elif u.email_verified %}✓ confirmed{% else %}not confirmed yet: no emails are sent until it is{% endif %}</small>
     {% if u.email and not u.email_verified %}
     <form method="post" action="/admin/users/{{ u.id }}/update" class="inline-form">

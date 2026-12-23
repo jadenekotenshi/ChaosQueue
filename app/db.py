@@ -73,6 +73,9 @@ class Submission(Base):
     # | too_big | failed. A fetched link becomes a file submission ("done"); the others stay ordinary links.
     fetch_status: Mapped[str] = mapped_column(String(12), default="", index=True)
     fetch_note: Mapped[str] = mapped_column(String(200), default="")
+    # Malware scan (malware.py): the stored file name that was found clean, and "" | infected | failed (can't be checked)
+    malware_checked: Mapped[str] = mapped_column(String(100), default="")
+    malware_status: Mapped[str] = mapped_column(String(10), default="")
     promoted_by: Mapped[str] = mapped_column(String(80), default="")
     promoted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -148,6 +151,7 @@ class User(Base):
     email_verified: Mapped[int] = mapped_column(Integer, default=0)       # notices are only sent once this is 1
     email_token_hash: Mapped[str] = mapped_column(String(64), default="") # SHA-256 of the one-time verification link token
     email_token_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    links_json: Mapped[str] = mapped_column(Text, default="")              # social media links (profile_links.py)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -206,7 +210,8 @@ class Setting(Base):
 DEFAULTS = {"queue_state": "open", "paid_only": "0", "free_order": "fifo",
             "shield_profile": "enhanced", "shield_armed": "0", "shield_killed": "0",
             "shield_heartbeat": "", "obs_status": "", "link_playback": "", "last_shuffle": "",
-            "free_max": "", "max_queue": "", "user_max": "", "autostart_hold": "0", "skip_price_cents": "", "super_price_cents": "", "public_access": "1"}
+            "free_max": "", "max_queue": "", "user_max": "", "autostart_hold": "0", "skip_price_cents": "", "super_price_cents": "", "public_access": "1",
+            "malware_blocked": "0", "malware_last": ""}
 
 
 def get_setting(db, key: str) -> str:
@@ -226,6 +231,7 @@ def set_setting(db, key: str, value: str) -> None:
 _NEW_USER_COLUMNS = {
     "email": "VARCHAR(254) DEFAULT ''", "email_verified": "INTEGER DEFAULT 0",
     "email_token_hash": "VARCHAR(64) DEFAULT ''", "email_token_at": "DATETIME",
+    "links_json": "TEXT DEFAULT ''",
 }
 
 _NEW_COLUMNS = {
@@ -239,6 +245,7 @@ _NEW_COLUMNS = {
     "user_id": "INTEGER DEFAULT 0",
     "admin_edited_by": "VARCHAR(80) DEFAULT ''", "erased_at": "DATETIME",
     "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
+    "malware_checked": "VARCHAR(100) DEFAULT ''", "malware_status": "VARCHAR(10) DEFAULT ''",
 }
 
 

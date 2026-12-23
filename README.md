@@ -17,6 +17,8 @@ Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is 
 4. `docker compose -f docker-compose.prod.yml up -d --build`
 5. Back up the `chaosqueue-data` volume (SQLite DB + uploads).
 
+Use a server with **4 GB of memory**: the malware scanner takes about 1 GB of it, more while it updates. On 2 GB, turn it off (see *Malware scan*).
+
 ## Show controls (operator console, `/operator`)
 - **Close queue / Open** — temporarily stop (or resume) all new submissions.
 - **Paid only** — block free submissions; Skip and Priority Skip stay open.
@@ -27,6 +29,7 @@ Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is 
 ## Submitters
 Everyone must tick the rights/permissions attestation and agree to `/terms` (version and time recorded with the submission and in exports). After submitting they get a private link (`/s/<token>`) to see status and **edit**; editing sends the song back to moderation (paid skip kept). Moderators can **Send back** with a message instead of rejecting; the submitter fixes it and resubmits without paying again. Reject is final. Paid skips are non-refundable per the terms; the Refund button is discretionary. **The terms text is a draft: have it reviewed.**
 - **Google, Apple and Facebook sign-in (optional, submitters only).** Off until you add the keys: see `docs/SOCIAL_LOGIN.md`. Staff accounts always use a password.
+- **Social media links.** On My songs a signed-in person can add links to their Facebook, Suno, X, BandLab, Bandcamp, SoundCloud and Instagram pages, plus two others. A named field only accepts an address on that site. The other two refuse shortened links, downloads, redirects, raw IP addresses, imitations of well-known sites, and sites on Cloudflare's malware list (`LINK_REPUTATION=0` skips that lookup). Moderators see them beside the person's songs and administrators on Users & permissions; they are not public. See `app/profile_links.py`.
 - **Privacy requests.** `/privacy` explains what is kept; administrators erase a person's data (account, songs, files, log entries) from Users & permissions -> *Erase a person's data*. Amounts paid are kept without the name.
 - **Accounts (optional for submitters).** Anyone can create a free **submitter** account at `/register` (no administrator needed; closed with `ALLOW_REGISTRATION=0`). A signed-in submitter's songs are tied to the account: **My songs** (`/my`) lists them with their status and a link to edit each one that can still be edited, and a moderator's "send back" request shows there. If email is set up (`SMTP_HOST`; any SMTP service works, including a Gmail account with an app password; administrators can check it with **Send test email** on the Users & permissions page, where they can also see, change, clear and confirm any user's email address) the account's address is confirmed with a one-time link, and **only a confirmed, signed-in submitter is ever emailed** (a link to My songs, with no secret in the mail). Guests can still submit without an account and use their private `/s/<token>` status link, but are never emailed, and a guest's song can't be **sent back** (the moderator console hides the button; reject it with a note, or approve it). A submitter account has no access to any moderator, operator or administrator page, or to Kill Video.
 
@@ -110,6 +113,12 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   authorized and played like an upload (the moderator row shows "Link check: fetched…"). The fetcher only connects to
   public https addresses on the standard port, checks every redirect, caps size and time, and checks the file's first
   bytes; see `app/linkfetch.py`. Switch it off with `LINK_FETCH=0`.
+- **Malware scan:** uploads are checked with ClamAV, which runs beside the app (no file is sent anywhere). An infected
+  upload is refused before a submission or payment exists. If the scanner isn't answering, the song is accepted but can't
+  be opened, previewed or played until the worker has checked it. An infected file fetched from a link is deleted and its
+  song rejected with a note; a paid one can then be refunded as usual. Status and a count are on the ChaosShield page.
+  It finds known malware only, and links to other sites are not scanned. To turn it off, set `MALWARE_SCAN=0` in `.env`
+  and start the services with `--scale clamav=0`. See `app/malware.py`.
 - **Ask for audio file:** on any submitted link a moderator can click **Ask for audio file**. A signed-in submitter gets
   a send-back asking for an MP3, M4A, WAV, FLAC or OGG (a video file also works but must pass screening), by email too
   if they have a confirmed address. A guest has no account to send back to, so the song is rejected with the same

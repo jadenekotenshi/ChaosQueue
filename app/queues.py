@@ -45,7 +45,8 @@ def fingerprint(db: Session) -> str:
     import hashlib
     rows = db.execute(select(Submission.id, Submission.status, Submission.tier, Submission.queue_ts, Submission.updated_at,
                              Submission.warning, Submission.warning_note, Submission.payment_status,
-                             Submission.fetch_status, Submission.fetch_note).where(_here(db), Submission.status.in_(
+                             Submission.fetch_status, Submission.fetch_note,
+                             Submission.malware_checked, Submission.malware_status).where(_here(db), Submission.status.in_(
         ("pending", "approved", "playing", "needs_edit", "held", "played", "rejected", "removed"))).order_by(Submission.id)).all()
     scans = db.execute(select(Screening.id, Screening.submission_id, Screening.status).where(
         Screening.submission_id.in_([r.id for r in rows])).order_by(Screening.id)).all()

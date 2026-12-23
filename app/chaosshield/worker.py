@@ -6,7 +6,7 @@ import logging
 import os
 import time
 
-from .. import config, db as dbmod, linkfetch
+from .. import config, db as dbmod, linkfetch, malware
 from . import jobs
 
 log = logging.getLogger("chaosshield.worker")
@@ -43,8 +43,9 @@ def main() -> None:
             jobs.heartbeat(db)
             if tick % 5 == 0:
                 jobs.ensure_current(db)
+            checked = malware.process_one(db, beat=_beat)
             fetched = linkfetch.process_one(db, beat=_beat) if linkfetch.enabled() else 0
-            if jobs.process_pending(db, max_jobs=1, throttle=throttle) == 0 and not fetched:
+            if jobs.process_pending(db, max_jobs=1, throttle=throttle) == 0 and not fetched and not checked:
                 if tick % 60 == 0:
                     jobs.cleanup_temp(db)
                 time.sleep(2)

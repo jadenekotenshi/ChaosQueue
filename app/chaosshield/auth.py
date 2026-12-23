@@ -84,6 +84,9 @@ def decide(db: Session, sub: Submission, purpose: str = "broadcast") -> Decision
 
 
 def _decide(db: Session, sub: Submission, purpose: str) -> Decision:
+    from .. import malware
+    if sub.source_type == "file" and (wait := malware.waiting_reason(sub)):      # before anything opens the file
+        return Decision("none", False, False, wait, scan.SCAN_FAILED if sub.malware_status else scan.PENDING)
     if sub.source_type != "file" or not sub.file_name:
         return Decision("none", False, False,
                         "Links cannot be screened. Ask the submitter for a media file.", scan.UNSUPPORTED)

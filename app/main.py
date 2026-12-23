@@ -29,7 +29,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, queues, shows, logmask
 from . import terms as terms_mod
-from . import erase, social, tunnel
+from . import erase, malware, profile_links, social, tunnel
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
@@ -488,7 +488,8 @@ def _looks_like_audio(path: Path, ext: str) -> bool:
     return False
 
 
-async def save_upload(upload: UploadFile) -> tuple[str, str]:
+async def save_upload(upload: UploadFile, db: Session) -> tuple[str, str, bool]:
+    """(stored name, original name, already found free of malware). ValueError = refused, and nothing is kept."""
     ext = Path(upload.filename or "").suffix.lower()
     if ext not in config.ALLOWED_AUDIO_EXT | config.ALLOWED_VIDEO_EXT:
         raise ValueError(
@@ -512,7 +513,12 @@ async def save_upload(upload: UploadFile) -> tuple[str, str]:
     if size == 0 or not _looks_like_audio(dest, ext):
         dest.unlink(missing_ok=True)
         raise ValueError("That file does not look like valid audio.")
-    return stored, (upload.filename or stored)[:255]
+    try:
+        clean = await run_in_threadpool(malware.check_upload, db, dest)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return stored, (upload.filename or stored)[:255], clean
 
 
 def mark_paid(db: Session, sub: Submission, payment_intent: str = "") -> None:
@@ -587,7 +593,7 @@ def terms(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "terms.html", {"t": t, "body": terms_mod.render_page(t.page, config.SHOW_NAME)})
 
 
-PRIVACY_UPDATED = "December 22, 2026"          # change this whenever privacy.html changes
+PRIVACY_UPDATED = "December 23, 2026"          # change this whenever privacy.html changes
 
 
 @app.get("/privacy")
@@ -599,7 +605,7 @@ def privacy(request: Request):
         "login_months": accounts.LOG_KEEP_DAYS // 30, "audit_months": audit.KEEP_DAYS // 30})
 
 
-REFUSAL_CODES = (("closed right now", "closed"), ("queue option", "bad_tier"), ("not available yet", "tier_unavailable"),
+REFUSAL_CODES = (("malware", "malware"), ("closed right now", "closed"), ("queue option", "bad_tier"), ("not available yet", "tier_unavailable"),
                  ("free queue is full", "free_full"), ("queue is full right now", "queue_full"),
                  ("free submissions are paused", "free_paused"), ("email address is required", "email_required"),
                  ("enter your name", "name_missing"), ("youtube", "youtube_name"), ("already have", "person_limit"),
@@ -640,7 +646,7 @@ async def submit(
         resp.headers["Retry-After"] = str(config.SUBMIT_MIN_INTERVAL_S)
         return resp
     show = queues.show_state(db)
-    stored = original = ""
+    stored, original, clean = "", "", False
     try:
         if show["state"] != "open":
             raise ValueError("Submissions are closed right now.")
@@ -668,7 +674,7 @@ async def submit(
                              f"if you need to change something.")
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
-            stored, original = await save_upload(audio)
+            stored, original, clean = await save_upload(audio, db)
         url, stored, original = source_fields(source_type, url, stored, original, None)
     except ValueError as e:
         log.info("submission refused: %s (tier=%s, source=%s)", _refusal_code(str(e)),
@@ -690,6 +696,7 @@ async def submit(
         url=url,
         file_name=stored,
         original_filename=original,
+        malware_checked=stored if clean else "",
         fetch_status=linkfetch.initial_status(url)[0] if source_type == "link" else "",
         tier=tier,
         price_cents=price,
@@ -786,12 +793,12 @@ async def edit_submit(
         raise HTTPException(429, too_soon, headers={"Retry-After": str(config.SUBMIT_MIN_INTERVAL_S)})
     if not can_edit(db, sub):
         raise HTTPException(409, "This submission can no longer be edited.")
-    stored = original = ""
+    stored, original, clean = "", "", False
     old_file = sub.file_name
     try:
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
-            stored, original = await save_upload(audio)
+            stored, original, clean = await save_upload(audio, db)
         url, f_name, f_orig = source_fields(source_type, url, stored, original, sub)
     except ValueError as e:
         return _edit_page(request, db, sub, str(e), 400)
@@ -801,6 +808,8 @@ async def edit_submit(
         sub.fetch_status, sub.fetch_note = linkfetch.initial_status(url)       # a (new) link gets checked afresh
     elif stored:
         sub.fetch_status, sub.fetch_note = "", ""                              # a new upload replaces any fetched file
+    if f_name != old_file:
+        malware.reset(sub, stored if clean else "")
     # Any edit goes back through moderation (and out of the queue if it was approved)
     sub.status, sub.approved_at, sub.moderator_note = "pending", None, ""
     queues.unpromote(sub)
@@ -1060,7 +1069,7 @@ register_all_limiter = RateLimiter(200, 60 * 60)    # and overall, so a flood ca
 verify_limiter = RateLimiter(30, 10 * 60)
 email_limiter = RateLimiter(3, 60 * 60)             # per account: confirmation emails (stops using us to mail someone)
 
-MY_NOTES = {"bademail": "That doesn't look like a valid email address.", "welcome": "Your account is ready. Songs you submit while signed in appear here, and you can edit them.",
+MY_NOTES = {"links": "Your links were saved.", "bademail": "That doesn't look like a valid email address.", "welcome": "Your account is ready. Songs you submit while signed in appear here, and you can edit them.",
             "connected": "Connected. You can now sign in that way too.", "disconnected": "Disconnected.",
             "sent": "We sent a confirmation link to your email address.",
             "saved": "Your email address was changed. We sent a confirmation link to the new address.",
@@ -1256,15 +1265,41 @@ def verify_email_link(token: str, request: Request, db: Session = Depends(get_db
 @app.get("/my")
 def my_songs(request: Request, db: Session = Depends(get_db), user=Depends(require_user), note: str = ""):
     """The signed-in person's own songs, with a link to edit each one that can still be edited."""
+    return _my_page(request, db, user, note)
+
+
+def _my_page(request: Request, db: Session, user, note: str = "", links: dict | None = None, link_errors: dict | None = None):
     rows = list(db.scalars(select(Submission).where(Submission.user_id == user.id).order_by(Submission.id.desc()).limit(200)))
     resp = templates.TemplateResponse(request, "my.html", {
         "me": user, "items": [(s, can_edit(db, s)) for s in rows], "note": MY_NOTES.get(note) or SOCIAL_NOTES.get(note, ""),
         "social": [(p, name, p in social.connected(db, user)) for p, name in social.LABELS.items()
                    if social.enabled(p) or p in social.connected(db, user)] if user.role == "submitter" else [],
         "email_on": notify.enabled(), "is_admin": user.role == "administrator",
-        "can_operate": user.role in accounts.OPERATE_ROLES})
+        "sites": profile_links.SITES, "others": profile_links.OTHERS, "link_errors": link_errors or {},
+        "links": profile_links.load(user) if links is None else links,
+        "can_operate": user.role in accounts.OPERATE_ROLES}, status_code=400 if link_errors else 200)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+links_limiter = RateLimiter(20, 60 * 60)            # per account: "other" links are looked up on an outside service
+
+
+@app.post("/my/links")
+def my_links(request: Request, db: Session = Depends(get_db), user=Depends(require_user), facebook: str = Form(""),
+             suno: str = Form(""), x: str = Form(""), bandlab: str = Form(""), bandcamp: str = Form(""), soundcloud: str = Form(""),
+             instagram: str = Form(""), other1: str = Form(""), other1_label: str = Form(""), other2: str = Form(""),
+             other2_label: str = Form("")):
+    """Save the profile links, all or none: with a mistake in one, the form comes back as typed with the reason beside it."""
+    form = dict(facebook=facebook, suno=suno, x=x, bandlab=bandlab, bandcamp=bandcamp, soundcloud=soundcloud, instagram=instagram,
+                other1=other1, other1_label=other1_label, other2=other2, other2_label=other2_label)
+    links_limiter.check(str(user.id))
+    values, errors = profile_links.check_form(form, profile_links.load(user))
+    if errors:
+        return _my_page(request, db, user, links=form, link_errors=errors)
+    user.links_json = profile_links.dump(values)
+    db.commit()
+    return RedirectResponse("/my?note=links", status_code=303)
 
 
 @app.post("/my/email")
@@ -1330,6 +1365,7 @@ def users_page(request: Request, db: Session = Depends(get_db), me=Depends(requi
             "from": notify.from_address(), "user": bool(config.SMTP_USER)}
     return templates.TemplateResponse(request, "users.html", {"staff": staff, "submitters": subs, "submitter_count": count,
                                                               "social": {u.id: [social.LABELS[p] for p in social.connected(db, u)] for u in staff + subs},
+                                                              "links": {u.id: profile_links.shown(u) for u in staff + subs},
                                                               "me": me, "error": error[:300], "msg": msg[:300], "mail": mail,
                                                               "min_pw": accounts.MIN_PASSWORD})
 
@@ -1429,7 +1465,8 @@ def users_update(request: Request, background: BackgroundTasks, uid: int, action
     # what changed, never the new password itself (and no email addresses either)
     audit_detail(request, {"password": "password reset", "role": f"role -> {value[:20]}", "rename": f"renamed to {value[:40]!r}",
                            "disable": "disabled", "enable": "enabled", "email": "email changed" if value.strip() else "email cleared",
-                           "email_confirm": "email marked confirmed", "email_send": "confirmation link sent"}.get(action, action[:20]))
+                           "email_confirm": "email marked confirmed", "email_send": "confirmation link sent",
+                           "links_clear": "profile links removed"}.get(action, action[:20]))
     u = db.get(dbmod.User, uid)
     if u is None:
         raise HTTPException(404)
@@ -1458,6 +1495,8 @@ def users_update(request: Request, background: BackgroundTasks, uid: int, action
                 raise ValueError("There is no email address to confirm.")
             u.email_verified = 1                                     # the administrator vouches for it (audited)
             u.email_token_hash, u.email_token_at = "", None
+        elif action == "links_clear":
+            u.links_json = ""
         elif action == "email_send":
             if not u.email or u.email_verified:
                 raise ValueError("There is no unconfirmed email address to send a link to.")
@@ -1568,6 +1607,8 @@ def admin_home(request: Request, db: Session = Depends(get_db), me=Depends(requi
             + [x for x in (ctx["now"],) if x] + ctx["refused"] + ctx["held"])
     ctx["shield"] = shield_rows(db, subs)
     ctx["prot"] = shield_auth.protection_status(db)
+    owners = {x.user_id for x in subs if x.user_id}
+    ctx["profile"] = {u.id: profile_links.shown(u) for u in db.scalars(select(dbmod.User).where(dbmod.User.id.in_(owners)))}
     return templates.TemplateResponse(request, "admin.html", ctx)
 
 
@@ -1855,6 +1896,7 @@ def admin_edit_link(sub_id: int, request: Request, url: str = Form(""), title: s
         old_file = sub.file_name                             # an earlier direct link that was fetched for screening
         sub.source_type, sub.url, sub.file_name, sub.original_filename = "link", new, "", ""
         sub.fetch_status, sub.fetch_note = linkfetch.initial_status(new)
+        malware.reset(sub)
         sub.warning, sub.warning_note = 0, ""
         if sub.status == "needs_edit":
             sub.moderator_note = ""                          # the change that was asked for has been made
@@ -2383,6 +2425,8 @@ def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(req
         "threads": config.SHIELD_THREADS, "hwaccel": config.SHIELD_HWACCEL,
         "max_min": config.SHIELD_MAX_DURATION_MIN, "player_token_set": bool(config.SHIELD_PLAYER_TOKEN),
         "api_token_set": bool(config.SHIELD_API_TOKEN), "labels": SHIELD_LABELS,
+        "malware_on": malware.enabled(), "malware_version": malware.version() if malware.enabled() else "",
+        "malware_blocked": get_setting(db, "malware_blocked"), "malware_last": get_setting(db, "malware_last"),
         "obs": _obs_status(db), "link_playback": queues.link_playback_allowed(db),
     })
 

@@ -28,6 +28,14 @@
   <p>Current job: {% if running %}#{{ running.id }} (submission {{ running.submission_id }}) {{ labels[running.status][1] }} {{ (running.progress*100)|round|int }}%{% else %}none{% endif %}</p>
   <p>Pending jobs: {{ pending|length }}{% for j in pending[:8] %}<br><small>#{{ j.id }} submission {{ j.submission_id }}</small>{% endfor %}</p>
 </div>
+<div class="card"><h3>Malware scan</h3>
+  {% if not malware_on %}<p><strong>OFF</strong>: uploaded files are not checked for malware.</p>
+  <p><small>It needs the ClamAV service from the compose files (<code>CLAMAV_HOST</code>), and <code>MALWARE_SCAN</code> not set to 0.</small></p>
+  {% elif malware_version %}<p><strong>ON</strong> · <small>{{ malware_version }}</small></p>
+  {% else %}<p class="error"><strong>NOT ANSWERING</strong>: new files can't be played until the scanner is back. Files already checked are not affected.</p>{% endif %}
+  <p>Files blocked: <strong>{{ malware_blocked }}</strong>{% if malware_last %} <small>(last {{ malware_last }})</small>{% endif %}</p>
+  <p><small>Infected uploads are refused before a submission or payment is made. An infected file fetched from a link is deleted and its song rejected. ClamAV finds known malware; links to other sites are not scanned.</small></p>
+</div>
 <div class="card"><h3>Manually-vetted links</h3>
   <p><strong>{{ 'ALLOWED' if link_playback else 'NOT allowed' }}</strong>: link submissions (YouTube and similar) {{ 'can be started by the operator, and Play opens them in a new tab.' if link_playback else 'can never be started, so they stay in the queue.' }}</p>
   <p><small>ChaosShield cannot screen a link: it never sees the video frames. When this is allowed, a link that a moderator has reviewed and approved is played in a browser tab <strong>outside ChaosShield</strong>, which the operator's OBS window capture shows. The moderator's review and the flashing-lights warning are the only protection for those songs, and Kill Video does not cover that tab. Uploaded files still go through screening either way.</small></p>

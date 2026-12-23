@@ -94,7 +94,9 @@ def _priority(db: Session, sub: Submission | None) -> int:
 
 
 def claim_next(db: Session) -> Screening | None:
-    jobs = list(db.scalars(select(Screening).where(Screening.status == scan.PENDING)))
+    from .. import malware
+    jobs = [j for j in db.scalars(select(Screening).where(Screening.status == scan.PENDING))
+            if (sub := db.get(Submission, j.submission_id)) is None or not malware.waiting_reason(sub)]   # never decode it before that
     if not jobs:
         return None
     for j in jobs:

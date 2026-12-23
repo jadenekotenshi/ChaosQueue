@@ -10,7 +10,8 @@
     {% if s.carried_from %}<span class="badge carried" title="Held over from an earlier show">↪ carried over</span>{% endif %}
     <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
     <small>#{{ s.id }} · submitted {{ stamp(s.created_at) }} from {{ s.submitter_name }}{% if s.submitter_email %} &lt;{{ s.submitter_email }}&gt;{% endif %}</small>
-    {% if s.youtube_username %}<span class="ytname" title="YouTube username">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% else %}<small>(no YouTube username)</small>{% endif %}<br>
+    {% if s.youtube_username %}<span class="ytname" title="YouTube username">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% else %}<small>(no YouTube username)</small>{% endif %}
+    {% if profile.get(s.user_id) %}<small class="proflinks">· Their links: {% for t, url in profile[s.user_id] %}<a href="{{ url }}" title="{{ url }}" target="_blank" rel="noopener noreferrer nofollow">{{ t }}</a>{{ ' · ' if not loop.last }}{% endfor %}</small>{% endif %}<br>
     {% set sh = shield[s.id] %}
     {% if s.source_type == 'link' %}{% if s.url.startswith(('http://', 'https://')) %}<a class="extlink" href="{{ s.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ s.url }}</a>{% else %}<code class="inert">{{ s.url }}</code>{% endif %} <small>(opens in a new tab; this link isn't screened by ChaosShield and may contain flashing video)</small>
       {% if s.fetch_status %}<small class="linkcheck">· <strong>Link check:</strong> {{ fetch_label(s.fetch_status) }}{% if s.fetch_note %} ({{ s.fetch_note }}){% endif %}</small>{% endif %}
