@@ -117,7 +117,7 @@ def test_lite_view_shows_the_submitters_links_as_text(c, guest):
     assert "Rude words" not in page and 'href="https://' not in page and "by a guest" not in page
     assert "suno.com" not in c.get("/operator/lite?info=0").text
     s = d.SessionLocal(); s.get(d.User, uid).links_json = ""; s.commit(); s.close()
-    assert "hasn&#39;t added any" in (p := c.get("/operator/lite").text) or "hasn't added any" in p
+    page = c.get("/operator/lite").text; assert "Now playing" in page and "litelinks" not in page          # an account without links: blank
     s = d.SessionLocal(); s.get(d.Submission, sid).user_id = 0; s.commit(); s.close()
     page = c.get("/operator/lite").text; assert "Submitted by a guest" in page and "Find the submitter" not in page
     assert "guest" not in c.get("/operator/lite?info=0").text

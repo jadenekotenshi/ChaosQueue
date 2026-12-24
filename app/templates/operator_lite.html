@@ -31,8 +31,7 @@
     <button class="imgbtn" title="Finish the current song and start the next"><img src="/static/img/next_track.png" alt="Next track"></button><small class="cap">Next</small></form>
 </div>
 {% if waiting %}<p class="litenow">Ready: press Next to start the show.</p>{% elif info %}<p class="litenow">{% if ended %}The show has ended.{% elif now %}Now playing: <strong>{{ now.title or 'Untitled' }}</strong>{% if now.artist %} — {{ now.artist }}{% endif %}{% else %}Nothing playing.{% endif %}{% if now and now.warning %} <span class="badge warn">⚠ Flashing lights</span>{% endif %}</p>
-{% if now and not ended %}<div class="litelinks">{% if guest %}<p>Submitted by a guest, so there are no social media links.</p>
-{% elif not links %}<p>The submitter hasn't added any social media links.</p>
+{% if now and not ended and (guest or links) %}<div class="litelinks">{% if guest %}<p>Submitted by a guest, so there are no social media links.</p>
 {% else %}<p>Find the submitter online:</p>
 <ul>{% for site, address in links %}<li>{% if site %}<strong>{{ site }}</strong> {% endif %}{{ address }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}{% endif %}
 </main>

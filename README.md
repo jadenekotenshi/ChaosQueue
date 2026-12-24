@@ -185,7 +185,7 @@ changed by the submitter afterwards. Songs submitted before this feature have no
 
 ## Operator lite view (for a browser window shown on stream)
 `/operator/lite` is a stripped-down operator page with only **Previous / Play / Next**, one line saying what is on
-air, and the submitter's social media links (or a line saying the song came from a guest, or that there are none).
+air, and the submitter's social media links (or a line saying the song came from a guest; nothing if the account has no links).
 `?info=0` hides everything but the buttons. The links are plain text for viewers to read; clicking them does nothing, and
 the label typed for an "other" link is left out because nobody has approved it. The page has no names, emails, notes,
 YouTube usernames or song links, no navigation and no account name, so it is safe to capture. Play goes through a redirect, so the link's address is never in the page.
