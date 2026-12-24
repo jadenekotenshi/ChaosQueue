@@ -113,8 +113,8 @@ async def lifespan(app: FastAPI):
         log.warning(w)
     worker = _start_worker()
     local = urlparse(config.BASE_URL).hostname in ("localhost", "127.0.0.1", "::1")
-    if config.PAYMENT_MODE not in ("mock", "stripe", "off"):
-        raise RuntimeError("PAYMENT_MODE must be 'mock', 'stripe' or 'off' (free-only)")
+    if config.PAYMENT_MODE not in ("mock", "stripe", "paypal", "off"):
+        raise RuntimeError("PAYMENT_MODE must be 'mock', 'stripe', 'paypal' (PayPal only) or 'off' (free-only)")
     if config.PAYMENT_MODE == "off":
         log.info("Free-only mode (PAYMENT_MODE=off): Skip and Priority Skip are not offered.")
     if config.PAYMENT_MODE == "mock" and not local and config.ALLOW_MOCK_PAYMENTS:
@@ -605,7 +605,7 @@ def privacy(request: Request):
     """What the site collects and how to have it deleted (Google and Facebook ask for this page; #delete is the
     data deletion instructions). Keep it in step with what the app really does."""
     return templates.TemplateResponse(request, "privacy.html", {
-        "updated": PRIVACY_UPDATED, "pay_methods": payments.methods(), "contact_email": config.PRIVACY_CONTACT or notify.from_address(),
+        "updated": PRIVACY_UPDATED, "pay_methods": payments.methods(), "paypal_only": config.PAYMENT_MODE == "paypal", "contact_email": config.PRIVACY_CONTACT or notify.from_address(),
         "login_months": accounts.LOG_KEEP_DAYS // 30, "audit_months": audit.KEEP_DAYS // 30})
 
 
@@ -948,7 +948,7 @@ def mock_pay(sub_id: int, request: Request, db: Session = Depends(get_db)):
 
 @app.post("/stripe/webhook")
 async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
-    if config.PAYMENT_MODE != "stripe":
+    if not payments.stripe_webhook_on():
         raise HTTPException(404)
     payload = await request.body()
     try:

@@ -1,4 +1,5 @@
-"""PayPal payments (Orders v2, redirect flow). Used next to Stripe when PAYPAL_CLIENT_ID and _SECRET are set.
+"""PayPal payments (Orders v2, redirect flow). Used next to Stripe when PAYPAL_CLIENT_ID and _SECRET are set,
+or instead of it with PAYMENT_MODE=paypal.
 
 1. `create_order` makes an order for the exact price and gives the PayPal page to send the submitter to.
 2. The submitter approves it there. No money has moved yet.
@@ -34,7 +35,7 @@ class PayPalError(RuntimeError):
 
 
 def enabled() -> bool:
-    return config.PAYMENT_MODE == "stripe" and bool(config.PAYPAL_CLIENT_ID and config.PAYPAL_CLIENT_SECRET)
+    return config.PAYMENT_MODE in ("stripe", "paypal") and bool(config.PAYPAL_CLIENT_ID and config.PAYPAL_CLIENT_SECRET)
 
 
 def sandbox() -> bool:

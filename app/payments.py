@@ -9,7 +9,10 @@ def configure() -> None:
     if config.PAYMENT_MODE == "stripe":
         if not config.STRIPE_SECRET_KEY:
             raise RuntimeError("PAYMENT_MODE=stripe requires STRIPE_SECRET_KEY")
-        stripe.api_key = config.STRIPE_SECRET_KEY
+    if config.PAYMENT_MODE == "paypal" and not paypal.enabled():
+        raise RuntimeError("PAYMENT_MODE=paypal requires PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET")
+    if config.PAYMENT_MODE in ("stripe", "paypal"):       # PayPal only: still needed to refund earlier Stripe payments
+        stripe.api_key = config.STRIPE_SECRET_KEY or None
 
 
 METHOD_LABELS = {"card": "Card", "cashapp": "Cash App", "paypal": "PayPal"}
@@ -17,14 +20,17 @@ METHOD_LABELS = {"card": "Card", "cashapp": "Cash App", "paypal": "PayPal"}
 
 def methods() -> dict[str, str]:
     """The ways to pay on offer right now, in the order shown. Empty when there is nothing to choose (mock or off)."""
-    if config.PAYMENT_MODE != "stripe":
+    if config.PAYMENT_MODE not in ("stripe", "paypal"):
         return {}
-    on = {"card": True, "cashapp": config.STRIPE_CASHAPP and config.CURRENCY.lower() == "usd", "paypal": paypal.enabled()}
+    cards = config.PAYMENT_MODE == "stripe"
+    on = {"card": cards, "cashapp": cards and config.STRIPE_CASHAPP and config.CURRENCY.lower() == "usd", "paypal": paypal.enabled()}
     return {k: v for k, v in METHOD_LABELS.items() if on[k]}
 
 
 def places() -> str:
     """Where the money is, for staff pages."""
+    if config.PAYMENT_MODE == "paypal":
+        return "PayPal, and in Stripe for earlier payments" if config.STRIPE_SECRET_KEY else "PayPal"
     return "Stripe and PayPal" if paypal.enabled() else "Stripe"
 
 
@@ -42,9 +48,13 @@ def check_method(chosen: str) -> str:
 
 def checkout_sites() -> list[str]:
     """Every address the submit form may be redirected to (for the page's form-action policy)."""
-    if config.PAYMENT_MODE != "stripe":
-        return []
-    return ["https://checkout.stripe.com"] + ([paypal.site()] if paypal.enabled() else [])
+    return ((["https://checkout.stripe.com"] if config.PAYMENT_MODE == "stripe" else [])
+            + ([paypal.site()] if paypal.enabled() else []))
+
+
+def stripe_webhook_on() -> bool:
+    """Also in PayPal-only mode while the Stripe keys are still there: someone may have been paying as it was switched."""
+    return config.PAYMENT_MODE == "stripe" or (config.PAYMENT_MODE == "paypal" and bool(config.STRIPE_WEBHOOK_SECRET))
 
 
 def start_checkout(sub: Submission) -> str:
@@ -98,4 +108,6 @@ def refund(sub: Submission) -> None:
         return
     if not sub.stripe_payment_intent:
         raise RuntimeError("No payment intent recorded for this submission")
+    if not config.STRIPE_SECRET_KEY:
+        raise RuntimeError("This was paid through Stripe, and the Stripe key is no longer set. Refund it in the Stripe dashboard.")
     stripe.Refund.create(payment_intent=sub.stripe_payment_intent)

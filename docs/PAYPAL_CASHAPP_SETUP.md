@@ -1,6 +1,7 @@
 # Adding Cash App and PayPal
 
-Both work next to Stripe, so set Stripe up first ([STRIPE_SETUP.md](STRIPE_SETUP.md)) and keep `PAYMENT_MODE=stripe`.
+Both work next to Stripe, so set Stripe up first ([STRIPE_SETUP.md](STRIPE_SETUP.md)) and keep `PAYMENT_MODE=stripe`
+(or see "PayPal only" below).
 They are independent: turn on either one, or both. Once there is more than one way to pay, the submit form shows a
 **Pay with** choice when someone picks Skip or Priority Skip.
 
@@ -43,6 +44,16 @@ queue is closed to the public, or on another copy of the site, and switch to `li
 Buy a Skip with a sandbox *personal* account: you should land back on your submission page showing the payment received.
 Reject the song and press **Refund**; the refund should show in the sandbox business account. Then press *Cancel* on
 PayPal's page for another song: it must stay unpaid and take no slot. Repeat once with a real, small live payment.
+
+## PayPal only, without Stripe
+Set `PAYMENT_MODE=paypal` (with the two PayPal keys) and recreate the app. Card and Cash App disappear from the submit
+form and every skip is paid through PayPal. Buyers without a PayPal account may still be able to pay by card on
+PayPal's own page; that depends on your PayPal account settings and the buyer's country.
+
+**Leave the Stripe keys in `.env`** after switching: the Refund button needs them for songs paid through Stripe
+earlier, and someone who was paying at that moment still gets marked as paid. Remove them once nothing paid through
+Stripe is left to refund; after that, refund in the Stripe dashboard. The app will not start in this mode without the
+PayPal keys. To go back, set `PAYMENT_MODE=stripe`.
 
 ## Recreating the app
 A plain restart does not re-read `.env`:

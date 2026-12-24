@@ -53,6 +53,8 @@
     {% endfor %}
     <p><small>Only used for Skip and Priority Skip. You'll go to {{ 'Stripe or PayPal' if 'paypal' in pay_methods else 'Stripe' }} to pay, then come back here.</small></p>
   </fieldset>
+  {% elif 'paypal' in pay_methods %}
+  <p class="paywith"><small>Skip and Priority Skip are paid with PayPal. You'll go to PayPal to pay, then come back here.</small></p>
   {% endif %}
   <label class="agree"><input type="checkbox" name="agree" value="yes" required>
     <input type="hidden" name="terms_version" value="{{ terms.version }}">

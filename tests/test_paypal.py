@@ -232,3 +232,37 @@ def test_old_database_gets_the_columns_and_export_names_the_method(pp):
     d._migrate(d.engine)
     assert {"payment_method", "paypal_order_id", "paypal_capture_id"} <= {c["name"] for c in inspect(d.engine).get_columns("submissions")}
     assert last().payment_method == ""
+
+
+# ------------------------------------------------- PayPal only
+def test_paypal_only_hides_stripe_everywhere(pp, monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_MODE", "paypal")
+    monkeypatch.setattr(payments.stripe.checkout.Session, "create", staticmethod(lambda **kw: pytest.fail("must not go to Stripe")))
+    assert list(payments.methods()) == ["paypal"]                                          # STRIPE_CASHAPP is ignored too
+    page = client().get("/")
+    assert "pay_with" not in page.text and "paid with PayPal" in page.text and "Skip" in page.text
+    assert "form-action 'self' https://www.paypal.com;" in page.headers["content-security-policy"]
+    assert send(client(), pay_with="").headers["location"].startswith("https://www.paypal.com/") and last().payment_method == "paypal"
+    assert send(client(), pay_with="card").status_code == 400                              # an old open tab: asked again, not charged elsewhere
+    pp.approve("ORDER1"); hook(None, "ORDER1"); assert last().payment_status == "paid"
+    priv = client().get("/privacy").text
+    assert "handled by PayPal." in priv and "handled some earlier payments" in priv and "Cash App" not in priv
+
+
+def test_paypal_only_still_refunds_and_finishes_earlier_stripe_payments(pp, monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_MODE", "paypal"); calls = []
+    monkeypatch.setattr(payments.stripe.Refund, "create", lambda **kw: calls.append(kw))
+    old = d.Submission(payment_method="", stripe_payment_intent="pi_1", payment_status="paid")
+    payments.configure(); assert payments.stripe.api_key == "sk_test_x"
+    payments.refund(old); assert calls == [{"payment_intent": "pi_1"}] and not pp.refunds
+    raw = TestClient(main.app, base_url="http://localhost:8000")
+    assert raw.post("/stripe/webhook", content=b"{}").status_code == 400                   # still listening, still wants a signature
+    monkeypatch.setattr(config, "STRIPE_WEBHOOK_SECRET", ""); assert raw.post("/stripe/webhook", content=b"{}").status_code == 404
+    monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")
+    with pytest.raises(RuntimeError, match="Stripe dashboard"): payments.refund(old)
+    assert payments.places() == "PayPal"; payments.configure()                             # starts without any Stripe keys
+
+
+def test_paypal_only_needs_its_keys(pp, monkeypatch):
+    monkeypatch.setattr(config, "PAYMENT_MODE", "paypal"); monkeypatch.setattr(config, "PAYPAL_CLIENT_SECRET", "")
+    with pytest.raises(RuntimeError, match="PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET"): payments.configure()

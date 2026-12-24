@@ -83,7 +83,7 @@ ADMIN_ALLOWED_NETS = [n.strip() for n in os.environ.get("ADMIN_ALLOWED_NETS", ""
 EXTRA_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("EXTRA_ORIGINS", "").split(",") if o.strip()]
 SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
-# "stripe" for real payments, "mock" for a fake pay page (development only), "off" for FREE-ONLY: Skip and
+# "stripe" for real payments (cards, plus PayPal if its keys are set), "paypal" for PayPal ONLY, "mock" for a fake pay page (development only), "off" for FREE-ONLY: Skip and
 # Priority Skip are not offered and no payment keys are needed.
 PAYMENT_MODE = os.environ.get("PAYMENT_MODE", "mock")
 # Fake payments are normally refused unless BASE_URL is localhost. This explicit opt-in allows them on a
@@ -94,7 +94,7 @@ STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 # Cash App Pay goes through the same Stripe account (US businesses, USD only). Turn it on in Stripe's payment method
 # settings first; this adds the "Cash App" choice to the submit form.
 STRIPE_CASHAPP = os.environ.get("STRIPE_CASHAPP", "0") == "1"
-# PayPal is offered next to Stripe when both of these are set (PAYMENT_MODE must be stripe).
+# PayPal is offered next to Stripe when both of these are set, or on its own with PAYMENT_MODE=paypal.
 PAYPAL_CLIENT_ID = os.environ.get("PAYPAL_CLIENT_ID", "").strip()
 PAYPAL_CLIENT_SECRET = os.environ.get("PAYPAL_CLIENT_SECRET", "").strip()
 PAYPAL_ENV = os.environ.get("PAYPAL_ENV", "live").strip().lower()       # live | sandbox (pretend money)
