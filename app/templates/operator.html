@@ -82,7 +82,7 @@
   <h2>Show ended — paid options used</h2>
   <p><strong>{{ totals.skips }}</strong> Skip{{ '' if totals.skips == 1 else 's' }} &nbsp;·&nbsp;
      <strong>{{ totals.supers }}</strong> Super Skip{{ '' if totals.supers == 1 else 's' }}</p>
-  <small>Counts payments taken and not refunded in this show. Dollar amounts are in Stripe.</small>
+  <small>Counts payments taken and not refunded in this show. Dollar amounts are in {{ pay_places() }}.</small>
 </section>
 {% endif %}
 {% if autostart_hold and not now and upnext %}<div class="notice" role="status"><strong>Ready when you are.</strong> Songs carried over from an earlier show are waiting. Press Next track, or click a song, to start the show.</div>{% endif %}

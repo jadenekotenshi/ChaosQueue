@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, queues, shows, logmask
+from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, paypal, queues, shows, logmask
 from . import terms as terms_mod
 from . import erase, malware, profile_links, social, tunnel
 from . import youtube
@@ -63,6 +63,7 @@ def asset(name: str) -> str:
 templates.env.globals["asset"] = asset
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 templates.env.globals["fetch_label"] = linkfetch.label
+templates.env.globals["pay_places"] = payments.places
 
 
 def stamp(dt):
@@ -108,7 +109,7 @@ async def lifespan(app: FastAPI):
         shield_jobs.ensure_current(_db)
     finally:
         _db.close()
-    for w in social.startup_warnings():
+    for w in social.startup_warnings() + paypal.startup_warnings():
         log.warning(w)
     worker = _start_worker()
     local = urlparse(config.BASE_URL).hostname in ("localhost", "127.0.0.1", "::1")
@@ -227,9 +228,9 @@ def client_ip(request: Request) -> str:
 
 
 def content_security_policy() -> str:
-    """The submit form POSTs to us and we redirect to Stripe Checkout, which browsers treat as a form submission to
-    another origin, so form-action must name it (only in Stripe mode, and only that one host)."""
-    form_action = "'self' https://checkout.stripe.com" if config.PAYMENT_MODE == "stripe" else "'self'"
+    """The submit form POSTs to us and we redirect to Stripe or PayPal, which browsers treat as a form submission to
+    another origin, so form-action must name them (only when they are on, and only those exact hosts)."""
+    form_action = " ".join(["'self'", *payments.checkout_sites()])
     return ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
             f"media-src 'self'; connect-src 'self'; form-action {form_action}; "
             "base-uri 'none'; frame-ancestors 'none'")
@@ -312,7 +313,7 @@ async def security(request: Request, call_next):
         return _notice_page(request, "Please use the secure address",
                             "This page was opened with plain http://, which can't be used to send a form. Please open "
                             "the secure address below and try again.", 400, (config.BASE_URL + "/", "Open the secure page"))
-    if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/shield/kill", "/auth/apple/callback")
+    if (request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/stripe/webhook", "/paypal/webhook", "/shield/kill", "/auth/apple/callback")
             and not request.url.path.startswith(("/deck/", "/tunnel/"))):   # bearer-token only: no cookies, so no CSRF
         # CSRF defence in depth (cookies are also SameSite=Lax): require same-origin Origin
         origin = request.headers.get("origin")
@@ -521,9 +522,11 @@ async def save_upload(upload: UploadFile, db: Session) -> tuple[str, str, bool]:
     return stored, (upload.filename or stored)[:255], clean
 
 
-def mark_paid(db: Session, sub: Submission, payment_intent: str = "") -> None:
+def mark_paid(db: Session, sub: Submission, payment_intent: str = "", paypal_capture: str = "") -> None:
     if sub.payment_status == "pending":
         sub.payment_status = "paid"
+        if paypal_capture:
+            sub.paypal_capture_id = paypal_capture
         if payment_intent:
             sub.stripe_payment_intent = payment_intent
         db.commit()
@@ -578,6 +581,7 @@ def _submit_page(request, db, error=None, form=None, status=200):
     return templates.TemplateResponse(
         request, "submit.html",
         {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": queues.available_tiers(db),
+         "pay_methods": payments.methods(),
          "acct": acct, "can_register": config.ALLOW_REGISTRATION, "email_on": notify.enabled(), **_terms_ctx(db)},
         status_code=status)
 
@@ -593,7 +597,7 @@ def terms(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "terms.html", {"t": t, "body": terms_mod.render_page(t.page, config.SHOW_NAME)})
 
 
-PRIVACY_UPDATED = "December 23, 2026"          # change this whenever privacy.html changes
+PRIVACY_UPDATED = "December 24, 2026"          # change this whenever privacy.html changes
 
 
 @app.get("/privacy")
@@ -601,11 +605,11 @@ def privacy(request: Request):
     """What the site collects and how to have it deleted (Google and Facebook ask for this page; #delete is the
     data deletion instructions). Keep it in step with what the app really does."""
     return templates.TemplateResponse(request, "privacy.html", {
-        "updated": PRIVACY_UPDATED, "contact_email": config.PRIVACY_CONTACT or notify.from_address(),
+        "updated": PRIVACY_UPDATED, "pay_methods": payments.methods(), "contact_email": config.PRIVACY_CONTACT or notify.from_address(),
         "login_months": accounts.LOG_KEEP_DAYS // 30, "audit_months": audit.KEEP_DAYS // 30})
 
 
-REFUSAL_CODES = (("malware", "malware"), ("closed right now", "closed"), ("queue option", "bad_tier"), ("not available yet", "tier_unavailable"),
+REFUSAL_CODES = (("malware", "malware"), ("closed right now", "closed"), ("queue option", "bad_tier"), ("how to pay", "pay_method"), ("not available yet", "tier_unavailable"),
                  ("free queue is full", "free_full"), ("queue is full right now", "queue_full"),
                  ("free submissions are paused", "free_paused"), ("email address is required", "email_required"),
                  ("enter your name", "name_missing"), ("youtube", "youtube_name"), ("already have", "person_limit"),
@@ -633,12 +637,13 @@ async def submit(
     source_type: str = Form(...),
     url: str = Form(""),
     tier: str = Form("free"),
+    pay_with: str = Form(""),
     agree: str = Form(""),
     terms_version: str = Form(""),
     audio: UploadFile | None = File(None),
 ):
     form = dict(name=name, email=email, youtube_username=youtube_username, title=title, artist=artist, note=note,
-                source_type=source_type, url=url, tier=tier)
+                source_type=source_type, url=url, tier=tier, pay_with=pay_with)
     acct = optional_user(request, db)
     too_soon = throttle_submission(request)
     if too_soon:
@@ -664,6 +669,7 @@ async def submit(
             raise ValueError("Free submissions are paused right now. Paid options are still open.")
         if tier != "free" and not email.strip():
             raise ValueError("An email address is required for paid options (for your receipt).")
+        method = payments.check_method(pay_with) if tier != "free" else ""
         if not name.strip():
             raise ValueError("Please enter your name.")
         yt = youtube.clean(youtube_username)
@@ -701,6 +707,7 @@ async def submit(
         tier=tier,
         price_cents=price,
         payment_status="pending" if price else "none",
+        payment_method=method if price else "",
         terms_accepted_at=utcnow(),
         terms_version=agreed,
         show_id=shows.current_id(db),
@@ -710,13 +717,15 @@ async def submit(
     redirect = f"/s/{sub.edit_token}"
     if price:
         try:
-            redirect = payments.start_checkout(sub)
+            redirect = await run_in_threadpool(payments.start_checkout, sub)
         except Exception:
             log.exception("Could not start checkout")
             db.rollback()
             remove_file(stored)
             return _submit_page(
                 request, db,
+                f"{payments.METHOD_LABELS[method]} payment is unavailable right now. Please try again, or choose another way to pay."
+                if len(payments.methods()) > 1 else
                 "Payment is unavailable right now. Please try again, or pick the free option.",
                 form, 502)
     db.commit()
@@ -957,6 +966,56 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
                     and obj.get("amount_total") == sub.price_cents
                     and obj.get("currency") == config.CURRENCY):
                 mark_paid(db, sub, obj.get("payment_intent") or "")
+    return {"ok": True}
+
+
+def _settle_paypal(db: Session, sub: Submission) -> str:
+    """Finish an approved PayPal payment. Returns paid | declined | waiting; raises PayPalError if PayPal is unreachable."""
+    if sub.payment_status != "pending":
+        return "paid"
+    result, capture = paypal.settle(sub)
+    if result == "paid":
+        db.refresh(sub)                       # the webhook may have got here at the same moment
+        mark_paid(db, sub, paypal_capture=capture)
+    return result
+
+
+@app.get("/s/{token}/paypal")
+def paypal_return(token: str, db: Session = Depends(get_db)):
+    """PayPal sends the submitter back here after they approve. The order looked up is the one stored on the
+    submission, never the one named in the address."""
+    sub = get_by_token(db, token)
+    if sub.payment_method == "paypal" and sub.payment_status == "pending":
+        try:
+            if _settle_paypal(db, sub) == "declined":     # their card or bank said no: PayPal lets them pick another
+                return RedirectResponse(paypal.approval_url(sub.paypal_order_id), status_code=303)
+        except paypal.PayPalError as e:                   # the webhook tries again
+            log.warning("PayPal payment for submission #%s not finished yet: %s", sub.id, e)
+    return RedirectResponse(f"/s/{sub.edit_token}?paid=1", status_code=303)
+
+
+@app.post("/paypal/webhook")
+async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
+    """Only a prompt to go and look (see paypal.py), so there is no signature to check: PayPal's API is what is believed."""
+    if not paypal.enabled():
+        raise HTTPException(404)
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 256 * 1024:
+            raise HTTPException(413)
+    try:
+        event = json.loads(body)
+    except ValueError:
+        raise HTTPException(400, "Bad request")
+    order_id = paypal.webhook_order_id(event) if isinstance(event, dict) else ""
+    sub = db.scalars(select(Submission).where(Submission.paypal_order_id == order_id)).first() if order_id else None
+    if sub is not None and sub.payment_status == "pending":
+        try:
+            await run_in_threadpool(_settle_paypal, db, sub)
+        except paypal.PayPalError as e:
+            log.warning("PayPal payment for submission #%s not finished yet: %s", sub.id, e)
+            raise HTTPException(503, "Try again later")   # PayPal sends it again
     return {"ok": True}
 
 

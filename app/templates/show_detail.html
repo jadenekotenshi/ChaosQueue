@@ -3,7 +3,7 @@
 {% block body %}
 <h1>{{ sh.name }}{% if current %} <small>(current show)</small>{% else %} <small>(saved)</small>{% endif %}</h1>
 <p><small>Started {{ sh.created_at.strftime('%Y-%m-%d %H:%M') }} UTC{% if sh.ended_at %}, ended {{ sh.ended_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}.</small></p>
-<p><strong>{{ totals.skips }}</strong> Skip{{ '' if totals.skips == 1 else 's' }} · <strong>{{ totals.supers }}</strong> Super Skip{{ '' if totals.supers == 1 else 's' }} paid in this show <small>(not refunded; dollar amounts are in Stripe)</small></p>
+<p><strong>{{ totals.skips }}</strong> Skip{{ '' if totals.skips == 1 else 's' }} · <strong>{{ totals.supers }}</strong> Super Skip{{ '' if totals.supers == 1 else 's' }} paid in this show <small>(not refunded; dollar amounts are in {{ pay_places() }})</small></p>
 {% if msg %}<p class="notice" role="status">{{ msg }}</p>{% endif %}{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if not current %}<form method="post" action="/admin/shows/{{ sh.id }}/recall" data-confirm="Recall this show? The current show is saved and this one becomes current."><button class="txt">Recall this show</button></form>{% endif %}
 <table class="t">

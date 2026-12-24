@@ -4,11 +4,12 @@ import io
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import payments
 from .db import Show, Submission
 
 HEADERS = [
     "Show", "ID", "Submitted (UTC)", "Name", "Email", "YouTube username", "First-time submitter", "Title", "Artist", "Note",
-    "Type", "Link / File", "Tier", "Price", "Payment", "Status",
+    "Type", "Link / File", "Tier", "Price", "Payment", "Paid with", "Status",
     "Moderator note", "Flashing warning", "Warning note", "Edits", "Terms accepted (UTC)", "Terms version",
     "Approved (UTC)", "Started (UTC)", "Played (UTC)", "Carried over from show", "Moved to paid queue by", "Edited by admin",
 ]
@@ -27,7 +28,8 @@ def _rows(db: Session, show_id: int | None = None) -> list[list]:
             s.created_at.strftime("%Y-%m-%d %H:%M:%S"),
             s.submitter_name, s.submitter_email, s.youtube_username, "YES" if s.first_time else "", s.title, s.artist, s.note,
             s.source_type, s.source, s.tier_label,
-            f"{s.price_cents / 100:.2f}", s.payment_status, s.status,
+            f"{s.price_cents / 100:.2f}", s.payment_status,
+            payments.METHOD_LABELS.get(s.payment_method, "") if s.payment_status in ("paid", "refunded") else "", s.status,
             s.moderator_note, "YES" if s.warning else "", s.warning_note, s.edit_count,
             s.terms_accepted_at.strftime("%Y-%m-%d %H:%M:%S") if s.terms_accepted_at else "",
             s.terms_version,

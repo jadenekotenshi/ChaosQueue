@@ -79,7 +79,7 @@ only the moderators' and operators' emails. That protects the staff consoles the
 `register`, `my`, `verify`, `account` or `home` behind Access: ordinary submitters create accounts and sign in there
 (they have no access to any console, which the app enforces on every staff route). Leave `/`, `/submit`, `/s/*`,
 `/queue`, `/login`, `/register`, `/my*`, `/verify/*`, `/account/*`, `/overlay*`, `/queueoverlay`, `/nowoverlay`,
-`/alertoverlay` and **`/stripe/webhook` public** (Stripe cannot log in to Access).
+`/alertoverlay` and **`/stripe/webhook` and `/paypal/webhook` public** (Stripe and PayPal cannot log in to Access).
 
 **c) Add a rate-limit rule** on `/submit`, `/login` and `/register` (WAF -> Rate limiting rules) as a second layer;
 the app already limits these per visitor IP, using the real visitor IP from `CF-Connecting-IP`.

@@ -45,6 +45,15 @@
     {% endfor %}
     </div>
   </fieldset>
+  {% if pay_methods|length > 1 %}
+  <fieldset class="paywith">
+    <legend>Pay with</legend>
+    {% for key, label in pay_methods.items() %}
+    <label class="payopt"><input type="radio" name="pay_with" value="{{ key }}" {{ 'checked' if (form.pay_with if form.pay_with in pay_methods else 'card') == key }}> {{ label }}</label>
+    {% endfor %}
+    <p><small>Only used for Skip and Priority Skip. You'll go to {{ 'Stripe or PayPal' if 'paypal' in pay_methods else 'Stripe' }} to pay, then come back here.</small></p>
+  </fieldset>
+  {% endif %}
   <label class="agree"><input type="checkbox" name="agree" value="yes" required>
     <input type="hidden" name="terms_version" value="{{ terms.version }}">
     <span>{{ terms_checkbox }}</span></label>

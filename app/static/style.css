@@ -239,3 +239,8 @@ main:has(.cols.two){max-width:1500px}
 .profilelinks form{display:flex;flex-direction:column;gap:.7rem}.profilelinks input{width:100%;box-sizing:border-box}
 .profilelinks fieldset{display:flex;flex-direction:column;gap:.5rem;border-radius:8px}.profilelinks [aria-invalid]{border-color:#ff6b6b}
 .proflinks{overflow-wrap:anywhere}
+
+/* ways to pay: only when a paid queue is chosen (still shown in browsers without :has, where it is simply ignored) */
+.paywith .payopt{display:inline-flex;flex-direction:row;align-items:center;gap:.4rem;margin:.2rem 1.2rem .2rem 0;min-height:44px;cursor:pointer}
+.paywith .payopt input{width:auto;margin:0}
+form:has(input[name=tier][value=free]:checked) .paywith{display:none}

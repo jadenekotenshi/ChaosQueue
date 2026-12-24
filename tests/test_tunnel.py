@@ -46,7 +46,7 @@ def test_the_button_and_its_confirmation_dialog_are_on_the_administrator_page(c)
     assert '<dialog id="pubdialog"' in page and 'name="confirm" value="yes"' in page
     assert page.index('id="pubcancel"') < page.index('class="danger"')            # Cancel comes first and has the focus
     assert "autofocus" in page.split('id="pubcancel"')[1].split(">")[0]
-    assert "Stripe keeps the payment" in page and "one click, with no confirmation" in page
+    assert "tells us again later, so it is not lost" in page and "one click, with no confirmation" in page
     js = c.get("/static/admin.js").text
     assert "pubshut" in js and "showModal" in js and "dialog[open]" in js         # no reload under an open confirmation
 

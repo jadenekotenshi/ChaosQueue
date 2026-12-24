@@ -3,7 +3,7 @@
 Music submission queue: submit (link or audio file) → moderation → free / paid queue. Paid options: Skip ($7) and Super Skip ($15, front of paid queue). Export to CSV / XLSX / ODS from `/admin`.
 
 **Play order:** Super Skips (oldest first) → Skips (oldest first) → Free (oldest first).
-Payment is taken at submission; moderators can only approve paid items once payment is confirmed. Refused paid items stay in the **Refused and removed** list (administrators) with a one-click Stripe refund.
+Payment is taken at submission; moderators can only approve paid items once payment is confirmed. Refused paid items stay in the **Refused and removed** list (administrators) with a one-click refund. Cards and Cash App go through Stripe, PayPal goes straight to PayPal; see [PAYPAL_CASHAPP_SETUP.md](docs/PAYPAL_CASHAPP_SETUP.md).
 
 ## Local (Docker)
     cp .env.example .env   # set SECRET_KEY and ADMIN_PASSWORD

@@ -20,6 +20,7 @@ MASK = "***"
 SECRET_PARAMS = (
     "key", "g", "token", "access_token", "refresh_token", "id_token", "secret", "client_secret",
     "password", "passwd", "pwd", "sig", "signature", "auth", "apikey", "api_key", "session", "sid",
+    "payerid",                            # PayPal adds the payer's account number on the way back
     "code", "state",                      # the answer from Google, Apple or Facebook
 )
 _QUERY = re.compile(r"([?&;](?:" + "|".join(SECRET_PARAMS) + r")=)[^&;\s\"'#]*", re.IGNORECASE)

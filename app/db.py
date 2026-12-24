@@ -45,6 +45,9 @@ class Submission(Base):
     payment_status: Mapped[str] = mapped_column(String(10), default="none")
     stripe_session_id: Mapped[str] = mapped_column(String(200), default="")
     stripe_payment_intent: Mapped[str] = mapped_column(String(200), default="")
+    payment_method: Mapped[str] = mapped_column(String(10), default="")     # card | cashapp | paypal ("" = before there was a choice: Stripe)
+    paypal_order_id: Mapped[str] = mapped_column(String(64), default="")
+    paypal_capture_id: Mapped[str] = mapped_column(String(64), default="")
 
     # pending (moderation) | needs_edit (sent back to submitter) | approved
     # | playing | played | rejected | removed | held (set aside for a future show)
@@ -245,6 +248,7 @@ _NEW_COLUMNS = {
     "user_id": "INTEGER DEFAULT 0",
     "admin_edited_by": "VARCHAR(80) DEFAULT ''", "erased_at": "DATETIME",
     "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
+    "payment_method": "VARCHAR(10) DEFAULT ''", "paypal_order_id": "VARCHAR(64) DEFAULT ''", "paypal_capture_id": "VARCHAR(64) DEFAULT ''",
     "malware_checked": "VARCHAR(100) DEFAULT ''", "malware_status": "VARCHAR(10) DEFAULT ''",
 }
 

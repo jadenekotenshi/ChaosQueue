@@ -31,7 +31,7 @@
   {% endif %}
   {% if user and songs|selectattr('problem')|list %}<p class="error">This account can't be erased yet: deal with the songs marked "no" first.</p>{% endif %}
   <p><strong>Erased for each song:</strong> name, email, YouTube username, title, artist, notes, link, and the uploaded file. Songs still waiting are taken out of the queue. <strong>Kept:</strong> the song's number, show, dates, tier, amount paid and Stripe reference.</p>
-  <p><small>Not covered: older database backups, spreadsheets you exported, emails, Stripe's own records and published recordings.</small></p>
+  <p><small>Not covered: older database backups, spreadsheets you exported, emails, Stripe's and PayPal's own records and published recordings.</small></p>
   <label>This can't be undone. Type ERASE to confirm <input name="confirm" required maxlength="20" autocomplete="off"></label>
   <button class="txt danger">Erase permanently</button>
 </form>
