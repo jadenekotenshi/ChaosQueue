@@ -174,6 +174,16 @@ def dump(values: dict[str, str]) -> str:
     return json.dumps(values, ensure_ascii=False) if values else ""
 
 
+def on_stream(user) -> list[tuple[str, str]]:
+    """[(site, address)] for the lite view, which viewers see: plain text to read, not to click. The label a person typed
+    for an "other" link is left out, because nobody has approved it."""
+    data = load(user)
+    def plain(url: str) -> str:
+        return re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+    return ([(site.label, plain(data[key])) for key, site in SITES.items() if data.get(key)]
+            + [("", plain(data[key])) for key in OTHERS if data.get(key)])
+
+
 def shown(user) -> list[tuple[str, str]]:
     """[(text, address)] for staff pages. An "other" link always shows its site's name, so its label can't mislead."""
     data, out = load(user), []

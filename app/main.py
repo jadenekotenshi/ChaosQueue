@@ -1722,12 +1722,14 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
 def operator_lite(request: Request, msg: str = "", info: str = "1", db: Session = Depends(get_db),
                   me=Depends(require_operator)):
     """Previous / Play / Next only, for a browser window that is shown on stream. It carries nothing sensitive:
-    no names, emails, notes, usernames or links (Play goes through a redirect, the address is never in the page),
-    no navigation and no account name. Same login, role and local-network rules as the operator console."""
+    no names, emails, notes, usernames or song links (Play goes through a redirect, the address is never in the page),
+    no navigation and no account name. The submitter's own social media links are shown as text, on purpose. Same login, role and local-network rules as the operator console."""
     queues.ensure_playing(db)
     now = queues.now_playing(db)
     upnext = (queues.upcoming(db) or [None])[0]
+    owner = db.get(dbmod.User, now.user_id) if now and now.user_id else None
     resp = templates.TemplateResponse(request, "operator_lite.html", {
+        "guest": owner is None, "links": profile_links.on_stream(owner) if owner else [],
         "now": now, "upnext": upnext, "prev": queues.previous_song(db),
         "link_playback": queues.link_playback_allowed(db), "now_audio": _now_audio(db, now), "msg": msg[:200], "info": info != "0",
         "waiting": queues.autostart_held(db) and now is None and upnext is not None,

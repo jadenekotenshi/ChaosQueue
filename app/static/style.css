@@ -146,6 +146,15 @@ body.lite main{max-width:640px;margin:0 auto;padding:1rem;text-align:center}
 body.lite .transport{justify-content:center;gap:1.5rem}
 body.lite .transport .imgbtn img{height:96px}
 body.lite .litenow{margin:.6rem 0 0;font-size:1.1rem}
+body.lite .litelinks{margin:.5rem 0 0}
+body.lite .litelinks p{margin:0}
+body.lite .litelinks ul{list-style:none;margin:.2rem 0 0;padding:0}
+body.lite .litelinks li{overflow-wrap:anywhere}
+
+/* why an account is worth having (guests on the submit page) */
+.acctnote p{margin:.3rem 0}
+.acctnote ul{margin:.3rem 0 .6rem;padding-left:1.3rem}
+.acctnote a.btn{margin-right:.6rem}
 
 /* hold for a future show */
 .rowactions{display:flex;flex-direction:column;gap:.4rem;align-self:center;flex:none}

@@ -128,9 +128,9 @@ def test_email_headers_cannot_be_injected():
 
 def test_submit_page_offers_email_notices_only_when_email_works(c, mail, monkeypatch):
     g = TestClient(app, base_url="http://localhost:8000", client=("203.0.113.50", 50000))     # a guest, not the signed-in admin
-    assert "emailed if the moderators" in g.get("/").text
+    assert "get an email when that happens" in g.get("/").text
     monkeypatch.setattr(config, "SMTP_HOST", "")
-    assert "emailed if the moderators" not in g.get("/").text
+    assert "get an email when that happens" not in g.get("/").text
 
 
 # ------------------------------------------------------------------ per-username limit

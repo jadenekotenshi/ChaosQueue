@@ -28,7 +28,7 @@
 </section>
 
 <details class="card profilelinks" id="links"{% if link_errors %} open{% endif %}><summary><strong>Your social media links</strong>{% if links and not link_errors %} <small>({{ links.keys()|reject('in', ['other1_label', 'other2_label'])|list|length }} saved)</small>{% endif %}</summary>
-  <p><small>Optional. The people who run the show see these beside your songs. They are not shown on the public queue page.</small></p>
+  <p><small>Optional. The people who run the show see these beside your songs, and they can be shown on the livestream while your song plays. They are not on the public queue page.</small></p>
   {% if link_errors %}<p class="error" role="alert">Nothing was saved yet. Please fix the links marked below.</p>{% endif %}
   <form method="post" action="/my/links">
     {% macro problem(k) %}{% if link_errors.get(k) %}<small class="error" id="err-{{ k }}">This link {{ link_errors[k] }}.</small>{% endif %}{% endmacro %}

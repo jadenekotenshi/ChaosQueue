@@ -107,3 +107,28 @@ def test_erasing_a_person_removes_the_links(guest):
     uid = signed_in(guest); guest.post("/my/links", data={"suno": "suno.com/@me"}, headers=H)
     s = d.SessionLocal(); erase.erase(s, s.get(d.User, uid), []); s.close()
     s = d.SessionLocal(); assert not s.query(d.User).filter(d.User.links_json.contains("suno")).count(); s.close()
+
+
+def test_lite_view_shows_the_submitters_links_as_text(c, guest):
+    uid = signed_in(guest)
+    guest.post("/my/links", data={"suno": "suno.com/@me", "facebook": "https://www.facebook.com/me/", "other1": "https://example.com/me", "other1_label": "Rude words"}, headers=H)
+    sid = song("playing", user_id=uid); page = c.get("/operator/lite").text
+    for text in ("Find the submitter online", "<strong>Suno</strong> suno.com/@me", "<strong>Facebook</strong> facebook.com/me<", "<li>example.com/me</li>"): assert text in page
+    assert "Rude words" not in page and 'href="https://' not in page and "by a guest" not in page
+    assert "suno.com" not in c.get("/operator/lite?info=0").text
+    s = d.SessionLocal(); s.get(d.User, uid).links_json = ""; s.commit(); s.close()
+    assert "hasn&#39;t added any" in (p := c.get("/operator/lite").text) or "hasn't added any" in p
+    s = d.SessionLocal(); s.get(d.Submission, sid).user_id = 0; s.commit(); s.close()
+    page = c.get("/operator/lite").text; assert "Submitted by a guest" in page and "Find the submitter" not in page
+    assert "guest" not in c.get("/operator/lite?info=0").text
+
+
+def test_lite_view_says_nothing_about_links_when_nothing_plays(c):
+    page = c.get("/operator/lite").text
+    assert "litelinks" not in page
+
+
+def test_guests_are_encouraged_to_make_an_account(guest):
+    page = guest.get("/").text
+    assert "highly recommend creating an account" in page and "You don't have to" in page and 'href="/register"' in page
+    signed_in(guest); assert "highly recommend" not in guest.get("/").text
