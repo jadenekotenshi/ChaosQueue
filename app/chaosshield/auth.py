@@ -7,7 +7,8 @@ Video is authorized only when ALL hold:
     app start and on Kill Video) and the Kill flag is clear
   * the analysis engine heartbeat is fresh (protection operational)
   * the current file's SHA-256 equals the screened hash (media unchanged)
-  * the stored result is PASSED, from this engine version, under the selected profile
+  * the stored result is PASSED, from this engine version, under the selected profile; or it is BLOCKED/CAUTION and an
+    administrator overrode that very result after watching the video, and the song still carries its flashing-lights warning
   * (broadcast purpose) the submission is approved or playing
 Audio-only is authorized for audio files and for the audio track extracted from
 any fully analysed video (even a BLOCKED one) whose file hash still matches.
@@ -32,6 +33,8 @@ from . import ENGINE_VERSION, jobs, scan
 
 _KEY = hashlib.sha256((config.SECRET_KEY or secrets.token_hex(32)).encode() + b"|chaosshield-grant").digest()
 _hash_cache: dict = {}
+REVIEWABLE = (scan.BLOCKED, scan.CAUTION)       # fully analysed, so a reviewer knows where to look
+REVIEW_TTL_S = 2 * 3600
 
 
 @dataclass(frozen=True)
@@ -111,18 +114,21 @@ def _decide(db: Session, sub: Submission, purpose: str) -> Decision:
         audio_path = config.UPLOAD_DIR / scr.audio_file
     notes = []
     video_ok = False
-    if status == scan.PASSED:
+    overridden = status in REVIEWABLE and scr.override_at is not None
+    if status == scan.PASSED or overridden:
         prot = protection_status(db)
         okstate = purpose != "broadcast" or sub.status in ("approved", "playing")
         if not current:
             notes.append("Screening result is stale (engine or profile changed); re-scan pending")
         elif not okstate:
             notes.append("Not approved for broadcast")
+        elif overridden and not sub.warning:
+            notes.append("The block was overridden, but the flashing-lights warning was cleared; add the warning back")
         elif not prot["video_ready"]:
             notes.extend(prot["reasons"])
         else:
             video_ok = True
-    elif status in (scan.BLOCKED, scan.CAUTION):
+    elif status in REVIEWABLE:
         notes.append("Video locked by screening result")
     elif status in (scan.UNSUPPORTED, scan.SCAN_FAILED):
         notes.append(scr.error or "Could not be screened")
@@ -130,9 +136,39 @@ def _decide(db: Session, sub: Submission, purpose: str) -> Decision:
     if status == scan.AUDIO_ONLY and not current:
         pass  # audio files carry no visual hazard; a stale profile does not affect them
     mode = "video" if video_ok else "audio_only" if audio_ok else "none"
-    reason = "; ".join(notes) if mode != "video" else "Screened and authorized"
+    reason = ("; ".join(notes) if mode != "video" else
+              "Block overridden after a manual review" if overridden else "Screened and authorized")
     return Decision(mode, video_ok, audio_ok, reason, status, audio_path, path if video_ok else None,
                     sha, tuple(notes))
+
+
+def review_problem(db: Session, sub: Submission) -> str:
+    """Why this video can't be opened for manual review; "" when it can. The file must be malware-checked and be the very
+    one that was screened."""
+    from .. import malware
+    if sub.source_type != "file" or not sub.file_name:
+        return "Only uploaded videos can be reviewed here."
+    if wait := malware.waiting_reason(sub):
+        return f"This file can't be opened: {wait}."
+    scr = jobs.current_screening(db, sub)
+    if scr is None or scr.status not in scan.FINAL:
+        return "Screening hasn't finished yet."
+    if scr.status not in REVIEWABLE:
+        return "ChaosShield didn't block this for flashing or patterns, so there is nothing to override."
+    path = config.UPLOAD_DIR / sub.file_name
+    if not path.is_file() or file_sha(path) != scr.media_sha256:
+        return "The file is missing or has changed since it was screened."
+    return ""
+
+
+def override_problem(db: Session, sub: Submission) -> str:
+    if p := review_problem(db, sub):
+        return p
+    if not jobs.is_current(db, jobs.current_screening(db, sub)):
+        return "This result is out of date. Re-scan the video first, then review it again."
+    if sub.status == "playing":                  # the video would appear on stream mid-song, without the operator's confirmation
+        return "This song is on air. Wait until it has finished."
+    return ""
 
 
 # ---- signed, expiring grants bound to the exact media

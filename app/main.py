@@ -2429,10 +2429,12 @@ def shield_rows(db: Session, subs: list) -> dict:
         icon, label, cls = SHIELD_LABELS.get(status, ("?", status, "warn"))
         if scr is not None and scr.status in shield_scan.FINAL and not shield_jobs.is_current(db, scr):
             icon, label, cls = "…", "Re-scan pending", "wait"
+        elif scr is not None and status in shield_auth.REVIEWABLE and scr.override_at:
+            icon, label, cls = "!", "Block Overridden", "warn"
         events = [{"when": f"{_mmss(e['start_s'])}–{_mmss(e['end_s'])}",
                    "what": EVENT_NAMES.get(e["category"], e["category"]),
                    "tags": ", ".join(TAG_NAMES.get(t, t) for t in e.get("tags", [])),
-                   "severity": e["severity"], "formal": e.get("formal")}
+                   "severity": e["severity"], "formal": e.get("formal"), "from": max(0, round(e["start_s"] - 2, 1))}
                   for e in (rep.get("hazards", []) + rep.get("cautions", []))]
         out[s.id] = {"status": status, "icon": icon, "label": label, "cls": cls, "decision": d,
                      "progress": round((scr.progress if scr else 0) * 100), "scr": scr, "rep": rep,
@@ -2489,7 +2491,95 @@ def shield_panel(request: Request, db: Session = Depends(get_db), me=Depends(req
         "malware_on": malware.enabled(), "malware_version": malware.version() if malware.enabled() else "",
         "malware_blocked": get_setting(db, "malware_blocked"), "malware_last": get_setting(db, "malware_last"),
         "obs": _obs_status(db), "link_playback": queues.link_playback_allowed(db),
+        "blocked": _blocked_videos(db) if me.role in accounts.MOD_ROLES else None,
     })
+
+
+def _blocked_videos(db: Session) -> list:
+    """[(submission, its latest result)] for every video ChaosShield blocked that is still here, newest first."""
+    from .db import Screening
+    ids = db.scalars(select(Screening.submission_id).where(Screening.status.in_(shield_auth.REVIEWABLE)).distinct())
+    subs = db.scalars(select(Submission).where(Submission.id.in_(list(ids))).order_by(Submission.id.desc()).limit(100))
+    rows = [(s, shield_jobs.current_screening(db, s)) for s in subs]
+    return [(s, scr) for s, scr in rows if scr and scr.status in shield_auth.REVIEWABLE and (config.UPLOAD_DIR / s.file_name).is_file()]
+
+
+def _review_page(request: Request, db: Session, sub: Submission, me, grant: str = "", error: str = "", status: int = 200):
+    sh = shield_rows(db, [sub])[sub.id]
+    resp = templates.TemplateResponse(request, "review.html", {
+        "me": me, "is_admin": me.role == "administrator", "sub": sub, "sh": sh, "grant": grant, "error": error,
+        "problem": shield_auth.review_problem(db, sub), "override_problem": shield_auth.override_problem(db, sub),
+        "overridden": bool(sh["scr"] and sh["scr"].override_at), "prot": shield_auth.protection_status(db)}, status_code=status)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/admin/shield/review/{sub_id}")
+def shield_review(sub_id: int, request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
+    """What ChaosShield found in a blocked video. The video itself is not on this page. Never for operators: the person
+    the screening protects may be the one running the show."""
+    return _review_page(request, db, get_sub(db, sub_id), me)
+
+
+@app.post("/admin/shield/review/{sub_id}")
+def shield_review_open(sub_id: int, request: Request, ack: str = Form(""), db: Session = Depends(get_db), me=Depends(require_mod)):
+    """After the reviewer says they aren't photosensitive: the same page with the video, paused."""
+    sub = get_sub(db, sub_id)
+    if ack != "yes":
+        return _review_page(request, db, sub, me, error="Please confirm that you are not photosensitive first.", status=400)
+    if shield_auth.review_problem(db, sub):
+        return _review_page(request, db, sub, me, status=409)
+    sha = shield_jobs.current_screening(db, sub).media_sha256
+    return _review_page(request, db, sub, me, grant=shield_auth.issue_grant(sub.id, f"review-{me.id}", sha, shield_auth.REVIEW_TTL_S))
+
+
+def _reviewing(db: Session, sub: Submission, me, grant: str):
+    """The result being reviewed, or 403/409. The grant proves this person opened this very file in the last two hours."""
+    if p := shield_auth.review_problem(db, sub):
+        raise HTTPException(409, p)
+    scr = shield_jobs.current_screening(db, sub)
+    if not shield_auth.verify_grant(grant, sub.id, f"review-{me.id}", scr.media_sha256):
+        raise HTTPException(403, "Open the review page again: this view has expired")
+    return scr
+
+
+@app.get("/admin/shield/review/{sub_id}/video")
+def shield_review_video(sub_id: int, g: str = "", db: Session = Depends(get_db), me=Depends(require_mod)):
+    sub = get_sub(db, sub_id)
+    _reviewing(db, sub, me, g)
+    path = config.UPLOAD_DIR / sub.file_name
+    return FileResponse(path, media_type=_media_type(path), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/admin/shield/review/{sub_id}/override")
+def shield_override(sub_id: int, request: Request, grant: str = Form(""), reason: str = Form(""), confirm: str = Form(""),
+                    db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Allow one blocked video. Everything else still applies: video enabled and armed, engine online, song approved."""
+    sub = get_sub(db, sub_id)
+    scr = _reviewing(db, sub, me, grant)
+    if p := shield_auth.override_problem(db, sub):
+        raise HTTPException(409, p)
+    reason = " ".join(reason.split())[:200]
+    if confirm != "yes" or len(reason) < 3:
+        return _review_page(request, db, sub, me, grant=grant, error="Please give a reason and tick the confirmation.", status=400)
+    scr.override_by, scr.override_reason, scr.override_at = me.username[:40], reason, utcnow()
+    if not sub.warning:
+        when = next((e["when"] for e in shield_rows(db, [sub])[sub.id]["events"]), "")
+        sub.warning, sub.warning_note = 1, f"The video may flash{f' around {when}' if when else ''}. Allowed after a manual review."
+    db.commit()
+    request.state.audit_detail = reason
+    log.warning("ChaosShield block overridden for submission %s", sub.id)
+    return RedirectResponse(f"/admin/shield/review/{sub.id}", status_code=303)
+
+
+@app.post("/admin/shield/review/{sub_id}/revoke")
+def shield_override_revoke(sub_id: int, db: Session = Depends(get_db), me=Depends(require_mod)):
+    """Back to blocked. Any moderator may do this: it only ever makes things safer."""
+    scr = shield_jobs.current_screening(db, get_sub(db, sub_id))
+    if scr is not None:
+        scr.override_by, scr.override_reason, scr.override_at = "", "", None
+        db.commit()
+    return RedirectResponse(f"/admin/shield/review/{sub_id}", status_code=303)
 
 
 def _kill(db: Session) -> None:

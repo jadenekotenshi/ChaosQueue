@@ -78,7 +78,8 @@ Startup refuses insecure production config. CSRF origin check, login/submit rate
 
 Video submissions are screened automatically for flashing and pattern hazards before they can be
 shown. **Video playback is disabled by default** (`SHIELD_VIDEO_PLAYBACK_ENABLED=0`) until validation
-sign-off; screened video plays audio-only. Not a medical device; no guarantee of safety.
+sign-off; screened video plays audio-only. A moderator can watch a blocked video on a separate page, and an
+administrator can override its block (OPERATOR_GUIDE). Not a medical device; no guarantee of safety.
 See [docs/chaosshield/](docs/chaosshield/): ARCHITECTURE, OPERATOR_GUIDE, INSTALL_APPLE_SILICON,
 TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
 

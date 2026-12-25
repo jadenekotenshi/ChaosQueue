@@ -38,6 +38,8 @@
           <div><small>{{ sh.rep.disclaimer }}</small></div>{% endif %}
         </div>
       </details>
+      {% if sh.scr and sh.scr.override_at %}<small>Allowed by {{ sh.scr.override_by }}: {{ sh.scr.override_reason }}</small>{% endif %}
+      {% if sh.status in ('BLOCKED', 'CAUTION') %}<a href="/admin/shield/review/{{ s.id }}">Review this video</a>{% endif %}
     </div>
     {# Not yet approved: "Approve with warning" covers adding one, so this form is only for songs already in the queue (or an
        unapproved song that already carries a warning, so it can still be cleared). #}

@@ -64,7 +64,7 @@ Standard 10x realtime, Enhanced 5x realtime, ~70 MB peak RSS in the scanning pro
    cover). Not tested against real OBS, its authentication, or its scene-item semantics.
 6. VideoToolbox decode untested; accuracy impact of hardware decoders unmeasured.
 7. Real-world codecs, odd containers and long files beyond the synthetic and generated ones.
-8. Moderators cannot review video content visually; no safe-reviewer role exists.
+8. Only blocked videos can be reviewed visually (OPERATOR_GUIDE.md); an override rests on the reviewer's judgement.
 
 ## Known design approximations (sources of false positives / negatives)
 - Frames are analysed at 320x180 (area-averaged). Very small flashing regions (< a few source pixels

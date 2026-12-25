@@ -18,7 +18,9 @@ published criteria.
   `LINK_FETCH=0`. The content a link serves can change after it is screened: the screened copy is what is played.
 - Submitted links are clickable in the moderator queue (opening in a new tab) and are **not screened**; anyone who clicks one is exposed to whatever the page contains. A photosensitive person should not click them.
 - Shows played in tools **outside** `/player` are not protected by ChaosShield.
-- Moderators cannot safely review video visually; no separate reviewer role exists yet.
+- A blocked video can be watched by a moderator and allowed by an administrator. That puts one person's judgement in place
+  of the screening: people without photosensitive epilepsy can't feel what would trigger it, and the app only has the
+  reviewer's word that they aren't photosensitive and watched it. When in doubt, leave it blocked.
 - OBS control is a cover-layer guard needing manual OBS setup; untested against real OBS. Scenes without
   the cover source, and any other source playing media, are unprotected.
 - Single worker, single machine; rate limits and heartbeat assume one app instance.

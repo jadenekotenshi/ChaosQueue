@@ -109,9 +109,10 @@ labelled heuristic). **Enhanced Protection (default) adds heuristics that are NO
    are therefore **UNSUPPORTED / video locked**; the workflow is to *Send back* and request a file.
 3. **No audio-only option for YouTube links** is available compliantly, so a link has no safe
    media at all and cannot be started by Next track.
-4. **Moderators cannot visually review video** (by design nobody is exposed before it passes), but
-   moderation sometimes needs visuals (explicit imagery etc.). Needs a decision, e.g. a separate
-   non-photosensitive reviewer role. **Not built.**
+4. **Visual review** exists only for videos the screening blocked (BLOCKED or CAUTION): moderators and administrators,
+   after confirming they aren't photosensitive, through `/admin/shield/review/<id>` with a signed grant bound to the person
+   and the file. An administrator's override is stored on that screening row, so a new file, scan or profile drops it, and
+   `decide()` still applies every other condition. Videos that passed can't be viewed for other reasons (explicit imagery etc.).
 5. **OBS WebSocket guard** is implemented as a cover layer that needs setup in her OBS (OBS_SETUP.md)
    and has only been tested against a fake server, not real OBS.
 6. **No validation oracle.** No reference sequences or professional analyser (e.g. Harding FPA /

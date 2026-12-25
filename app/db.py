@@ -123,6 +123,11 @@ class Screening(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # An administrator watched a blocked video and allowed it. Kept on the result itself, so it can't outlive it: a new
+    # file, another scan or another profile makes a new row without it.
+    override_by: Mapped[str] = mapped_column(String(40), default="")
+    override_reason: Mapped[str] = mapped_column(String(200), default="")
+    override_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     @property
     def report(self) -> dict:
@@ -237,6 +242,10 @@ _NEW_USER_COLUMNS = {
     "links_json": "TEXT DEFAULT ''",
 }
 
+_NEW_SCREENING_COLUMNS = {
+    "override_by": "VARCHAR(40) DEFAULT ''", "override_reason": "VARCHAR(200) DEFAULT ''", "override_at": "DATETIME",
+}
+
 _NEW_COLUMNS = {
     "edit_token": "VARCHAR(64) DEFAULT ''", "edit_count": "INTEGER DEFAULT 0",
     "updated_at": "DATETIME", "terms_accepted_at": "DATETIME",
@@ -267,6 +276,11 @@ def _migrate(eng) -> None:
             for name, ddl in _NEW_USER_COLUMNS.items():
                 if name not in have_users:
                     conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl}"))
+        if inspect(eng).has_table("screenings"):
+            have_scr = {c["name"] for c in inspect(eng).get_columns("screenings")}
+            for name, ddl in _NEW_SCREENING_COLUMNS.items():
+                if name not in have_scr:
+                    conn.execute(text(f"ALTER TABLE screenings ADD COLUMN {name} {ddl}"))
         for sid, in conn.execute(text("SELECT id FROM submissions WHERE edit_token IS NULL OR edit_token = ''")).all():
             conn.execute(text("UPDATE submissions SET edit_token=:t WHERE id=:i"),
                          {"t": secrets.token_urlsafe(24), "i": sid})

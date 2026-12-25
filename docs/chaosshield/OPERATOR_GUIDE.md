@@ -7,7 +7,8 @@
 2. In the moderator page each song shows a **ChaosShield** status (icon + words, static):
    Awaiting Scan · Acquiring Media · Screening · Passed Screening · Potential Hazard · Video Blocked ·
    Scan Failed · Unsupported Media · Audio Only. Open **ChaosShield report** for the timestamped events.
-3. You never see the video while moderating. The audio preview is an extracted audio track.
+3. You never see the video while moderating, unless you open a blocked one on purpose (see *Reviewing a blocked video*).
+   The audio preview is an extracted audio track.
 4. **Next track** only starts songs that have authorized media. A song with no safe media stays in the
    queue with *Video LOCKED / Audio-only NOT AVAILABLE*: use **Send back** and ask for a media file.
 5. A paid skip changes queue position only. It never skips screening.
@@ -25,7 +26,23 @@ that has the player. If it does not, treat the broadcast as unprotected and keep
 
 ## Arming video (only after sign-off)
 ChaosShield panel -> **Arm video**. The app **starts disarmed every time** it restarts. Video plays
-only if: armed, engine online, result is a current PASSED, file unchanged, song approved.
+only if: armed, engine online, result is a current PASSED (or a block an administrator overrode), file unchanged, song approved.
+
+## Reviewing a blocked video
+For videos marked *Video Blocked* or *Potential Hazard*. **Never review these if you are photosensitive, or where someone
+who is can see your screen.**
+1. Open **Review this video** on the song (moderator page), or **Review** under *Blocked videos* in the ChaosShield panel.
+   The first page only lists what was found and when. Moderators and administrators can open it; operators can't.
+2. Confirm that you are not photosensitive. The video appears small and paused; nothing plays by itself. *Go to 2 s before*
+   jumps to each flagged moment, *STOP AND HIDE* hides it.
+3. An **administrator** can then **override the block**, with a reason. This is for that one submission. It adds a
+   flashing-lights warning to the song, so the operator is asked before it starts, and it goes in the audit trail.
+
+An override replaces only the screening result. Video must still be enabled in the configuration and armed, the engine
+online, the song approved and its warning in place, and Kill Video works as always. The override lapses if the file
+changes, the video is screened again or the profile changes. It can't be given while the song is on air. **Block this
+video again** (any moderator) takes effect at once. Files that failed to scan or are of an unsupported kind can't be
+overridden, because nothing is known about where they flash: ask for another file.
 
 ## Emergency: Kill Video
 - Panel button **KILL VIDEO**, or **Ctrl+Shift+K** on any operator page, or a system-wide shortcut:

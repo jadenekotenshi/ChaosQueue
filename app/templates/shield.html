@@ -6,7 +6,7 @@
 
 <div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
   <strong>Playback protection:</strong>
-  {% if prot.video_ready %}VIDEO ARMED (only screened-and-passed video can play){% else %}VIDEO LOCKED (audio-only){% endif %}
+  {% if prot.video_ready %}VIDEO ARMED (only video that passed screening, or that an administrator allowed, can play){% else %}VIDEO LOCKED (audio-only){% endif %}
   <div style="flex:1 1 100%"><small>{% for r in prot.reasons %}{{ r }}{{ '; ' if not loop.last }}{% endfor %}</small></div>
 </div>
 
@@ -16,7 +16,7 @@
   {% elif prot.armed %}
   <form method="post" action="/admin/shield/disarm"><button class="txt">Disarm video</button></form>
   {% else %}
-  <form method="post" action="/admin/shield/arm" data-confirm="Arm video playback? Only screened-and-passed video will be shown."><button class="txt">{{ 'Restore / arm video' if prot.killed else 'Arm video' }}</button></form>
+  <form method="post" action="/admin/shield/arm" data-confirm="Arm video playback? Only video that passed screening, or that an administrator allowed after a review, will be shown."><button class="txt">{{ 'Restore / arm video' if prot.killed else 'Arm video' }}</button></form>
   {% endif %}
   <small>Kill hides video from the operator view and the broadcast and keeps the audio. It also disarms video, so video stays hidden until you arm it again. Restarting the app also disarms.</small>
 </div>
@@ -71,6 +71,13 @@
   <small>Results are reused only for identical content hash, engine version and profile settings.</small>
 </div>
 </div>
+
+{% if blocked is not none %}<h2>Blocked videos</h2>
+{% if blocked %}<p><small>Open one to see what was found and, if you are not photosensitive, to watch it. An administrator can then allow it.</small></p>
+<table class="t"><tr><th>Song</th><th>Status</th><th>Screening</th><th></th></tr>
+{% for s, scr in blocked %}<tr><td>{{ s.title or 'Untitled' }}{% if s.artist %} — {{ s.artist }}{% endif %} <small>#{{ s.id }}</small></td><td>{{ s.status }}</td>
+<td>{% if scr.override_at %}Block overridden by {{ scr.override_by }}{% else %}{{ labels[scr.status][1] }}{% endif %}</td><td><a href="/admin/shield/review/{{ s.id }}">Review</a></td></tr>{% endfor %}</table>
+{% else %}<p>None.</p>{% endif %}{% endif %}
 
 <h2>Diagnostics</h2>
 <table class="t"><tr><th>Job</th><th>Sub</th><th>Status</th><th>Profile</th><th>Finished</th><th>Error</th></tr>

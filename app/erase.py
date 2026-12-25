@@ -129,6 +129,7 @@ def _forget_account(db: Session, u: User) -> None:
                                         AuditEntry.target.like(f"%(#{u.id}, %")).values(target=f"erased user (#{u.id})", detail=""))
     db.execute(update(AuditEntry).where(AuditEntry.action == "/admin/users/create",
                                         AuditEntry.detail.contains(f"{u.username!r}", autoescape=True)).values(detail=""))
+    db.execute(update(Screening).where(Screening.override_by == u.username).values(override_by="erased"))
     release_songs(db, u.id)
     social.forget(db, u.id, commit=False)
     db.delete(u)
