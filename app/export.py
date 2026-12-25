@@ -11,7 +11,7 @@ HEADERS = [
     "Show", "ID", "Submitted (UTC)", "Name", "Email", "YouTube username", "First-time submitter", "Title", "Artist", "Note",
     "Type", "Link / File", "Tier", "Price", "Payment", "Paid with", "Status",
     "Moderator note", "Flashing warning", "Warning note", "Edits", "Terms accepted (UTC)", "Terms version",
-    "Approved (UTC)", "Started (UTC)", "Played (UTC)", "Carried over from show", "Moved to paid queue by", "Edited by admin",
+    "Approved (UTC)", "Started (UTC)", "Played (UTC)", "Carried over from show", "Moved to paid queue by", "Edited by staff",
 ]
 
 

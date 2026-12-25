@@ -89,12 +89,12 @@ def test_other_statuses_come_back_in_the_right_state(c):
 
 
 def test_songs_that_cannot_move_are_refused_with_a_reason(c):
-    rej = make(c, "Rejected", status="rejected"); played = make(c, "Played", status="played")
+    played = make(c, "Played", status="played")
     onair = make(c, "OnAir", status="playing"); unpaid = make(c, "Unpaid", tier="skip", pay="pending")
     refunded = make(c, "Refunded", status="removed", tier="skip", pay="refunded")
-    old = row(rej).show_id
+    old = row(played).show_id
     new_show(c)
-    for sid, why in ((rej, "rejected"), (played, "rejected"), (onair, "rejected"), (unpaid, "payment"), (refunded, "refunded")):
+    for sid, why in ((played, "played"), (onair, "air"), (unpaid, "payment"), (refunded, "refunded")):
         r = move(c, sid, f"/admin/shows/{old}")
         assert r.status_code == 303 and "error=" in r.headers["location"], sid
         assert row(sid).show_id == old
@@ -112,12 +112,12 @@ def test_a_song_cannot_be_moved_into_a_show_that_has_ended(c):
 
 
 def test_the_past_show_page_offers_the_button_only_where_it_applies(c):
-    a = make(c, "Offer"); rej = make(c, "Nope", status="rejected"); old = row(a).show_id
+    a = make(c, "Offer"); done = make(c, "Nope", status="played"); old = row(a).show_id
     assert "Move to current show" not in c.get(f"/admin/shows/{old}").text         # the current show's own page
     new_show(c)
     page = c.get(f"/admin/shows/{old}").text
     assert page.count("Move to current show") >= 1 and f"/admin/{a}/move-to-current" in page
-    assert f"/admin/{rej}/move-to-current" not in page
+    assert f"/admin/{done}/move-to-current" not in page
     cur = shows.current(d.SessionLocal()).id
     assert "Move to current show" not in c.get(f"/admin/shows/{cur}").text
     r = c.post(f"/admin/{a}/move-to-current", data={"back_to": f"/admin/shows/{old}"}, headers=H, follow_redirects=True)

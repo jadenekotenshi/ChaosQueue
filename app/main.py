@@ -323,7 +323,7 @@ async def security(request: Request, call_next):
                                 "Your browser sent this form from an address our site doesn't accept (for example the plain "
                                 "http:// version, an old bookmark, or a page that was open in another app). Please open the "
                                 "site's own address below and try again.", 403, (config.BASE_URL + "/", "Open the submit page"))
-    if request.method == "POST" and request.url.path == "/submit":
+    if request.method == "POST" and (request.url.path == "/submit" or request.url.path.endswith("/edit-link")):
         try:
             if int(request.headers.get("content-length", "0")) > (config.MAX_UPLOAD_MB + 1) * 1024 * 1024:
                 log.info("refused submit: upload_too_large (over %s MB)", config.MAX_UPLOAD_MB)
@@ -763,7 +763,7 @@ def my_submission(token: str, request: Request, db: Session = Depends(get_db)):
     resp = templates.TemplateResponse(
         request, "submitted.html",
         {"sub": sub, "can_edit": can_edit(db, sub), "mark": _sub_marker(db, sub),
-         "live": sub.status not in ("played", "rejected"),          # nothing more can change for these
+         "live": sub.status != "played",                            # a refused song can still be reinstated
          "old_show": sub.show_id != shows.current_id(db)})
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -1744,7 +1744,7 @@ def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db:
     sub = get_sub(db, sub_id)
     if sub.status != "pending":
         raise HTTPException(409, "Not awaiting moderation")
-    if sub.price_cents and sub.payment_status != "paid":
+    if sub.price_cents and sub.payment_status not in ("paid", "refunded"):    # refunded: reinstated as a free song
         raise HTTPException(409, "Payment has not been received for this submission")
     sub.status = "approved"
     sub.approved_at = utcnow()
@@ -1927,49 +1927,85 @@ def change_position(sub_id: int, request: Request, position: str = Form(""), bac
     return _console_back(back_to, message, ok)
 
 
-ADMIN_EDITABLE = ("pending", "approved", "needs_edit", "held")
+REFUSED = ("rejected", "removed")
+STAFF_EDITABLE = ("pending", "approved", "needs_edit", "held") + REFUSED
+
+
+def _staff_can_edit(db: Session, sub: Submission) -> bool:
+    """Paid songs refused in an earlier show stay listed for administrators, so those can be corrected too."""
+    return (sub.status in STAFF_EDITABLE and not sub.erased_at
+            and (sub.show_id == shows.current_id(db) or sub.status == "rejected"))
 
 
 @app.post("/admin/{sub_id}/edit-link")
-def admin_edit_link(sub_id: int, request: Request, url: str = Form(""), title: str = Form(""), artist: str = Form(""),
-                    db: Session = Depends(get_db), me=Depends(require_admin)):
-    """An administrator corrects the link (and title/artist) of someone's song. The payment and tier are untouched.
-    A new link has not been looked at by anyone, so the song goes back to moderation, keeping its place in the queue,
-    and any flashing-lights warning (which was about the old video) is cleared."""
+async def edit_link(sub_id: int, request: Request, url: str = Form(""), title: str = Form(""), artist: str = Form(""),
+                    audio: UploadFile | None = File(None), back_to: str = Form(""),
+                    db: Session = Depends(get_db), me=Depends(require_staff)):
+    """A moderator, operator or administrator corrects the link or file (and title/artist) of someone's song. The payment
+    and tier are untouched. New media has not been looked at by anyone, so the song goes back to moderation, keeping its place in the queue,
+    and any flashing-lights warning (which was about the old video) is cleared. A refused or removed song stays refused
+    or removed until someone reinstates it. A chosen file wins over whatever is in the link box. The audit trail keeps who
+    did it and both the old and the new link. The operator console never shows a song's link, so an empty box sent from
+    there means "keep the link"."""
     sub = get_sub(db, sub_id)
+    from_operator = back_to == "/operator" or me.role == "operator"
 
     def done(kind: str, text: str):
-        return RedirectResponse(f"/admin?{kind}={quote(text)}", status_code=303)
+        if kind == "error":
+            audit_detail(request, text)
+        return _console_back("/operator" if from_operator else "/admin", text, kind == "ok")
 
-    if sub.status not in ADMIN_EDITABLE or sub.show_id != shows.current_id(db) or not sub.url:
-        return done("error", "That link can't be edited now (the song is on air, played, refused, or not in this show).")
+    locked = "That song can't be edited now (it is on air, played, erased, or not in this show)."
+    if not _staff_can_edit(db, sub):
+        return done("error", locked)
+    stored, original, clean, new = "", "", False, sub.url
     try:
-        new = clean_url(url)
+        if audio is not None and audio.filename:
+            stored, original, clean = await save_upload(audio, db)
+            db.refresh(sub)                                  # a long upload: it may have gone on air meanwhile
+            if not _staff_can_edit(db, sub):
+                remove_file(stored)
+                return done("error", locked)
+        elif url.strip() or not (from_operator or (sub.source_type == "file" and sub.file_name)):
+            new = clean_url(url)                             # an uploaded song may leave the box empty: title/artist only
     except ValueError as e:
         return done("error", str(e))
     title, artist = title.strip()[:200], artist.strip()[:200]
-    relinked = new != sub.url
+    relinked = bool(stored) or new != sub.url
     if not relinked and (title, artist) == (sub.title, sub.artist):
         return done("ok", "Nothing was changed.")
-    old_url, old_file = sub.url, ""
+    was, old_file = sub.url or sub.original_filename or "nothing", ""
+    refused, old_words = sub.status in REFUSED, f"{sub.title[:60]} / {sub.artist[:60]}"
     sub.title, sub.artist = title, artist
     if relinked:
-        old_file = sub.file_name                             # an earlier direct link that was fetched for screening
-        sub.source_type, sub.url, sub.file_name, sub.original_filename = "link", new, "", ""
-        sub.fetch_status, sub.fetch_note = linkfetch.initial_status(new)
-        malware.reset(sub)
+        old_file = sub.file_name                             # the old upload, or a direct link fetched for screening
+        if stored:
+            sub.source_type, sub.url, sub.file_name, sub.original_filename = "file", "", stored, original
+            sub.fetch_status, sub.fetch_note = "", ""
+        else:
+            sub.source_type, sub.url, sub.file_name, sub.original_filename = "link", new, "", ""
+            sub.fetch_status, sub.fetch_note = linkfetch.initial_status(new)
+        malware.reset(sub, stored if clean else "")
         sub.warning, sub.warning_note = 0, ""
         if sub.status == "needs_edit":
             sub.moderator_note = ""                          # the change that was asked for has been made
-        queues.back_to_moderation_keeping_place(sub)
+        if not refused:
+            queues.back_to_moderation_keeping_place(sub)
     sub.admin_edited_by, sub.updated_at = me.username[:80], utcnow()
     db.commit()
+    if stored:
+        shield_jobs.enqueue(db, sub)                         # new media => new screening
     remove_file(old_file)
-    audit_detail(request, f"link was {old_url[:130]} now {new[:130]}" if relinked else "title/artist only")
-    log.info("%s edited submission %s for the submitter (%s)", me.username, sub.id, "link" if relinked else "title/artist")
+    what = "file" if stored else "link"
+    audit_detail(request, f"{what} was {was[:130]} now {(original if stored else new)[:130]}" if relinked
+                 else f"title/artist was {old_words} now {title[:60]} / {artist[:60]}")
+    log.info("%s edited submission %s for the submitter (%s)", me.username, sub.id, what if relinked else "title/artist")
     if not relinked:
         return done("ok", f"Saved the title and artist of #{sub.id}.")
-    return done("ok", f"Changed the link of #{sub.id}. It needs approving again, because nobody has checked the new link yet"
+    if refused:
+        return done("ok", f"Changed the {what} of #{sub.id}. It is still {'refused' if sub.status == 'rejected' else 'removed'}: "
+                          "a moderator can put it back for moderation.")
+    return done("ok", f"Changed the {what} of #{sub.id}. It needs approving again, because nobody has checked the new {what} yet"
                       + (", and then returns to its place in the queue." if sub.queue_ts is not None else "."))
 
 
@@ -2024,15 +2060,33 @@ def unhold(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), 
 
 
 @app.post("/admin/{sub_id}/restore")
-def restore_removed(sub_id: int, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
-    """Undo a removal: the song goes back to moderation (a moderator approves it again)."""
+def restore_removed(sub_id: int, request: Request, back_to: str = Form(""), db: Session = Depends(get_db), me=Depends(require_staff)):
+    """Undo a removal or a refusal: the song goes back to moderation (a moderator approves it again). A payment that
+    still stands keeps its tier; one that was refunded no longer buys a skip, so the song comes back as a free one. A
+    song refused in an earlier show joins the current show."""
     sub = get_sub(db, sub_id)
-    if sub.status != "removed" or sub.erased_at or sub.show_id != shows.current_id(db):
-        raise HTTPException(409, "That submission was not removed, or was erased")
-    sub.status, sub.moderator_note, sub.updated_at = "pending", "", utcnow()
+    was = sub.status
+    if was not in REFUSED or sub.erased_at:
+        raise HTTPException(409, "That submission was not refused or removed, or was erased")
+    if sub.source_type == "file" and not sub.file_name:      # deleted by the malware check
+        return _console_back("/admin", f"#{sub.id} has no file any more, so there is nothing to play. Give it a "
+                                       "new link or file first.", False)
+    if sub.show_id != shows.current_id(db):
+        why = shows.move_to_current(db, sub)
+        if why:
+            return _console_back("/admin", why, False)
+    if sub.payment_status == "refunded":
+        sub.tier, sub.queue_ts = "free", None
+    if sub.source_type == "link" and sub.fetch_status == linkfetch.FETCHING:
+        sub.fetch_status, sub.fetch_note = linkfetch.initial_status(sub.url)      # refused mid-check: check it again
+    sub.status, sub.approved_at, sub.moderator_note, sub.updated_at = "pending", None, "", utcnow()
     db.commit()
-    log.info("%s put submission %s back for moderation", me.username, sub.id)
-    return _staff_back(back_to)
+    audit_detail(request, "was refused" if was == "rejected" else "was removed")
+    log.info("%s put submission %s back for moderation (was %s)", me.username, sub.id, was)
+    if back_to == "/operator":
+        return _staff_back(back_to)
+    return _console_back("/admin", f"#{sub.id} is waiting for moderation again"
+                         + (", as a free song because its payment was refunded." if sub.payment_status == "refunded" else "."), True)
 
 
 @app.post("/admin/{sub_id}/delete-permanently")

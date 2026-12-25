@@ -5,7 +5,7 @@
 {% elif sub.status == 'approved' %}<div class="notice">Heads up: editing a song that is already queued sends it back to moderation, and it leaves the queue until it is approved again. Your paid skip is kept.</div>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <form method="post" enctype="multipart/form-data" class="card">
-  <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span> {% if sub.price_cents %}<small>(already paid; no new payment needed)</small>{% endif %}</p>
+  <p>Queue: <span class="badge {{ sub.tier }}">{{ sub.tier_label }}</span> {% if sub.price_cents and sub.payment_status == 'paid' %}<small>(already paid; no new payment needed)</small>{% endif %}</p>
   <label>Song title <input name="title" maxlength="200" value="{{ sub.title }}"></label>
   <label>Artist <input name="artist" maxlength="200" value="{{ sub.artist }}"></label>
   <fieldset>

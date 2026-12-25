@@ -61,7 +61,7 @@ class Submission(Base):
     # Secret link the submitter uses to view / edit their submission
     edit_token: Mapped[str] = mapped_column(String(64), default=lambda: secrets.token_urlsafe(24), index=True)
     edit_count: Mapped[int] = mapped_column(Integer, default=0)
-    admin_edited_by: Mapped[str] = mapped_column(String(80), default="")   # administrator who last corrected the link/title for them
+    admin_edited_by: Mapped[str] = mapped_column(String(80), default="")   # staff member who last corrected the link/title for them
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     erased_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # personal details erased on request (erase.py)
     # Consent record: submitter attested to rights + agreed to the terms

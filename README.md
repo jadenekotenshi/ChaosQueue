@@ -144,19 +144,25 @@ asks to be removed: a **Remove** button on each entry of the operator console, a
 the moderator page (with an optional reason). The slot is freed immediately for someone else. It is not a rejection:
 the record is kept with status "removed" and the note (default: "Removed from the queue at the submitter's request"),
 the submitter's status page says so, and it appears in the exports. The moderator page lists removals (and
-refused songs) in **Refused and removed**, with **Put back for moderation**; administrators can refund a paid song there. The song on air and played songs
+refused songs) in **Refused and removed**, with **Put back for moderation** on each; administrators can refund a paid song there. The song on air and played songs
 cannot be removed (use Next track).
 **Refused and removed** is one list of every song of the show that was refused or taken out, below ChaosVault on the
-moderator console (and at the bottom of the operator console, read-only). Only staff see it: it never appears on the
+moderator console (and at the bottom of the operator console, where songs can be corrected but not put back). Only staff see it: it never appears on the
 public queue or to submitters, who see only their own song's status. It can be folded away (▾/▸ beside its heading;
 the page remembers how you left it). Administrators also see paid songs refused in earlier shows until they are refunded.
-**Edit link (administrators only).** Every waiting, approved, sent-back or held song that was submitted as a link has an
-**Edit link (admin)** fold on the moderator page, for when someone sent the wrong video. It changes the link, title and
-artist without touching the payment or the tier. Because nobody has checked the new link for flashing lights, the song
+**Putting a refused song back.** **Put back for moderation** works for refused songs as well as removed ones. The song waits
+for approval again and its note is cleared. A payment that still stands keeps its skip; if it was refunded, the song comes
+back as a free one. A paid song refused in an earlier show joins the current show. A song whose file was deleted by the
+malware check needs a new link or file first.
+**Edit link or file (moderators, operators and administrators).** Every waiting, approved, sent-back, held, refused or removed song has an
+**Edit link or file** fold on the moderator page (and queued and refused songs on the operator console, which never shows
+the current link: leave the box empty to keep it), for when someone sent the wrong video. It changes the title and
+artist, and the link, or replaces either a link or an upload with a new file (scanned and screened like any upload),
+without touching the payment or the tier. Because nobody has checked the new media for flashing lights, the song
 goes back to moderation and its old warning is cleared; once approved it returns to the place it had. Correcting only the
-title or artist needs no new approval. The song is tagged **edited by admin** on the moderator and operator pages, the
-submitter's status page says so, the exports have an "Edited by admin" column, and the audit trail keeps both links.
-Songs that are on air, played, refused or removed can't be edited.
+title or artist needs no new approval. The song is tagged **edited by staff** on the moderator and operator pages, the
+submitter's status page says so, the exports have an "Edited by staff" column naming who did it, and the audit trail records who, when, and the old and new link or file name.
+A refused or removed song stays that way after an edit, until it is put back. Songs on air or played can't be edited.
 **Shut down public access.** Administrators (on the local network) have a button on the moderator page that cuts off
 everything that comes through the Cloudflare tunnel. It asks first (a dialog that spells out what stops, with Cancel
 selected); afterwards it turns into a red **PUBLIC ACCESS DISABLED / click to activate CloudFlare tunnel** button that

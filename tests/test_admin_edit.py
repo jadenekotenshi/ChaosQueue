@@ -1,4 +1,4 @@
-"""An administrator corrects a submitter's link: payment and place are kept, the new link is reviewed again, and the
+"""Staff correct a submitter's link: payment and place are kept, the new link is reviewed again, and the
 song is tagged."""
 import os, tempfile
 os.environ.update(DATA_DIR=tempfile.mkdtemp(), ADMIN_PASSWORD="correct horse battery",
@@ -68,7 +68,7 @@ def test_bad_links_are_refused(c, url):
     assert "error=" in edit(c, sid, url=url).headers["location"] and get(sid).url.endswith("first")
 
 
-@pytest.mark.parametrize("status", ["playing", "played", "rejected", "removed"])
+@pytest.mark.parametrize("status", ["playing", "played"])
 def test_songs_that_are_on_air_or_finished_cannot_be_edited(c, status):
     sid, _ = _song_with(status)
     assert "error=" in edit(c, sid).headers["location"] and get(sid).url != NEW
@@ -97,34 +97,58 @@ def test_a_fetched_file_is_dropped_and_the_new_direct_link_is_checked_afresh(c):
     assert (x.source_type, x.file_name, x.fetch_status) == ("link", "", linkfetch.QUEUED)
     assert not (config.UPLOAD_DIR / "old.mp3").exists()
     up, _ = _song_with("pending", source_type="file", url="", file_name="u.mp3", original_filename="u.mp3")
-    assert "error=" in edit(c, up).headers["location"]                      # a real upload has no link to edit
+    (config.UPLOAD_DIR / "u.mp3").write_bytes(b"ID3")
+    edit(c, up, url="", title="Only the title"); x = get(up)                # an upload has no link: the title alone is fine
+    assert (x.title, x.file_name, x.status) == ("Only the title", "u.mp3", "pending")
+    edit(c, up); x = get(up)                                                # or it can become a link
+    assert (x.source_type, x.url, x.file_name) == ("link", NEW, "") and not (config.UPLOAD_DIR / "u.mp3").exists()
 
 
-def test_only_administrators_can_edit_or_see_the_control(c):
+def test_moderators_and_operators_can_edit_and_each_change_is_in_the_audit_trail(c):
     from fastapi.testclient import TestClient
     from app import accounts
-    sid = skips(1)[0]
-    assert f"/admin/{sid}/edit-link" in c.get("/admin").text
-    for name, role in (("ed_mod", "moderator"), ("ed_op", "operator")):
+    _song_with("playing", url="https://www.youtube.com/watch?v=onair")       # keeps ours waiting in the queue
+    for n, (name, role) in enumerate((("ed_mod", "moderator"), ("ed_op", "operator"))):
+        sid = skips(1)[0]; new = f"https://www.youtube.com/watch?v=by-{role}"
         s = d.SessionLocal()
         if not s.query(d.User).filter_by(username=name).first():
             accounts.create_user(s, name, "a long enough password 99", role)
         s.close()
-        with TestClient(main.app, base_url="http://localhost:8000", client=("127.0.0.1", 50011)) as u:
+        with TestClient(main.app, base_url="http://localhost:8000", client=("127.0.0.1", 50011 + n)) as u:
             u.post("/login", data={"username": name, "password": "a long enough password 99"}, headers=H)
-            assert edit(u, sid).status_code == 403 and "edit-link" not in u.get("/admin").text
+            home = "/admin" if role == "moderator" else "/operator"
+            page = u.get(home).text
+            assert f"/admin/{sid}/edit-link" in page and ("v=first" in page) == (role == "moderator")   # no links for operators
+            r = u.post(f"/admin/{sid}/edit-link", data={"url": new, "title": "T", "back_to": home}, headers=H, follow_redirects=False)
+            assert r.headers["location"].startswith(home + "?ok=")
+        assert (get(sid).url, get(sid).status, get(sid).admin_edited_by) == (new, "pending", name)
+        s = d.SessionLocal()
+        row = s.query(d.AuditEntry).filter(d.AuditEntry.detail.contains(new)).one(); s.close()
+        assert row.username == name and "v=first" in row.detail and row.outcome == "done"
+    assert "by-operator" in c.get("/admin/audit").text
+
+
+def test_an_operator_can_fix_a_title_without_touching_the_unseen_link(c):
+    _song_with("playing"); sid = skips(1)[0]
+    r = c.post(f"/admin/{sid}/edit-link", data={"url": "", "title": "Fixed", "back_to": "/operator"}, headers=H, follow_redirects=False)
+    x = get(sid); assert "/operator?ok=" in r.headers["location"]
+    assert (x.title, x.status) == ("Fixed", "approved") and x.url.endswith("first")
+    trail = c.get("/admin/audit").text; assert "Skip 0" in trail and "Fixed" in trail
+
+
+def test_the_public_and_other_sites_cannot_edit(c):
+    sid = skips(1)[0]
     assert edit(guest(), sid).status_code in (303, 401, 403) and get(sid).url.endswith("first")
     assert edit(c, sid, origin="https://evil.example").status_code == 403 and get(sid).url.endswith("first")
 
-
 def test_the_tag_shows_to_staff_and_submitter_and_the_change_is_recorded(c):
     sid, tok = _song_with("approved", url="https://www.youtube.com/watch?v=first"); edit(c, sid)
-    assert "edited by admin" in c.get("/admin").text
+    assert "edited by staff" in c.get("/admin").text
     page = guest().get(f"/s/{tok}").text
-    assert "Edited by an administrator" in page and NEW in page and "(admin)" not in page     # not who did it
+    assert "Edited by our staff" in page and NEW in page and "(admin)" not in page     # not who did it
     c.post(f"/admin/{sid}/approve", headers=H)
-    assert "edited by admin" in c.get("/operator").text
+    assert "edited by staff" in c.get("/operator").text
     trail = c.get("/admin/audit").text
     assert "Edited a submitter&#39;s link" in trail and "v=first" in trail and "v=second" in trail
-    assert "Edited by admin" in c.get("/admin/export.csv").text.splitlines()[0]
+    assert "Edited by staff" in c.get("/admin/export.csv").text.splitlines()[0]
     assert ".editlink input" in c.get("/static/admin.js").text              # no reload over a half-typed correction

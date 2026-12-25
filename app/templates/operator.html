@@ -4,10 +4,23 @@
   <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
   {% if s.warning %}<span class="badge warn">⚠ Flashing lights</span>{% endif %}
   <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}
-  {% if s.admin_edited_by %}<span class="badge adminedit" title="An administrator ({{ s.admin_edited_by }}) corrected this for the submitter">✎ edited by admin</span>{% endif %}
+  {% if s.admin_edited_by %}<span class="badge adminedit" title="{{ s.admin_edited_by }} corrected this for the submitter">✎ edited by staff</span>{% endif %}
   {% if s.carried_from %}<span class="badge carried" title="Held over from an earlier show">↪ carried over</span>{% endif %}
   {% if s.promoted_by %}<span class="badge carried" title="Moved into the paid queue by {{ s.promoted_by }}. Nobody paid for it.">↑ moved up</span>{% endif %}
   <small>from {{ s.submitter_name }} · {{ stamp(s.created_at) }}</small>{% if s.youtube_username %} <span class="ytname">▶ <strong>@{{ s.youtube_username }}</strong></span>{% if s.first_time %} <span class="badge firsttime" title="We have never seen this YouTube username before">★ First-time</span>{% endif %}{% endif %}
+{% endmacro %}
+{% macro editform(s) %}
+{# The song's current link is deliberately not shown on this page #}
+{% if not s.erased_at %}<details class="editlink"><summary>Edit link or file</summary>
+  <form method="post" action="/admin/{{ s.id }}/edit-link" enctype="multipart/form-data">
+    <input type="hidden" name="back_to" value="/operator">
+    <label>New link <input name="url" type="url" maxlength="2000" placeholder="Leave empty to keep the current one"></label>
+    <label>Or replace it with a file <input name="audio" type="file" accept="audio/*,video/*"></label>
+    <label>Title <input name="title" maxlength="200" value="{{ s.title }}"></label>
+    <label>Artist <input name="artist" maxlength="200" value="{{ s.artist }}"></label>
+    <small>The payment is not affected, and the change is recorded in the audit trail. {% if s.status in ('rejected', 'removed') %}The song stays {{ 'refused' if s.status == 'rejected' else 'removed' }} until a moderator puts it back.{% else %}A new link or file goes back to a moderator for approval, then the song returns to its place.{% endif %}</small>
+    <button class="txt">Save change</button>
+  </form></details>{% endif %}
 {% endmacro %}
 {% macro row(s, play=False) %}
 {% set sh = shield[s.id] %}
@@ -20,6 +33,7 @@
   {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if blocked %} · <strong>can't be played yet (no safe media)</strong>{% endif %}</small>
   {% else %}<small>· web link{% if blocked %} · <strong>can't be started (link playback is off)</strong>{% elif enforce %} · opens in a new tab, not screened by ChaosShield{% endif %}</small>{% endif %}
   {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
+  {% if play %}{{ editform(s) }}{% endif %}
 </div>
 {% if play %}<div class="rowactions">
 {% if s.tier == 'free' and show.payments_enabled %}
@@ -176,8 +190,8 @@
   <form method="post" action="/admin/{{ s.id }}/unhold" class="rmform"><input type="hidden" name="back_to" value="/operator"><button class="txt">Put back in tonight's queue</button></form></li>{% endfor %}</ul>{% endif %}
 {% if refused %}<details class="collapsible" data-remember="refused" open>
 <summary><h2>Refused and removed ({{ refused|length }})</h2></summary>
-<p><small>Songs a moderator refused, and songs taken out of the queue. Only staff see this list. Moderators can put a removed song back.</small></p>
-<ul class="list">{% for s in refused %}<li class="row"><div>{{ summary(s) }} <small>· <strong>{{ 'Refused' if s.status == 'rejected' else 'Removed' }}</strong></small></div></li>{% endfor %}</ul>
+<p><small>Songs a moderator refused, and songs taken out of the queue. Only staff see this list. Moderators can put a song back for moderation.</small></p>
+<ul class="list">{% for s in refused %}<li class="row"><div>{{ summary(s) }} <small>· <strong>{{ 'Refused' if s.status == 'rejected' else 'Removed' }}</strong></small>{{ editform(s) }}</div></li>{% endfor %}</ul>
 </details>{% endif %}
 <script src="{{ asset('admin.js') }}"></script>
 <script src="{{ asset('shield.js') }}"></script>

@@ -744,7 +744,7 @@ def test_refused_and_removed_songs_share_one_staff_only_section_below_the_chaosv
     assert "Refused and removed (2)" in page and 'data-remember="refused"' in page
     assert page.index('data-remember="vault"') < page.index('data-remember="refused"')          # below ChaosVault
     assert "Reason given: Not our style" in page and "Removal note: Asked to leave" in page
-    assert f'action="/admin/{removed}/restore"' in page and f'action="/admin/{refused}/restore"' not in page
+    assert f'action="/admin/{removed}/restore"' in page and f'action="/admin/{refused}/restore"' in page
     assert "Removed from the queue (" not in page and "Rejected paid submissions" not in page   # the old sections are gone
     assert "Gone song" in c.get("/operator").text and "Refused and removed (2)" in c.get("/operator").text
     for who in (guest("203.0.113.120"),):                                                      # the public never sees them

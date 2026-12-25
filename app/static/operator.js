@@ -1,5 +1,5 @@
 // Keep the operator console current as moderators approve songs: reload every 10 s unless the operator
-// is typing, has a dialog open, or is listening to a song in this tab (a reload would cut it off).
+// is typing, has a dialog or an "Edit link or file" form open, or is listening to a song in this tab (a reload would cut it off).
 // (No animation; a plain page refresh.)
 function listening() {
   return [...document.querySelectorAll('audio')].some(a => !a.paused || (a.currentTime > 0 && !a.ended));
@@ -7,7 +7,8 @@ function listening() {
 setInterval(() => {
   const a = document.activeElement;
   const typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
-  if (!typing && !listening() && document.visibilityState === 'visible') location.reload();
+  const editing = document.querySelector('details.editlink[open]');
+  if (!typing && !editing && !listening() && document.visibilityState === 'visible') location.reload();
 }, 10000);
 
 // Play / pause the song on air as audio in this tab. The server only ever offers audio (never video) and only

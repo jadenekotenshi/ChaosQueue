@@ -81,7 +81,7 @@ def carry_held(db: Session, show: Show) -> int:
     return n
 
 
-MOVABLE = ("pending", "needs_edit", "approved", "held", "removed")       # not played, not on air, not rejected
+MOVABLE = ("pending", "needs_edit", "approved", "held", "removed", "rejected")       # not played, not on air
 
 
 def move_problem(db: Session, sub: Submission) -> str:
@@ -92,7 +92,9 @@ def move_problem(db: Session, sub: Submission) -> str:
     if sub.erased_at:
         return "That song was erased at the submitter's request."
     if sub.status not in MOVABLE:
-        return "Only songs that haven't played, aren't on air and weren't rejected can be moved."
+        return "Only songs that haven't played and aren't on air can be moved."
+    if sub.status == "rejected" and sub.source_type == "file" and not sub.file_name:
+        return "That song has no file any more, so there is nothing to play."
     if sub.payment_status in ("pending", "refunded"):
         return "That song's payment was never completed or was refunded, so it can't be moved."
     if get_setting(db, "queue_state") == "ended":
@@ -102,7 +104,7 @@ def move_problem(db: Session, sub: Submission) -> str:
 
 def move_to_current(db: Session, sub: Submission) -> str:
     """Bring a song from a past show into the current one. It keeps its approval, payment and place within its queue
-    (like a held song carried over), except that a removed song goes back to moderation. Returns "" on success or
+    (like a held song carried over), except that a removed or refused song goes back to moderation. Returns "" on success or
     the reason it could not be moved."""
     why = move_problem(db, sub)
     if why:
@@ -110,7 +112,7 @@ def move_to_current(db: Session, sub: Submission) -> str:
     sub.carried_from, sub.show_id = sub.show_id, current(db).id
     if sub.status == "held":
         sub.status, sub.held_status = (sub.held_status or "approved"), ""
-    elif sub.status == "removed":
+    elif sub.status in ("removed", "rejected"):
         sub.status, sub.moderator_note = "pending", ""
     sub.updated_at = utcnow()
     db.commit()
