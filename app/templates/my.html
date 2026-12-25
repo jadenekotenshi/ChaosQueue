@@ -47,16 +47,23 @@
 
 {% if items %}
 <ul class="list">
-{% for s, editable in items %}
+{% for s, editable, retitle in items %}
   <li class="row"><div>
     <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} <small>by {{ s.artist }}</small>{% endif %}
     <span class="badge {{ s.tier }}">{{ s.tier_label }}</span><br>
     Status: <strong>{{ labels.get(s.status, s.status) }}</strong>
     {% if s.status == 'needs_edit' and s.moderator_note %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ s.moderator_note }}</div>
     {% elif s.status in ('rejected', 'removed') and s.moderator_note %}<br><small>Note: {{ s.moderator_note }}</small>{% endif %}
+    {% if retitle %}<details class="editlink"><summary>Change title or artist</summary>
+      <form method="post" action="/my/songs/{{ s.id }}/title">
+        <label>Song title <input name="title" maxlength="200" value="{{ s.title }}"></label>
+        <label>Artist <input name="artist" maxlength="200" value="{{ s.artist }}"></label>
+        {% if s.status == 'approved' or (s.status == 'held' and s.held_status in ('', 'approved')) %}<small>A moderator checks the new wording before your song can play. It keeps its place in the queue{% if s.payment_status == 'paid' %} and your payment{% endif %}.</small>{% endif %}
+        <button class="txt">Save</button>
+      </form></details>{% endif %}
   </div>
   <div class="actions">
-    {% if editable %}<a class="pill" href="/s/{{ s.edit_token }}/edit">{{ 'Fix and resubmit' if s.status == 'needs_edit' else 'Edit' }}</a>{% endif %}
+    {% if editable %}<a class="pill" href="/s/{{ s.edit_token }}/edit">{{ 'Fix and resubmit' if s.status == 'needs_edit' else 'Change the music or note' if retitle else 'Edit' }}</a>{% endif %}
     <a class="pill" href="/s/{{ s.edit_token }}">Details</a>
   </div></li>
 {% endfor %}

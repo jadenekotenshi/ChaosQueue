@@ -41,6 +41,7 @@
       {% if sh.scr and sh.scr.override_at %}<small>Allowed by {{ sh.scr.override_by }}: {{ sh.scr.override_reason }}</small>{% endif %}
       {% if sh.status in ('BLOCKED', 'CAUTION') %}<a href="/admin/shield/review/{{ s.id }}">Review this video</a>{% endif %}
     </div>
+    {% if s.retitled_from and s.status == 'pending' %}<p class="notice"><strong>Only the title or artist changed</strong> since this song was approved. It was: {{ s.retitled_from }}. The music is the same, and approving it returns it to its place in the queue.</p>{% endif %}
     {# Not yet approved: "Approve with warning" covers adding one, so this form is only for songs already in the queue (or an
        unapproved song that already carries a warning, so it can still be cleared). #}
     {% if s.status in ('approved', 'playing') or (s.status == 'pending' and s.warning) %}

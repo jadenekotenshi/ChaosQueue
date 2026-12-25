@@ -62,6 +62,8 @@ class Submission(Base):
     edit_token: Mapped[str] = mapped_column(String(64), default=lambda: secrets.token_urlsafe(24), index=True)
     edit_count: Mapped[int] = mapped_column(Integer, default=0)
     admin_edited_by: Mapped[str] = mapped_column(String(80), default="")   # staff member who last corrected the link/title for them
+    # "Title / Artist" as last approved, while a submitter's change of only those words waits for a moderator
+    retitled_from: Mapped[str] = mapped_column(String(410), default="")
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     erased_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # personal details erased on request (erase.py)
     # Consent record: submitter attested to rights + agreed to the terms
@@ -255,7 +257,7 @@ _NEW_COLUMNS = {
     "held_status": "VARCHAR(10) DEFAULT ''", "carried_from": "INTEGER DEFAULT 0",
     "queue_ts": "FLOAT", "promoted_by": "VARCHAR(80) DEFAULT ''", "promoted_at": "DATETIME",
     "user_id": "INTEGER DEFAULT 0",
-    "admin_edited_by": "VARCHAR(80) DEFAULT ''", "erased_at": "DATETIME",
+    "admin_edited_by": "VARCHAR(80) DEFAULT ''", "retitled_from": "VARCHAR(410) DEFAULT ''", "erased_at": "DATETIME",
     "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
     "payment_method": "VARCHAR(10) DEFAULT ''", "paypal_order_id": "VARCHAR(64) DEFAULT ''", "paypal_capture_id": "VARCHAR(64) DEFAULT ''",
     "malware_checked": "VARCHAR(100) DEFAULT ''", "malware_status": "VARCHAR(10) DEFAULT ''",

@@ -844,7 +844,7 @@ async def edit_submit(
     if f_name != old_file:
         malware.reset(sub, stored if clean else "")
     # Any edit goes back through moderation (and out of the queue if it was approved)
-    sub.status, sub.approved_at, sub.moderator_note = "pending", None, ""
+    sub.status, sub.approved_at, sub.moderator_note, sub.retitled_from = "pending", None, "", ""
     queues.unpromote(sub)
     sub.warning, sub.warning_note = 0, ""
     sub.edit_count += 1
@@ -1152,7 +1152,11 @@ register_all_limiter = RateLimiter(200, 60 * 60)    # and overall, so a flood ca
 verify_limiter = RateLimiter(30, 10 * 60)
 email_limiter = RateLimiter(3, 60 * 60)             # per account: confirmation emails (stops using us to mail someone)
 
-MY_NOTES = {"links": "Your links were saved.", "bademail": "That doesn't look like a valid email address.", "welcome": "Your account is ready. Songs you submit while signed in appear here, and you can edit them.",
+MY_NOTES = {"retitled": "The title and artist were saved.",
+            "retitled_review": "Saved. A moderator needs to OK the new wording, and then your song returns to its place in the queue.",
+            "retitle_same": "Nothing was changed.",
+            "retitle_late": "That song's title and artist can't be changed now.",
+            "links": "Your links were saved.", "bademail": "That doesn't look like a valid email address.", "welcome": "Your account is ready. Songs you submit while signed in appear here, and you can edit them.",
             "connected": "Connected. You can now sign in that way too.", "disconnected": "Disconnected.",
             "sent": "We sent a confirmation link to your email address.",
             "saved": "Your email address was changed. We sent a confirmation link to the new address.",
@@ -1354,7 +1358,7 @@ def my_songs(request: Request, db: Session = Depends(get_db), user=Depends(requi
 def _my_page(request: Request, db: Session, user, note: str = "", links: dict | None = None, link_errors: dict | None = None):
     rows = list(db.scalars(select(Submission).where(Submission.user_id == user.id).order_by(Submission.id.desc()).limit(200)))
     resp = templates.TemplateResponse(request, "my.html", {
-        "me": user, "items": [(s, can_edit(db, s)) for s in rows], "note": MY_NOTES.get(note) or SOCIAL_NOTES.get(note, ""),
+        "me": user, "items": [(s, can_edit(db, s), can_retitle(db, s)) for s in rows], "note": MY_NOTES.get(note) or SOCIAL_NOTES.get(note, ""),
         "social": [(p, name, p in social.connected(db, user)) for p, name in social.LABELS.items()
                    if social.enabled(p) or p in social.connected(db, user)] if user.role == "submitter" else [],
         "email_on": notify.enabled(), "is_admin": user.role == "administrator",
@@ -1363,6 +1367,45 @@ def _my_page(request: Request, db: Session, user, note: str = "", links: dict | 
         "can_operate": user.role in accounts.OPERATE_ROLES}, status_code=400 if link_errors else 200)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+RETITLE = ("pending", "approved", "held")           # sent back: "Fix and resubmit" covers it; on air, played or refused: too late
+retitle_limiter = RateLimiter(20, 10 * 60)          # per account
+
+
+def can_retitle(db: Session, sub: Submission) -> bool:
+    if sub.status == "held":
+        return not sub.erased_at
+    return sub.status in RETITLE and can_edit(db, sub)
+
+
+@app.post("/my/songs/{sub_id}/title")
+def my_retitle(sub_id: int, request: Request, title: str = Form(""), artist: str = Form(""),
+               db: Session = Depends(get_db), user=Depends(require_user)):
+    """A signed-in submitter corrects only the title and artist of their own song. The music, payment, screening and any
+    flashing-lights warning stay. The words appear on stream, so an approved song needs a moderator's OK again, but it
+    keeps its place in the queue, and the moderator is told that nothing else changed."""
+    sub = db.get(Submission, sub_id)
+    if sub is None or not sub.user_id or sub.user_id != user.id:
+        raise HTTPException(404)                             # the same answer whether it exists or is someone else's
+    retitle_limiter.check(str(user.id))
+    title, artist = " ".join(title.split())[:200], " ".join(artist.split())[:200]
+    if not can_retitle(db, sub):
+        return RedirectResponse("/my?note=retitle_late", status_code=303)
+    if (title, artist) == (sub.title, sub.artist):
+        return RedirectResponse("/my?note=retitle_same", status_code=303)
+    old = f"{sub.title or 'Untitled'} / {sub.artist or 'no artist'}"
+    audit_detail(request, f"title/artist was {old[:130]} now {title[:60]} / {artist[:60]}")
+    approved = (sub.held_status or "approved" if sub.status == "held" else sub.status) == "approved"
+    if approved:
+        at = sub.approved_at
+        queues.back_to_moderation_keeping_place(sub)
+        sub.approved_at, sub.retitled_from = at, old         # approving it again is not a new arrival (no second alert)
+    sub.title, sub.artist = title, artist
+    sub.edit_count += 1
+    sub.updated_at = utcnow()
+    db.commit()
+    return RedirectResponse("/my?note=" + ("retitled_review" if approved else "retitled"), status_code=303)
 
 
 links_limiter = RateLimiter(20, 60 * 60)            # per account: "other" links are looked up on an outside service
@@ -1771,8 +1814,10 @@ def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db:
     if sub.price_cents and sub.payment_status not in ("paid", "refunded"):    # refunded: reinstated as a free song
         raise HTTPException(409, "Payment has not been received for this submission")
     sub.status = "approved"
-    sub.approved_at = utcnow()
-    sub.shuffle_key = random.random()
+    if not (sub.retitled_from and sub.approved_at):          # only its title changed: same place, and no second alert
+        sub.approved_at = utcnow()
+        sub.shuffle_key = random.random()
+    sub.retitled_from = ""
     if warn == "1":
         sub.warning, sub.warning_note = 1, " ".join(warning_note.split())[:200]
     db.commit()
@@ -2010,7 +2055,7 @@ async def edit_link(sub_id: int, request: Request, url: str = Form(""), title: s
             sub.source_type, sub.url, sub.file_name, sub.original_filename = "link", new, "", ""
             sub.fetch_status, sub.fetch_note = linkfetch.initial_status(new)
         malware.reset(sub, stored if clean else "")
-        sub.warning, sub.warning_note = 0, ""
+        sub.warning, sub.warning_note, sub.retitled_from = 0, "", ""
         if sub.status == "needs_edit":
             sub.moderator_note = ""                          # the change that was asked for has been made
         if not refused:
@@ -2104,6 +2149,7 @@ def restore_removed(sub_id: int, request: Request, back_to: str = Form(""), db: 
     if sub.source_type == "link" and sub.fetch_status == linkfetch.FETCHING:
         sub.fetch_status, sub.fetch_note = linkfetch.initial_status(sub.url)      # refused mid-check: check it again
     sub.status, sub.approved_at, sub.moderator_note, sub.updated_at = "pending", None, "", utcnow()
+    sub.retitled_from = ""
     db.commit()
     audit_detail(request, "was refused" if was == "rejected" else "was removed")
     log.info("%s put submission %s back for moderation (was %s)", me.username, sub.id, was)
