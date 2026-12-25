@@ -28,6 +28,8 @@ MAX_QUEUE_LENGTH = _int("MAX_QUEUE_LENGTH", 0)
 # Most songs one YouTube username may have in a show (0 = unlimited). Rejected and removed songs don't count.
 # The operator can change it on the control panel; this is the starting value.
 USER_SUBMISSION_MAX = _int("USER_SUBMISSION_MAX", 0)
+# Most FREE songs one account may send for a show (0 = no limit). While it is on, a guest gets one, by YouTube username.
+USER_FREE_MAX = _int("USER_FREE_MAX", 0)
 
 # People can create their own "submitter" account (to see and edit their songs and be emailed when one is sent back).
 # Set ALLOW_REGISTRATION=0 to close sign-up (existing accounts keep working).

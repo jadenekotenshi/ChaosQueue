@@ -572,6 +572,21 @@ def remove_file(name: str) -> None:
         (config.UPLOAD_DIR / name).unlink(missing_ok=True)
 
 
+def check_free_allowance(db: Session, acct, youtube_key: str) -> None:
+    """Refuse a free song from someone who has used up their free songs for this show (ValueError with the reason)."""
+    if queues.free_songs_left(db, acct.id if acct else 0, youtube_key) != 0:
+        return
+    cap = queues.user_free_limit(db)
+    if acct:
+        why = f"You've used all {cap} of your free songs for this show." if cap > 1 else "You've used your free song for this show."
+    else:
+        why = "That YouTube username has already been used for a free song in this show, and guests get one."
+        if cap > queues.GUEST_FREE_MAX and config.ALLOW_REGISTRATION:
+            why += f" With an account you can send up to {cap}."
+    raise ValueError(why + (" Skip and Priority Skip are still open." if "skip" in queues.available_tiers(db)
+                            else " Please try again at the next show."))
+
+
 def _submit_page(request, db, error=None, form=None, status=200):
     acct = optional_user(request, db)
     if not form and acct:                 # signed in: start from what we already know about them
@@ -582,6 +597,7 @@ def _submit_page(request, db, error=None, form=None, status=200):
         request, "submit.html",
         {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": queues.available_tiers(db),
          "pay_methods": payments.methods(),
+         "free_left": queues.free_songs_left(db, acct.id if acct else 0),
          "acct": acct, "can_register": config.ALLOW_REGISTRATION, "email_on": notify.enabled(), **_terms_ctx(db)},
         status_code=status)
 
@@ -609,7 +625,7 @@ def privacy(request: Request):
         "login_months": accounts.LOG_KEEP_DAYS // 30, "audit_months": audit.KEEP_DAYS // 30})
 
 
-REFUSAL_CODES = (("malware", "malware"), ("closed right now", "closed"), ("queue option", "bad_tier"), ("how to pay", "pay_method"), ("not available yet", "tier_unavailable"),
+REFUSAL_CODES = (("malware", "malware"), ("free song", "free_person_limit"), ("closed right now", "closed"), ("queue option", "bad_tier"), ("how to pay", "pay_method"), ("not available yet", "tier_unavailable"),
                  ("free queue is full", "free_full"), ("queue is full right now", "queue_full"),
                  ("free submissions are paused", "free_paused"), ("email address is required", "email_required"),
                  ("enter your name", "name_missing"), ("youtube", "youtube_name"), ("already have", "person_limit"),
@@ -678,10 +694,18 @@ async def submit(
             raise ValueError(f"You already have {cap} song{'s' if cap != 1 else ''} in tonight's show, which is the most "
                              f"one person can have. Please try again at the next show, or ask the hosts "
                              f"if you need to change something.")
+        if tier == "free":
+            check_free_allowance(db, acct, youtube.key(yt))
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
             stored, original, clean = await save_upload(audio, db)
         url, stored, original = source_fields(source_type, url, stored, original, None)
+        if tier == "free" and stored:          # again: another song of theirs may have arrived during this upload
+            try:
+                check_free_allowance(db, acct, youtube.key(yt))
+            except ValueError:
+                remove_file(stored)
+                raise
     except ValueError as e:
         log.info("submission refused: %s (tier=%s, source=%s)", _refusal_code(str(e)),
                  tier if tier in config.TIERS else "?", source_type if source_type in ("link", "file") else "?")
@@ -2278,16 +2302,19 @@ async def tunnel_ack(request: Request):
 
 @app.post("/admin/limits")
 def set_limits(request: Request, free_max: str = Form(""), max_queue: str = Form(""),
-               user_max: str | None = Form(None), db: Session = Depends(get_db), me=Depends(require_operator)):
-    """Free-queue and total-queue length limits (operators and administrators) and the most songs one person may have
-    in a show (administrators only; operators can see it). 0 = unlimited."""
-    if user_max is not None and me.role != "administrator":
+               user_max: str | None = Form(None), user_free_max: str | None = Form(None),
+               db: Session = Depends(get_db), me=Depends(require_operator)):
+    """Free-queue and total-queue length limits (operators and administrators) and the most songs, and free songs, one
+    person may have in a show (administrators only; operators can see them). 0 = unlimited."""
+    if (user_max is not None or user_free_max is not None) and me.role != "administrator":
         raise HTTPException(403, "Only an administrator can change the per-user limit")
     audit_detail(request, f"free max {free_max[:8] or '-'}, total max {max_queue[:8] or '-'}"
-                          + ("" if user_max is None else f", per user {user_max[:8] or '-'}"))
+                          + ("" if user_max is None else f", per user {user_max[:8] or '-'}")
+                          + ("" if user_free_max is None else f", free per user {user_free_max[:8] or '-'}"))
     try:
         f, t = _limit_value(free_max, "The free queue limit"), _limit_value(max_queue, "The total queue limit")
         u = None if user_max is None else _limit_value(user_max, "The per-user limit")
+        uf = None if user_free_max is None else _limit_value(user_free_max, "The free songs per person limit")
     except ValueError as e:
         from urllib.parse import quote
         return RedirectResponse(f"/operator?error={quote(str(e))}#controls", status_code=303)
@@ -2295,6 +2322,8 @@ def set_limits(request: Request, free_max: str = Form(""), max_queue: str = Form
     set_setting(db, "max_queue", t)
     if u is not None:
         set_setting(db, "user_max", u)
+    if uf is not None:
+        set_setting(db, "user_free_max", uf)
     return RedirectResponse("/operator#controls", status_code=303)
 
 

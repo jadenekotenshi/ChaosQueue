@@ -168,9 +168,11 @@
   <label>Free queue max <input type="number" name="free_max" min="0" max="10000" value="{{ show.free_max if show.free_max else 0 }}" aria-describedby="limits-help"></label>
   <label>Total queue max <input type="number" name="max_queue" min="0" max="10000" value="{{ show.total_max if show.total_max else 0 }}" aria-describedby="limits-help"></label>
   {% if is_admin %}<label>Songs per person <input type="number" name="user_max" min="0" max="10000" value="{{ show.user_max if show.user_max else 0 }}" aria-describedby="limits-help"></label>
-  {% else %}<span class="pill" id="user-max-view" title="Set by an administrator">Songs per person: {{ show.user_max if show.user_max else 'no limit' }} <small>(set by an administrator)</small></span>{% endif %}
+  <label>Free songs per person <input type="number" name="user_free_max" min="0" max="10000" value="{{ show.user_free_max }}" aria-describedby="limits-help"></label>
+  {% else %}<span class="pill" id="user-max-view" title="Set by an administrator">Songs per person: {{ show.user_max if show.user_max else 'no limit' }} <small>(set by an administrator)</small></span>
+  <span class="pill" title="Set by an administrator">Free songs per person: {{ show.user_free_max if show.user_free_max else 'no limit' }} <small>(set by an administrator)</small></span>{% endif %}
   <button class="txt">Save limits</button>
-  <small id="limits-help">0 = unlimited. Songs per person (changed by administrators only): a signed-in submitter is counted by account, anyone else by the YouTube username they give; rejected and removed songs don't count. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
+  <small id="limits-help">0 = unlimited. Songs per person (changed by administrators only): a signed-in submitter is counted by account, anyone else by the YouTube username they give; rejected and removed songs don't count. Free songs per person limits only unpaid songs and works per account; while it is on, a guest gets 1 free song per show, by YouTube username. Songs waiting now: free {{ show.free_used }}{{ ' of ' ~ show.free_max if show.free_max }}, total {{ show.total_used }}{{ ' of ' ~ show.total_max if show.total_max }}
     (includes songs awaiting moderation). When the free queue is full the queue becomes paid-only by itself and reopens as songs play; when the total is full all new submissions are refused.</small>
 </form>
 

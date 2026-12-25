@@ -366,11 +366,13 @@ def user_limit(db: Session) -> int:
     return max(0, int(raw)) if raw.strip().isdigit() else config.USER_SUBMISSION_MAX
 
 
-def user_count(db: Session, youtube_key: str, user_id: int = 0) -> int:
+def user_count(db: Session, youtube_key: str, user_id: int = 0, free_only: bool = False) -> int:
     """Songs this person has in tonight's show. A signed-in submitter is counted by their ACCOUNT (so changing the
     YouTube name they type doesn't help); a guest is counted by the YouTube username they gave (which also counts
     songs that username's owner submitted while signed in). Rejected and removed songs don't count (so a removal
-    frees the slot), and neither does a paid checkout that was never completed."""
+    frees the slot), and neither does a paid checkout that was never completed.
+    free_only counts the songs they sent for free: also one the hosts since moved into the paid queue, but not a paid
+    song that was refunded, nor one the hosts held over from an earlier show (it was sent for that show, not this one)."""
     from sqlalchemy import func
     if user_id:
         who = Submission.user_id == user_id
@@ -378,9 +380,34 @@ def user_count(db: Session, youtube_key: str, user_id: int = 0) -> int:
         who = Submission.youtube_key == youtube_key
     else:
         return 0
-    return db.scalar(select(func.count()).select_from(Submission).where(
+    q = select(func.count()).select_from(Submission).where(
         who, Submission.status.notin_(("rejected", "removed")),
-        Submission.payment_status != "pending", _here(db))) or 0
+        Submission.payment_status != "pending", _here(db))
+    if free_only:
+        q = q.where(Submission.price_cents == 0, Submission.carried_from == 0)
+    return db.scalar(q) or 0
+
+
+GUEST_FREE_MAX = 1          # free songs per show for someone without an account, while the free-song limit is on
+
+
+def user_free_limit(db: Session) -> int:
+    """Most free songs one account may send for a show; 0 = no limit. Blank setting = the .env starting value."""
+    raw = get_setting(db, "user_free_max")
+    return max(0, int(raw)) if raw.strip().isdigit() else config.USER_FREE_MAX
+
+
+def free_songs_left(db: Session, user_id: int = 0, youtube_key: str = "") -> int | None:
+    """Free songs this person may still send for tonight's show, or None if there is no limit. An account is counted by
+    account; a guest gets GUEST_FREE_MAX per YouTube username (the full allowance while the name isn't known yet).
+    Never more than the overall songs-per-person limit leaves them."""
+    cap = user_free_limit(db)
+    if not cap:
+        return None
+    left = (cap if user_id else GUEST_FREE_MAX) - user_count(db, youtube_key, user_id, free_only=True)
+    if user_limit(db):
+        left = min(left, user_limit(db) - user_count(db, youtube_key, user_id))
+    return max(0, left)
 
 
 MIN_PRICE_CENTS, MAX_PRICE_CENTS = 100, 50000        # $1.00 - $500.00 (Stripe's own minimum is lower)
@@ -462,6 +489,6 @@ def show_state(db: Session) -> dict:
         "free_order": get_setting(db, "free_order"),   # fifo | random
         "free_max": free_max, "free_used": free_used, "free_full": free_full,
         "total_max": total_max, "total_used": total_used, "total_full": total_full,
-        "user_max": user_limit(db),
+        "user_max": user_limit(db), "user_free_max": user_free_limit(db),
         "skip_price": prices(db)[0], "super_price": prices(db)[1],
     }

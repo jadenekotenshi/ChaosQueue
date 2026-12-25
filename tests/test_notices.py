@@ -289,6 +289,8 @@ def test_only_administrators_change_the_per_person_limit_and_operators_can_see_i
     r = o.post("/admin/limits", data={"free_max": "", "max_queue": "", "user_max": "99"}, headers=H, follow_redirects=False)
     assert r.status_code == 403
     s = d.SessionLocal(); assert queues.user_limit(s) == 3; s.close()
+    r = o.post("/admin/limits", data={"free_max": "", "max_queue": "", "user_free_max": "99"}, headers=H, follow_redirects=False)
+    assert r.status_code == 403 and "Free songs per person: no limit" in page and 'name="user_free_max"' not in page
     # the operator can still set the queue-length limits (no per-person field in their form)
     r = o.post("/admin/limits", data={"free_max": "7", "max_queue": "9"}, headers=H, follow_redirects=False)
     assert r.status_code == 303

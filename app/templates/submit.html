@@ -16,7 +16,9 @@
 {% elif show.state == 'ended' %}<div class="notice">Tonight's show has ended. Thanks for joining the chaos!</div>
 {% elif show.total_full %}<div class="notice">The queue is full right now &mdash; please try again after a few songs have played.</div>{% elif show.free_full and not show.paid_only_manual %}<div class="notice">The free queue is full right now &mdash; Skip and Priority Skip are still open.</div>{% elif show.paid_only %}<div class="notice">Free submissions are paused right now &mdash; Skip and Priority Skip are still open.</div>{% endif %}
 {% set closed = show.state != 'open' %}
+{% set free_off = show.paid_only or free_left == 0 %}
 {% set chosen = form.tier or ('skip' if show.paid_only else 'free') %}
+{% if free_left == 0 and chosen == 'free' %}{% set chosen = '' %}{% endif %}{# used up: they pick a paid option themselves #}
 <form method="post" action="/submit" enctype="multipart/form-data" class="card">
   <fieldset class="bare" {{ 'disabled' if closed }}>
   <label>Your name <input name="name" required maxlength="120" value="{{ form.name or '' }}"></label>
@@ -40,9 +42,12 @@
 
   <fieldset>
     <legend>Choose your queue</legend>
+    {% if free_left is not none %}<p class="freeleft">Free songs you can still send for this show: <strong>{{ free_left }}</strong>{% if acct %} of {{ show.user_free_max }}.
+      {% if free_left == 0 %}{{ 'Skip and Priority Skip are still open.' if show.payments_enabled else 'Please come back for the next show.' }}{% endif %}
+      {% else %}. <small>Guests get one free song per show, counted by YouTube username.{% if can_register and show.user_free_max > 1 %} With an account you can send up to {{ show.user_free_max }}.{% endif %}</small>{% endif %}</p>{% endif %}
     <div class="tiers">
     {% for key, t in tiers.items() %}
-    <label class="tiercard {{ 'off' if key == 'free' and show.paid_only }}"><input type="radio" name="tier" value="{{ key }}" {{ 'checked' if chosen == key }} {{ 'disabled' if key == 'free' and show.paid_only }}>
+    <label class="tiercard {{ 'off' if key == 'free' and free_off }}"><input type="radio" name="tier" value="{{ key }}" required {{ 'checked' if chosen == key }} {{ 'disabled' if key == 'free' and free_off }}>
       <span class="tiercard-body">
         {% if key == 'skip' %}<img src="/static/img/skip.png" alt="">{% elif key == 'super' %}<img src="/static/img/priority_skip.png" alt="">{% endif %}
         <strong>{{ 'Priority Skip' if key == 'super' else t.label }}</strong>
