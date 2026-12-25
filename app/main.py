@@ -1779,7 +1779,7 @@ def operator_console(request: Request, db: Session = Depends(get_db), me=Depends
         "ok": ok[:200],
         "now": now, "upnext": upnext, "prev": prev, "paid": paid, "free": free, "msg": msg[:200],
         "held": queues.held_here(db), "held_total": shows.held_count(db), "autostart_hold": queues.autostart_held(db),
-        "refused": queues.refused_and_removed(db),
+        "refused": queues.refused_and_removed(db), "played": queues.recently_played(db),
         "link_playback": queues.link_playback_allowed(db), "now_audio": _now_audio(db, now),
         "pending_count": len(pending), "shield": rows, "prot": shield_auth.protection_status(db),
         "enforce": config.SHIELD_ENFORCE, "labels": SHIELD_LABELS})
@@ -1993,6 +1993,22 @@ def change_position(sub_id: int, request: Request, position: str = Form(""), bac
     audit_detail(request, f"to position {pos if pos else 'end'} of its queue" if ok else message)
     if ok:
         log.info("%s moved submission %s within its queue (%s)", me.username, sub.id, message)
+    return _console_back(back_to, message, ok)
+
+
+@app.post("/admin/{sub_id}/requeue")
+def requeue_played(sub_id: int, request: Request, position: str = Form(""), where: str = Form(""), back_to: str = Form(""),
+                   db: Session = Depends(get_db), me=Depends(require_staff)):
+    """Put a played song (skipped for now, to play later) back in the queue at any place (1 = next up, blank = the end);
+    where=paid moves a free song into the paid queue instead."""
+    pos, bad = _parse_position(position)
+    if bad:
+        return _console_back(back_to, bad, False)
+    sub = get_sub(db, sub_id)
+    ok, message = queues.requeue(db, sub, pos, me.username, to_paid=where == "paid")
+    audit_detail(request, f"to position {pos if pos else 'end'}, {sub.tier}" if ok else message)
+    if ok:
+        log.info("%s put played submission %s back in the queue", me.username, sub.id)
     return _console_back(back_to, message, ok)
 
 

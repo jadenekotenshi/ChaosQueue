@@ -184,6 +184,27 @@ def promote_to_paid(db: Session, sub: Submission, position: int | None, who: str
     return True, f"Moved \u201c{sub.title or 'Untitled'}\u201d to {where}."
 
 
+def requeue(db: Session, sub: Submission, position: int | None, who: str, to_paid: bool = False) -> tuple[bool, str]:
+    """Take a played song (e.g. one that was skipped for now) out of ChaosVault and put it back in the queue: a paid
+    song among songs of its own kind, a free one in the free queue or, with to_paid, in the paid queue (nothing is
+    charged). It was approved already and keeps its payment and warning, so nothing is asked again and there is no
+    second skip alert. Returns (ok, message)."""
+    name = f"\u201c{sub.title or 'Untitled'}\u201d"
+    if sub.status != "played" or sub.erased_at or sub.show_id != shows.current_id(db):
+        return False, "Only a song played in tonight's show can be put back in the queue."
+    to_paid = to_paid and sub.tier == "free"
+    if to_paid and config.PAYMENT_MODE == "off":
+        return False, "There is no paid queue while the show is free-only."
+    sub.status, sub.started_at, sub.played_at, sub.updated_at = "approved", None, None, utcnow()
+    if to_paid:
+        return promote_to_paid(db, sub, position, who)
+    if sub.tier == "free" and get_setting(db, "free_order") == "random":
+        sub.queue_ts, sub.shuffle_key = None, random.random()
+        db.commit()
+        return True, f"Put {name} back in the free queue. The free queue is in random order, so it has no fixed place."
+    return move_in_queue(db, sub, position)
+
+
 def paid_queue(db: Session) -> list[Submission]:
     return [s for s in _approved(db) if s.tier in ("super", "skip")]
 

@@ -35,6 +35,7 @@ LABELS = {
     "/operator/{sub_id}/start": "Started a song",
     "/operator/{sub_id}/promote": "Moved a song into the paid queue",
     "/admin/{sub_id}/promote": "Moved a song into the paid queue",
+    "/admin/{sub_id}/requeue": "Put a played song back in the queue",
     "/admin/{sub_id}/position": "Changed a song's place in its queue",
     "/operator/{sub_id}/open": "Opened a song's link",
     "/admin/settings": "Changed a queue setting",

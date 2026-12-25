@@ -266,6 +266,12 @@ next up, empty = the end). A Skip can't be put ahead of a Priority Skip, because
 songs can only be placed while the free queue is first-come (in random order they have no fixed place). A hand-placed
 position is forgotten if the song leaves the queue (edited, sent back, rejected, removed or held).
 
+**Skipped a song for now?** Pressing Next marks a song played, and it moves to ChaosVault. Every song there (and in the
+folded **Played** list on the operator console) has a position box with **Back to free queue** or **Back to paid queue**,
+and **To paid** for a free song: type where it should go (1 = next up, empty = the end). It keeps its approval, payment
+and flashing-lights warning, there is no second skip alert, and the audit trail records it. The same placing rules
+apply: a Skip can't pass a Priority Skip, and a random free queue has no fixed places.
+
 The moderator page refreshes itself: every few seconds it asks the server whether tonight's queue has changed (a song
 was approved, moved, played, held or removed, by anyone) and reloads only then. It never reloads while a box has the
 cursor or has text typed in it, and a hidden tab catches up when you return. The operator console reloads every 10

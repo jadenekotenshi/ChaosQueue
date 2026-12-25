@@ -1,0 +1,12 @@
+{# Put a played song back in the queue. Shared by the moderator page and the operator console. #}
+{% macro requeueform(s, show, back_to) %}
+{% set random_free = s.tier == 'free' and show.free_order == 'random' %}
+<form method="post" action="/admin/{{ s.id }}/requeue" class="rmform promoteform">
+  <input type="hidden" name="back_to" value="{{ back_to }}">
+  <label class="srlabel" for="rq{{ s.id }}">Position in the queue</label>
+  <input id="rq{{ s.id }}" class="posinput" name="position" type="number" min="1" max="999" inputmode="numeric" placeholder="end"
+    title="Where it should go: 1 = next up in that queue. Leave empty for the end.{% if random_free %} Only used for the paid queue: the free queue is in random order.{% endif %}">
+  <button class="txt" name="where" value="own" title="{{ 'Put this song back in the free queue' ~ (' (random order, so it has no fixed place)' if random_free else ' at that position') if s.tier == 'free' else 'Put this song back in the paid queue at that position. A Skip can not pass a Priority Skip.' }}">Back to {{ 'free' if s.tier == 'free' else 'paid' }} queue</button>
+  {% if s.tier == 'free' and show.payments_enabled %}<button class="txt promotebtn" name="where" value="paid" title="Put this song in the paid queue at that position. Nothing is charged.">To paid</button>{% endif %}
+</form>
+{% endmacro %}

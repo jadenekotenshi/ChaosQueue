@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_requeue.html" import requeueform %}
 {% block title %}Operator · {{ config.SHOW_NAME }}{% endblock %}
 {% macro summary(s) %}
   <span class="badge {{ s.tier }}">{{ s.tier_label }}</span>
@@ -190,6 +191,11 @@
 <p><small>They left tonight's queue and join the next show automatically when you start a new show.</small></p>
 <ul class="list">{% for s in held %}<li class="row"><div><span class="badge {{ s.tier }}">{{ s.tier_label }}</span> <strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} — {{ s.artist }}{% endif %}</div>
   <form method="post" action="/admin/{{ s.id }}/unhold" class="rmform"><input type="hidden" name="back_to" value="/operator"><button class="txt">Put back in tonight's queue</button></form></li>{% endfor %}</ul>{% endif %}
+{% if played %}<details class="collapsible" data-remember="opvault">
+<summary><h2>Played ({{ played|length }})</h2></summary>
+<p><small>Skipped a song for now? Put it back in the queue here. 1 = next up, empty = the end.</small></p>
+<ul class="list">{% for s in played %}<li class="row"><div>{{ summary(s) }}</div><div class="rowactions">{{ requeueform(s, show, "/operator") }}</div></li>{% endfor %}</ul>
+</details>{% endif %}
 {% if refused %}<details class="collapsible" data-remember="refused" open>
 <summary><h2>Refused and removed ({{ refused|length }})</h2></summary>
 <p><small>Songs a moderator refused, and songs taken out of the queue. Only staff see this list. Moderators can put a song back for moderation.</small></p>
