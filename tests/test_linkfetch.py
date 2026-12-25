@@ -723,7 +723,7 @@ def test_the_chaosvault_lists_every_song_played_and_folds_away_in_both_views(c):
     assert '<details class="collapsible" data-remember="vault" open>' in public
     for page in (staff, public):
         assert "(14 played)" in page
-        assert page.count("Vault song ") == 14                               # every one, not just the latest ten
+        assert page.count("Vault song ") - page.count('data-filter="Vault song ') == 14      # every one, not just the latest ten
     assert "fold.js" in public and "fold.js" in staff                        # remembers open/closed across the 30 s refresh
 
 

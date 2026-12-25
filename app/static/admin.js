@@ -17,7 +17,9 @@ document.querySelectorAll('a[data-confirm]').forEach(a =>
     if (document.querySelector('dialog[open]')) return true;          // never reload under an open confirmation
     if (Array.from(document.querySelectorAll('audio')).some(a => !a.paused)) return true;   // nor cut off a preview
     const a = document.activeElement;
-    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return true;
+    // The filter box comes back as it was after a reload, so it only holds one up while you are actually typing in it
+    if (a && a.id === 'qfilter') { if (Date.now() - (a.dataset.typed || 0) < 3000) return true; }
+    else if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return true;
     if (Array.from(document.querySelectorAll('.editlink input')).some(el => el.value !== el.defaultValue)) return true;
     return Array.from(document.querySelectorAll('input[name=reason], input[name=position], textarea')).some(el => el.value.trim() !== '');
   }

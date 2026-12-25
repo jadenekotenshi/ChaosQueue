@@ -177,6 +177,11 @@ queues on the left (Now playing at the top, ChaosVault folded below them), and t
 to the single-column list and back; the choice is remembered in that browser. Narrow screens always get the single
 column. ChaosVault and Refused and removed start folded in the two-column view and open in the single list, until you
 fold or unfold them yourself.
+**Filter.** The box above the lists on the moderator page filters every one of them at once (paid, free, ChaosVault,
+moderation, sent back, held, refused and removed) by track, artist or submitter (name, YouTube name or email). Capitals
+and accents don't matter, and several words must all match. Folded sections with a match open while the filter is on,
+queued songs show their real place in the queue, and Now playing always stays visible. The filter lasts through page
+refreshes and moderating songs, in that tab only, until you press **Clear filter** or Esc.
 A submitter's own status page (`/s/<link>`) updates itself when the song is approved, sent back, played, removed and so
 on (and when a payment comes through), so they can leave the tab open. **Administrators** also get **Delete permanently** there: it erases the removed song's
 record, ChaosShield results and uploaded file, after a confirmation, and cannot be undone. It is refused for a song

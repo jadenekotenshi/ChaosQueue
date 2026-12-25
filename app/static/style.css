@@ -257,3 +257,9 @@ form:has(input[name=tier][value=free]:checked) .paywith{display:none}
 /* manual review of a blocked video: small on purpose (less of the field of view) */
 .reviewbox video{display:block;width:100%;max-width:400px;max-height:300px;background:#000}
 .reviewbox video[hidden]{display:none}
+/* Moderator page: one filter over every list. Stays in view while scrolling. */
+.filterbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border:1px solid #3a3552;border-radius:12px;padding:.5rem 1rem;margin:1rem 0;background:#0f0818}
+.filterbar[hidden],.row[hidden],.nomatch[hidden]{display:none}
+.filterbar.on{border-color:#ffcc4d}
+.filterbar label{font-weight:700}.filterbar input{flex:1 1 14rem;max-width:28rem;margin:0}
+.qpos{display:none}.filtering .qpos{display:block;color:var(--mut)}
