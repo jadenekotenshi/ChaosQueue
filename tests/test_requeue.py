@@ -94,3 +94,23 @@ def test_the_operator_console_has_it_too_and_others_do_not(c):
     assert back(g, v).status_code in (303, 403) and get(v).status == "played"
     assert back(c, v, back_to="/operator").headers["location"].startswith("/operator?ok=")
     s = d.SessionLocal(); assert s.query(d.AuditEntry).filter_by(action="/admin/{sub_id}/requeue").count(); s.close()
+
+
+@pytest.mark.parametrize("tier,kw", [("free", {}), ("skip", PAID), ("super", PAID)])
+@pytest.mark.parametrize("others", [False, True])
+def test_it_is_saved_when_no_song_of_its_kind_is_waiting(c, tier, kw, others):
+    if others:                                     # songs of the other kinds only
+        for t in {"free", "skip", "super"} - {tier}:
+            song("approved", 1, tier=t, **({} if t == "free" else PAID))
+    v = song("played", 0, tier=tier, **kw)
+    assert "only" in back(c, v, "1").headers["location"]
+    assert get(v).status == "approved" and v in order()
+    s = d.SessionLocal(); e = s.query(d.AuditEntry).order_by(d.AuditEntry.id.desc()).first(); s.close()
+    assert e.action == "/admin/{sub_id}/requeue" and f"(#{v})" in e.target
+
+
+def test_the_vault_and_queue_pages_show_the_move(c):
+    v = song("played", 0, tier="super", title="Deferred song", **PAID)
+    back(c, v)
+    page = c.get("/admin").text
+    assert f"/admin/{v}/requeue" not in page and "Deferred song" in page.split("chaospass.png")[1].split("Free queue (")[0]

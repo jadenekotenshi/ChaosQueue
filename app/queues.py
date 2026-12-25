@@ -202,7 +202,14 @@ def requeue(db: Session, sub: Submission, position: int | None, who: str, to_pai
         sub.queue_ts, sub.shuffle_key = None, random.random()
         db.commit()
         return True, f"Put {name} back in the free queue. The free queue is in random order, so it has no fixed place."
-    return move_in_queue(db, sub, position)
+    where = {"free": "free queue", "skip": "paid queue", "super": "front of the paid queue"}[sub.tier]
+    alone = not any(x.tier == sub.tier for x in _approved(db) if x.id != sub.id)
+    db.commit()                                 # it is back whatever happens next: placing saves nothing if there is nothing to place it among
+    if alone:
+        kind = {"free": "free song", "skip": "Skip", "super": "Priority Skip"}[sub.tier]
+        return True, f"Put {name} back in the {where}. It is the only {kind} waiting."
+    ok, message = move_in_queue(db, sub, position)
+    return ok, message.replace("Moved ", "Put back: ", 1)
 
 
 def paid_queue(db: Session) -> list[Submission]:
