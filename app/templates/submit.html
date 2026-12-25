@@ -62,9 +62,9 @@
   <fieldset class="paywith">
     <legend>Pay with</legend>
     {% for key, label in pay_methods.items() %}
-    <label class="payopt"><input type="radio" name="pay_with" value="{{ key }}" {{ 'checked' if (form.pay_with if form.pay_with in pay_methods else 'card') == key }}> {{ label }}</label>
+    <label class="payopt"><input type="radio" name="pay_with" value="{{ key }}" {{ 'checked' if (form.pay_with if form.pay_with in pay_methods else pay_methods|first) == key }}> {{ label }}</label>
     {% endfor %}
-    <p><small>Only used for Skip and Priority Skip. You'll go to {{ 'Stripe or PayPal' if 'paypal' in pay_methods else 'Stripe' }} to pay, then come back here.</small></p>
+    <p><small>Only used for Skip and Priority Skip. You'll go to {% if 'card' not in pay_methods %}PayPal or Venmo{% elif 'venmo' in pay_methods %}Stripe, PayPal or Venmo{% elif 'paypal' in pay_methods %}Stripe or PayPal{% else %}Stripe{% endif %} to pay, then come back here.</small></p>
   </fieldset>
   {% elif 'paypal' in pay_methods %}
   <p class="paywith"><small>Skip and Priority Skip are paid with PayPal. You'll go to PayPal to pay, then come back here.</small></p>

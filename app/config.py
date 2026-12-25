@@ -101,6 +101,9 @@ PAYPAL_CLIENT_ID = os.environ.get("PAYPAL_CLIENT_ID", "").strip()
 PAYPAL_CLIENT_SECRET = os.environ.get("PAYPAL_CLIENT_SECRET", "").strip()
 PAYPAL_ENV = os.environ.get("PAYPAL_ENV", "live").strip().lower()       # live | sandbox (pretend money)
 
+# Venmo goes through the same PayPal account (US businesses and US buyers, USD only). Needs the PayPal keys above.
+PAYPAL_VENMO = os.environ.get("PAYPAL_VENMO", "0") == "1"
+
 TIERS = {
     "free": {"label": "Free", "price": 0, "rank": 2},
     "skip": {"label": "Skip", "price": SKIP_PRICE_CENTS, "rank": 1},

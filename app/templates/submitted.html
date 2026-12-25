@@ -10,7 +10,8 @@
   {% if sub.price_cents %}
     {% if sub.payment_status == 'paid' %}<p>Payment received ({{ money(sub.price_cents) }}).</p>
     {% elif sub.payment_status == 'refunded' %}<p>Your payment was refunded.</p>
-    {% else %}<p class="error">Payment not completed yet. If you paid just now, refresh in a moment.</p>{% endif %}
+    {% else %}<p class="error">Payment not completed yet. If you paid just now, refresh in a moment.</p>
+    {% if venmo_due %}<p><a class="btn" href="/s/{{ sub.edit_token }}/venmo">Finish paying with Venmo</a></p>{% endif %}{% endif %}
   {% endif %}
   <p>Status: <strong>{{ {'pending':'Awaiting moderation','needs_edit':'Changes requested','approved':'Approved – in the queue','playing':'Playing now!','rejected':'Not accepted','removed':'Removed from the queue','held':'Held for a future show','played':'Played'}[sub.status] }}</strong></p>
   {% if sub.status == 'needs_edit' %}<div class="notice"><strong>The moderator asked for a change:</strong><br>{{ sub.moderator_note }}</div>

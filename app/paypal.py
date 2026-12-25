@@ -8,13 +8,18 @@ or instead of it with PAYMENT_MODE=paypal.
 
 A webhook is only ever a hint to go and look: nothing in it is believed. `settle` asks PayPal's own API, with our
 credentials, about the order id we stored, and checks the amount, currency and song before saying "paid". So a forged
-webhook can do nothing except cause a lookup. Captures and refunds carry a fixed request id, so repeating one is safe.
+webhook can do nothing except cause a lookup.
+
+Venmo is the same order, capture and refund. Only step 2 differs: PayPal supports Venmo only through its own button
+script, so the submitter approves on our page /s/<token>/venmo, which loads that script (see `venmo_policy`).
+
+Captures and refunds carry a fixed request id, so repeating one is safe.
 """
 import logging
 import re
 import threading
 import time
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 import httpx
 
@@ -51,11 +56,35 @@ def site() -> str:
     return "https://www.sandbox.paypal.com" if sandbox() else "https://www.paypal.com"
 
 
+def venmo_enabled() -> bool:
+    return enabled() and config.PAYPAL_VENMO and config.CURRENCY.lower() == "usd"
+
+
+def venmo_script() -> str:
+    """PayPal's button script, for the Venmo page only."""
+    q = {"client-id": config.PAYPAL_CLIENT_ID, "currency": config.CURRENCY.upper(), "intent": "capture", "commit": "true",
+         "components": "buttons", "enable-funding": "venmo"}
+    if sandbox():
+        q["buyer-country"] = "US"                   # only allowed in the sandbox: shows Venmo to testers anywhere
+    return "https://www.paypal.com/sdk/js?" + urlencode(q)
+
+
+def venmo_policy(nonce: str) -> str:
+    """Content-Security-Policy for the Venmo page: PayPal's published list, with a nonce instead of 'unsafe-inline'.
+    Every other page keeps the strict policy, which allows no outside script at all."""
+    pp = "https://*.paypal.com https://*.paypalobjects.com https://*.venmo.com"
+    return (f"default-src 'none'; script-src 'self' 'nonce-{nonce}' {pp}; style-src 'self' 'nonce-{nonce}' {pp}; "
+            f"img-src 'self' data: {pp}; connect-src 'self' {pp}; frame-src {pp}; child-src {pp}; "
+            f"form-action 'self' {site()}; base-uri 'none'; frame-ancestors 'none'")
+
+
 def startup_warnings() -> list[str]:
     """A half-finished set-up hides PayPal; it must never stop the show from starting."""
     out = []
     if bool(config.PAYPAL_CLIENT_ID) != bool(config.PAYPAL_CLIENT_SECRET):
         out.append("PayPal is not offered: PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET must both be set.")
+    if config.PAYPAL_VENMO and not venmo_enabled():
+        out.append("Venmo is not offered: it needs the PayPal keys and CURRENCY=usd.")
     if enabled() and sandbox():
         out.append("*** PayPal is in SANDBOX mode: skips can be bought with pretend money. Set PAYPAL_ENV=live before real use. ***")
     return out
@@ -118,7 +147,9 @@ def approval_url(order_id: str) -> str:
 
 
 def create_order(sub) -> str:
-    """Make the order, remember its id on the submission and return the PayPal page to send the submitter to."""
+    """Make the order, remember its id on the submission and return the page to send the submitter to:
+    PayPal's, or our own Venmo page."""
+    venmo = sub.payment_method == "venmo"
     here = f"{config.BASE_URL}/s/{sub.edit_token}"
     order = _call("POST", "/v2/checkout/orders", "PayPal could not start the payment", {
         "intent": "CAPTURE",
@@ -127,15 +158,18 @@ def create_order(sub) -> str:
             "description": f"{config.SHOW_NAME}: {sub.tier_label} for \"{sub.title or 'your song'}\""[:127],
             "amount": {"currency_code": config.CURRENCY.upper(), "value": amount(sub.price_cents)},
         }],
-        "payment_source": {"paypal": {"experience_context": {
+        "payment_source": {"venmo": {"experience_context": {
+            "brand_name": config.SHOW_NAME[:127], "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING"}}} if venmo else {"paypal": {"experience_context": {
             "brand_name": config.SHOW_NAME[:127], "user_action": "PAY_NOW", "shipping_preference": "NO_SHIPPING",
             "payment_method_preference": "IMMEDIATE_PAYMENT_REQUIRED",      # no eChecks that clear days later
             "return_url": f"{here}/paypal", "cancel_url": here}}},
-    }, request_id=f"order-{sub.edit_token}")
+    }, request_id=f"{'venmo' if venmo else 'order'}-{sub.edit_token}")
     oid = str(order.get("id") or "")
     if not ORDER_ID.fullmatch(oid):
         raise PayPalError("PayPal could not start the payment", "no_order_id")
     sub.paypal_order_id = oid
+    if venmo:
+        return f"{here}/venmo"
     link = next((str(x.get("href")) for x in order.get("links") or [] if x.get("rel") in ("payer-action", "approve")), "")
     p = urlparse(link)
     return link if f"{p.scheme}://{p.netloc}" == site() else approval_url(oid)

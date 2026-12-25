@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Pay with Venmo · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1>Pay with Venmo</h1>
+<div class="card" id="venmo" data-order="{{ sub.paypal_order_id }}" data-done="/s/{{ sub.edit_token }}/paypal">
+  <p><strong>{{ sub.title or 'Your song' }}</strong>{% if sub.artist %} by {{ sub.artist }}{% endif %}</p>
+  <p>{{ sub.tier_label }}: <strong>{{ money(sub.price_cents) }}</strong></p>
+  {% if sandbox %}<p class="notice">Test mode: no real money is taken.</p>{% endif %}
+  <p id="venmo-msg" class="error" role="status"{% if not declined %} hidden{% endif %}>{% if declined %}Venmo couldn't take the payment, so nothing was charged. You can try again, or pay with PayPal.{% endif %}</p>
+  <div id="venmo-button"></div>
+  <p id="venmo-wait"><small>Loading Venmo…</small></p>
+  <div id="venmo-none" hidden>
+    <p>Venmo isn't available in this browser. It works for people in the US, with the Venmo app, in Safari on an iPhone, Chrome on Android, or most browsers on a computer.</p>
+    <p><small>If you opened this inside another app, such as YouTube, open this page's address in your normal browser instead.</small></p>
+  </div>
+  <noscript><p>Venmo needs JavaScript, which is turned off in this browser.</p></noscript>
+  <form method="post" action="/s/{{ sub.edit_token }}/venmo/switch"><button class="txt">Pay with PayPal instead</button></form>
+  <p><small>Venmo payments are handled by PayPal. Your song is saved, but it can't be approved until it's paid. <a href="/s/{{ sub.edit_token }}">See your submission</a></small></p>
+</div>
+<script src="{{ sdk_url }}" nonce="{{ nonce }}" data-csp-nonce="{{ nonce }}" defer></script>
+<script src="{{ asset('venmo.js') }}" defer></script>
+{% endblock %}

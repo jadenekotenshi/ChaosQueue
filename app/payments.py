@@ -1,4 +1,4 @@
-"""Payments. Stripe Checkout (cards, Cash App) and PayPal in production, a fake pay page in "mock" mode."""
+"""Payments. Stripe Checkout (cards, Cash App) and PayPal (also Venmo) in production, a fake pay page in "mock" mode."""
 import stripe
 
 from . import config, paypal
@@ -15,7 +15,8 @@ def configure() -> None:
         stripe.api_key = config.STRIPE_SECRET_KEY or None
 
 
-METHOD_LABELS = {"card": "Card", "cashapp": "Cash App", "paypal": "PayPal"}
+METHOD_LABELS = {"card": "Card", "cashapp": "Cash App", "paypal": "PayPal", "venmo": "Venmo"}
+VIA_PAYPAL = ("paypal", "venmo")
 
 
 def methods() -> dict[str, str]:
@@ -23,7 +24,8 @@ def methods() -> dict[str, str]:
     if config.PAYMENT_MODE not in ("stripe", "paypal"):
         return {}
     cards = config.PAYMENT_MODE == "stripe"
-    on = {"card": cards, "cashapp": cards and config.STRIPE_CASHAPP and config.CURRENCY.lower() == "usd", "paypal": paypal.enabled()}
+    on = {"card": cards, "cashapp": cards and config.STRIPE_CASHAPP and config.CURRENCY.lower() == "usd", "paypal": paypal.enabled(),
+          "venmo": paypal.venmo_enabled()}
     return {k: v for k, v in METHOD_LABELS.items() if on[k]}
 
 
@@ -59,7 +61,7 @@ def stripe_webhook_on() -> bool:
 
 def start_checkout(sub: Submission) -> str:
     """Return a URL to send the submitter to for payment, by sub.payment_method. Records the session or order id."""
-    if sub.payment_method == "paypal":
+    if sub.payment_method in VIA_PAYPAL:
         return paypal.create_order(sub)
     if config.PAYMENT_MODE == "mock":
         sub.stripe_session_id = f"mock_{sub.id}"
@@ -102,7 +104,7 @@ def parse_webhook(payload: bytes, sig_header: str) -> dict:
 
 
 def refund(sub: Submission) -> None:
-    if sub.payment_method == "paypal":
+    if sub.payment_method in VIA_PAYPAL:
         return paypal.refund(sub)
     if config.PAYMENT_MODE == "mock":
         return

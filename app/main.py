@@ -334,7 +334,7 @@ async def security(request: Request, call_next):
             return _notice_page(request, "We couldn't read that", "Your browser sent a request we couldn't understand. "
                                 "Please go back and try again.", 400)
     resp = await call_next(request)
-    resp.headers["Content-Security-Policy"] = content_security_policy()
+    resp.headers["Content-Security-Policy"] = getattr(request.state, "csp", "") or content_security_policy()   # csp: the Venmo page
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers.setdefault("Referrer-Policy", "same-origin")      # a route may set a stricter one (e.g. link redirects)
@@ -613,7 +613,7 @@ def terms(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "terms.html", {"t": t, "body": terms_mod.render_page(t.page, config.SHOW_NAME)})
 
 
-PRIVACY_UPDATED = "December 24, 2026"          # change this whenever privacy.html changes
+PRIVACY_UPDATED = "December 25, 2026"          # change this whenever privacy.html changes
 
 
 @app.get("/privacy")
@@ -788,6 +788,7 @@ def my_submission(token: str, request: Request, db: Session = Depends(get_db)):
         request, "submitted.html",
         {"sub": sub, "can_edit": can_edit(db, sub), "mark": _sub_marker(db, sub),
          "live": sub.status != "played",                            # a refused song can still be reinstated
+         "venmo_due": _can_pay_venmo(sub),
          "old_show": sub.show_id != shows.current_id(db)})
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -1009,13 +1010,56 @@ def paypal_return(token: str, db: Session = Depends(get_db)):
     """PayPal sends the submitter back here after they approve. The order looked up is the one stored on the
     submission, never the one named in the address."""
     sub = get_by_token(db, token)
-    if sub.payment_method == "paypal" and sub.payment_status == "pending":
+    if sub.payment_method in payments.VIA_PAYPAL and sub.payment_status == "pending":
         try:
             if _settle_paypal(db, sub) == "declined":     # their card or bank said no: PayPal lets them pick another
+                if sub.payment_method == "venmo":
+                    return RedirectResponse(f"/s/{sub.edit_token}/venmo?declined=1", status_code=303)
                 return RedirectResponse(paypal.approval_url(sub.paypal_order_id), status_code=303)
         except paypal.PayPalError as e:                   # the webhook tries again
             log.warning("PayPal payment for submission #%s not finished yet: %s", sub.id, e)
     return RedirectResponse(f"/s/{sub.edit_token}?paid=1", status_code=303)
+
+
+def _can_pay_venmo(sub: Submission) -> bool:
+    return (sub.payment_method == "venmo" and sub.payment_status == "pending" and bool(sub.paypal_order_id)
+            and sub.status not in ("rejected", "removed") and not sub.erased_at and paypal.venmo_enabled())
+
+
+@app.get("/s/{token}/venmo")
+def venmo_page(token: str, request: Request, declined: str = "", db: Session = Depends(get_db)):
+    """The only page that loads a script from elsewhere (PayPal's Venmo button), so it alone gets a wider policy."""
+    sub = get_by_token(db, token)
+    if not _can_pay_venmo(sub):
+        return RedirectResponse(f"/s/{sub.edit_token}", status_code=303)
+    nonce = secrets.token_urlsafe(18)
+    request.state.csp = paypal.venmo_policy(nonce)
+    resp = templates.TemplateResponse(request, "venmo.html", {
+        "sub": sub, "nonce": nonce, "sdk_url": paypal.venmo_script(), "sandbox": paypal.sandbox(), "declined": declined == "1"})
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "strict-origin"       # PayPal's script sees our address, never the private link
+    return resp
+
+
+@app.post("/s/{token}/venmo/switch")
+def venmo_switch(token: str, db: Session = Depends(get_db)):
+    """Pay for the same song with PayPal instead, for browsers where Venmo doesn't work. The Venmo order is forgotten;
+    only the order stored on the song is ever charged, so it can't be paid twice."""
+    sub = get_by_token(db, token)
+    back = RedirectResponse(f"/s/{sub.edit_token}", status_code=303)
+    if not _can_pay_venmo(sub):
+        return back
+    try:
+        if _settle_paypal(db, sub) == "paid":               # they had already approved it in Venmo
+            return back
+        sub.payment_method = "paypal"
+        url = paypal.create_order(sub)
+        db.commit()
+    except paypal.PayPalError as e:
+        db.rollback()
+        log.warning("PayPal payment for submission #%s could not start: %s", sub.id, e)
+        return RedirectResponse(f"/s/{sub.edit_token}/venmo", status_code=303)
+    return RedirectResponse(url, status_code=303)
 
 
 @app.post("/paypal/webhook")

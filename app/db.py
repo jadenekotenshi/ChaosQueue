@@ -45,7 +45,7 @@ class Submission(Base):
     payment_status: Mapped[str] = mapped_column(String(10), default="none")
     stripe_session_id: Mapped[str] = mapped_column(String(200), default="")
     stripe_payment_intent: Mapped[str] = mapped_column(String(200), default="")
-    payment_method: Mapped[str] = mapped_column(String(10), default="")     # card | cashapp | paypal ("" = before there was a choice: Stripe)
+    payment_method: Mapped[str] = mapped_column(String(10), default="")     # card | cashapp | paypal | venmo ("" = before there was a choice: Stripe)
     paypal_order_id: Mapped[str] = mapped_column(String(64), default="")
     paypal_capture_id: Mapped[str] = mapped_column(String(64), default="")
 

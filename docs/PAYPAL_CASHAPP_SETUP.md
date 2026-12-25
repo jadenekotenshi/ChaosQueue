@@ -1,4 +1,4 @@
-# Adding Cash App and PayPal
+# Adding Cash App, PayPal and Venmo
 
 Both work next to Stripe, so set Stripe up first ([STRIPE_SETUP.md](STRIPE_SETUP.md)) and keep `PAYMENT_MODE=stripe`
 (or see "PayPal only" below).
@@ -45,8 +45,25 @@ Buy a Skip with a sandbox *personal* account: you should land back on your submi
 Reject the song and press **Refund**; the refund should show in the sandbox business account. Then press *Cancel* on
 PayPal's page for another song: it must stay unpaid and take no slot. Repeat once with a real, small live payment.
 
+## Venmo (through PayPal)
+Venmo uses the PayPal keys and webhook above, and the money arrives in the same PayPal balance. Set PayPal up first. It
+needs a US PayPal Business account and `CURRENCY=usd`, and only customers in the US with the Venmo app can use it.
+
+1. In `.env`: `PAYPAL_VENMO=1`
+2. Recreate the app (see below). If the PayPal keys are missing or the currency isn't USD, Venmo stays hidden and the
+   log says why.
+3. Buy one Skip with Venmo, check it shows as paid, then refund it.
+
+PayPal only supports Venmo through its own button, so choosing Venmo opens a short payment page on this site,
+`/s/<private link>/venmo`, with the button on it. That page loads PayPal's script; it is the only page on the site that
+loads a script from elsewhere. The song is marked paid only after the server has checked the payment with PayPal.
+
+PayPal decides whether to show the button: Safari on an iPhone, Chrome on Android, or a major browser on a computer
+(which shows a QR code to scan). Where it can't be shown, such as inside another app, the page says so and offers
+**Pay with PayPal instead**. Someone who leaves without paying can come back through their private link.
+
 ## PayPal only, without Stripe
-Set `PAYMENT_MODE=paypal` (with the two PayPal keys) and recreate the app. Card and Cash App disappear from the submit
+Set `PAYMENT_MODE=paypal` (with the two PayPal keys) and recreate the app. Card and Cash App disappear (Venmo stays, if it is on) from the submit
 form and every skip is paid through PayPal. Buyers without a PayPal account may still be able to pay by card on
 PayPal's own page; that depends on your PayPal account settings and the buyer's country.
 
