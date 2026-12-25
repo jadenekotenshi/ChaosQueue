@@ -10,6 +10,7 @@ from datetime import timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from . import branding
 from .db import AuditEntry, utcnow
 
 KEEP_DAYS = 365
@@ -55,8 +56,8 @@ LABELS = {
     "/admin/erase/find": "Looked up a person's data to erase",
     "/admin/erase": "Erased a person's data",
     "/admin/terms": "Edited the terms",
-    "/admin/shield/arm": "Armed ChaosShield playback",
-    "/admin/shield/disarm": "Disarmed ChaosShield playback",
+    "/admin/shield/arm": branding.text("Armed ChaosShield playback"),
+    "/admin/shield/disarm": branding.text("Disarmed ChaosShield playback"),
     "/admin/shield/kill": "Kill Video",
     "/shield/kill": "Kill Video (hotkey)",
     "/deck/next": "Next track (Stream Deck)",
@@ -66,8 +67,8 @@ LABELS = {
     "/admin/shield/links": "Changed link playback",
     "/admin/shield/profile": "Changed the screening profile",
     "/admin/shield/review/{sub_id}": "Opened a blocked video for review",
-    "/admin/shield/review/{sub_id}/override": "OVERRODE a ChaosShield video block",
-    "/admin/shield/review/{sub_id}/revoke": "Put a ChaosShield video block back",
+    "/admin/shield/review/{sub_id}/override": branding.text("OVERRODE a ChaosShield video block"),
+    "/admin/shield/review/{sub_id}/revoke": branding.text("Put a ChaosShield video block back"),
     "/admin/shield/rescan": "Re-scanned a submission",
     "/admin/shield/cache/clear": "Cleared the screening cache",
     "/account/password": "Changed their own password",

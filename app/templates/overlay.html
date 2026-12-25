@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>{{ config.SHOW_NAME }} overlay</title>
-<link rel="stylesheet" href="{{ asset('overlay.css') }}">
+<link rel="stylesheet" href="{{ asset('overlay.css') }}">{% if theme_url() %}<link rel="stylesheet" href="{{ theme_url() }}">{% endif %}
 </head>
 <body data-default-view="{{ default_view }}">
 <div id="panel" hidden>

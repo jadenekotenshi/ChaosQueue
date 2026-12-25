@@ -10,6 +10,8 @@ Payment is taken at submission; moderators can only approve paid items once paym
     docker compose up -d --build   # http://localhost:8000, moderator at /admin
 Default `PAYMENT_MODE=mock` shows a fake pay button (refused unless BASE_URL is localhost).
 
+A second show with its own name, artwork and colors runs the same code: see [BRANDING.md](docs/BRANDING.md).
+
 ## Production (DigitalOcean)
 1. Point a DNS A record at the droplet; open ports 80/443 only (ufw).
 2. In `.env`: `BASE_URL=https://your.domain`, `DOMAIN=your.domain`, `PAYMENT_MODE=stripe`, Stripe keys, 32+ char `SECRET_KEY`, 12+ char `ADMIN_PASSWORD`.

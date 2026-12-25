@@ -1,0 +1,6 @@
+# A show with its own artwork: put the files in ./branding (see docs/BRANDING.md) and add this file to the others, e.g.
+#   docker compose -f docker-compose.yml -f docker-compose.branding.yml up -d
+services:
+  app:
+    environment: {BRANDING_DIR: /branding}
+    volumes: ["./branding:/branding:ro"]

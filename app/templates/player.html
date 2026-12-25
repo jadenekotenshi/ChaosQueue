@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>ChaosShield player</title>
-<link rel="stylesheet" href="{{ asset('player.css') }}"></head>
+<link rel="stylesheet" href="{{ asset('player.css') }}">{% if theme_url() %}<link rel="stylesheet" href="{{ theme_url() }}">{% endif %}</head>
 <body>
 <div id="backdrop"><img src="/static/img/shield.svg" alt=""><div id="bd-title">ChaosQueue</div><div id="bd-sub"></div></div>
 <video id="v" playsinline></video>

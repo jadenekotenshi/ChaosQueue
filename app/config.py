@@ -11,6 +11,10 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{DATA_DIR}/queue.db")
 
 SHOW_NAME = os.environ.get("SHOW_NAME", "ChaosQueue")
+# The family name in the app's own wording: "Radar" turns ChaosQueue, ChaosVault... into RadarQueue, RadarVault...
+BRAND_WORD = os.environ.get("BRAND_WORD", "").strip() or "Chaos"
+# A folder with this show's own artwork and colors (docs/BRANDING.md). Empty = the built-in ones.
+BRANDING_DIR = os.environ.get("BRANDING_DIR", "").strip()
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000").rstrip("/")
 
 # Prices in cents

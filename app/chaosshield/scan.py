@@ -6,6 +6,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import branding
 from . import ENGINE_VERSION, standards as S
 from .analyzer import AnalysisError, Screener
 from .media import Limits, MediaError, decode_frames, extract_audio, probe, sha256_file
@@ -16,8 +17,8 @@ PASSED, CAUTION, BLOCKED = "PASSED", "CAUTION", "BLOCKED"
 SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY = "SCAN_FAILED", "UNSUPPORTED", "AUDIO_ONLY"
 FINAL = {PASSED, CAUTION, BLOCKED, SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY}
 
-DISCLAIMER = ("ChaosShield reduces risk; it is not a medical device and does not guarantee that "
-              "any video is safe. It has not been validated against a professional analyser.")
+DISCLAIMER = branding.text("ChaosShield reduces risk; it is not a medical device and does not guarantee that "
+                           "any video is safe. It has not been validated against a professional analyser.")
 COMPLETENESS_MIN = 0.97
 
 

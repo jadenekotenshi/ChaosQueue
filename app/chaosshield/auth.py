@@ -27,7 +27,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import branding, config
 from ..db import Submission, get_setting
 from . import ENGINE_VERSION, jobs, scan
 
@@ -154,7 +154,7 @@ def review_problem(db: Session, sub: Submission) -> str:
     if scr is None or scr.status not in scan.FINAL:
         return "Screening hasn't finished yet."
     if scr.status not in REVIEWABLE:
-        return "ChaosShield didn't block this for flashing or patterns, so there is nothing to override."
+        return branding.text("ChaosShield didn't block this for flashing or patterns, so there is nothing to override.")
     path = config.UPLOAD_DIR / sub.file_name
     if not path.is_file() or file_sha(path) != scr.media_sha256:
         return "The file is missing or has changed since it was screened."

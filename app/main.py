@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import accounts, audit, config, db as dbmod, deck, export, linkfetch, notify, payments, paypal, queues, shows, logmask
+from . import accounts, audit, branding, config, db as dbmod, deck, export, linkfetch, notify, payments, paypal, queues, shows, logmask
 from . import terms as terms_mod
 from . import erase, malware, profile_links, social, tunnel
 from . import youtube
@@ -44,6 +44,7 @@ if not log.handlers:
 logmask.install()                       # uvicorn's access log must not record the player key or submitters' edit links
 BASE = Path(__file__).parent
 templates = Jinja2Templates(directory=BASE / "templates")
+templates.env.loader = branding.Loader(BASE / "templates")      # puts the show's family name in our wording
 _asset_versions: dict[str, str] = {}
 
 
@@ -61,6 +62,7 @@ def asset(name: str) -> str:
 
 
 templates.env.globals["asset"] = asset
+templates.env.globals["theme_url"] = branding.theme_url
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 templates.env.globals["fetch_label"] = linkfetch.label
 templates.env.globals["pay_places"] = payments.places
@@ -109,6 +111,7 @@ async def lifespan(app: FastAPI):
         shield_jobs.ensure_current(_db)
     finally:
         _db.close()
+    branding.check()
     for w in social.startup_warnings() + paypal.startup_warnings():
         log.warning(w)
     worker = _start_worker()
@@ -365,13 +368,22 @@ async def incomplete_form(request: Request, exc: RequestValidationError):
                         "If it keeps happening, tell the hosts which phone or browser you are using.", 422)
 
 
+app.mount("/static/img", branding.Images(directory=BASE / "static" / "img"), name="images")      # before /static
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    return FileResponse(BASE / "static" / "favicon.ico", media_type="image/x-icon",
+    return FileResponse(branding.custom("favicon.ico") or BASE / "static" / "favicon.ico", media_type="image/x-icon",
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/theme.css", include_in_schema=False)
+def theme_css():
+    p = branding.custom("theme.css")
+    if not p:
+        raise HTTPException(404)
+    return FileResponse(p, media_type="text/css", headers={"Cache-Control": "public, max-age=14400"})
 
 
 # ---------------------------------------------------------------- helpers

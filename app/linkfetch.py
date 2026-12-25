@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 
-from . import config
+from . import branding, config
 
 log = logging.getLogger("chaosqueue")
 
@@ -52,7 +52,7 @@ PLATFORM, NOT_MEDIA, BLOCKED, TOO_BIG, FAILED = "platform", "not_media", "blocke
 LABELS = {
     QUEUED: "Link check queued",
     FETCHING: "Fetching the file to screen it",
-    DONE: "Fetched from the link and screened by ChaosShield",
+    DONE: branding.text("Fetched from the link and screened by ChaosShield"),
     PLATFORM: "Video or music site: can't be screened",
     NOT_MEDIA: "Not a direct media file (a web page?): can't be screened",
     BLOCKED: "Address not allowed: not fetched",
