@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% import "_saved.html" as sv with context %}
+{% block title %}Send your song · {{ config.SHOW_NAME }}{% endblock %}
+{% block body %}
+<h1>One last step: send your song</h1>
+<p class="notice" role="status">Signed in as <strong>{{ acct.username }}</strong>. Your song is saved, but it hasn't been sent yet.</p>
+<div class="card">
+  <p>{{ sv.what(saved) }}</p>
+  {% if saved.url %}<p><small>{{ saved.url }}</small></p>{% endif %}
+  <p>{{ ('Priority Skip' if saved.tier == 'super' else tiers[saved.tier].label) ~ ': ' ~ money(price) if price else 'Free queue' }}{% if price and pay_label %}, paid with {{ pay_label }}{% endif %}</p>
+  <form method="post" action="/finish"><input type="hidden" name="action" value="send">
+    <button>{{ 'Send my song and pay' if price else 'Send my song' }}</button></form>
+  <div class="savedways"><a href="/">Change something first</a> {{ sv.discard() }}</div>
+</div>
+{% endblock %}

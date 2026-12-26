@@ -84,7 +84,7 @@ LABELS = {
 }
 AUDIT_GETS = {"/admin/export.{fmt}", "/admin/file/{sub_id}", "/operator/{sub_id}/open"}      # reads of submitter data
 # Not staff actions (the public, a payment provider, or recorded in the login log instead)
-EXEMPT = {"/login", "/register", "/submit", "/s/{token}/edit", "/s/{token}/venmo/switch", "/mock-pay/{sub_id}", "/stripe/webhook", "/paypal/webhook", "/tunnel/ack",
+EXEMPT = {"/login", "/register", "/submit", "/finish", "/s/{token}/edit", "/s/{token}/venmo/switch", "/mock-pay/{sub_id}", "/stripe/webhook", "/paypal/webhook", "/tunnel/ack",
           "/auth/apple/callback"}
 
 

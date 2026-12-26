@@ -268,3 +268,11 @@ def test_the_privacy_page_is_public_linked_and_has_deletion_instructions(web, mo
     assert "mailto:show@example.test" in browser().get("/privacy").text
     monkeypatch.setattr(config, "SMTP_FROM", ""); monkeypatch.setattr(config, "SMTP_USER", "")
     t = browser().get("/privacy").text; assert "mailto:" not in t and "through the show" in t
+
+
+def test_a_guests_saved_song_is_waiting_after_signing_in(web, monkeypatch):
+    monkeypatch.setattr(config, "GUEST_SIGNUP_PROMPT", True)
+    song = dict(name="Ann", youtube_username="@ann", title="Mine", source_type="link", url="https://example.com/a", tier="free", agree="yes")
+    b = browser("203.0.113.77")
+    assert b.post("/submit", data=song, headers={"origin": "http://localhost:8000"}).headers["location"] == "/register"
+    assert signin(b, web, **ANN).headers["location"] == "/finish" and "Mine" in b.get("/finish").text

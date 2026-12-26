@@ -8,7 +8,7 @@
 <p>This page explains what {{ config.SHOW_NAME }} collects when you send in a song or make an account, why, and how to have it deleted. The hosts of the show run this site. Questions: {{ contact() }}.</p>
 
 <h2>What we collect</h2>
-<p><strong>When you submit a song:</strong> the name and YouTube username you give, your email address if you give one, the song's title and artist, any note, the link or file you send, the time, and which version of our terms you agreed to.</p>
+<p><strong>When you submit a song:</strong> the name and YouTube username you give, your email address if you give one, the song's title and artist, any note, the link or file you send, the time, and which version of our terms you agreed to.{% if config.GUEST_SIGNUP_PROMPT and config.ALLOW_REGISTRATION %} If you aren't logged in, we save these while you log in, create an account or choose to send the song as a guest. Until you send it, the people who run the show don't see it.{% endif %}</p>
 <p><strong>If you make an account:</strong> your username, your email address, and a scrambled form of your password that can't be turned back into the password. We also note when you last logged in. You can add links to your social media pages; that is optional.</p>
 <p><strong>If you sign in with Google or Facebook:</strong> we ask them for your name and email address, and they give us an ID number that identifies you to this site. We store the ID number and email address, and make a username from your name. We don't get your password, we don't store the access they give us, and we never post anything or look at your friends, contacts, files or videos.</p>
 <p><strong>If you pay for a skip:</strong> the payment is handled by {% if paypal_only %}PayPal{% else %}Stripe{% if 'paypal' in pay_methods %} or PayPal, whichever you choose{% endif %}{% endif %}. We store the amount, how you paid, whether it was paid and the payment's reference number. We never see or store your card number{% if paypal_only or pay_methods|length > 1 %} or your {{ [('PayPal' if 'paypal' in pay_methods), ('Venmo' if 'venmo' in pay_methods), ('Cash App' if 'cashapp' in pay_methods)]|select|join(' or ') }} login{% endif %}.</p>
@@ -40,12 +40,13 @@
 <p>Each has its own privacy policy. If you send a link, the people who run the show may open it, and our server may download the file to check it for flashing lights and malware. Files you upload are checked for malware on our own server and are not sent to anyone else for that. If you add an "other" link to your profile, we ask Cloudflare whether that site is known to be unsafe; it is only given the name of the site. We may also share information if the law requires it.</p>
 
 <h2>Cookies</h2>
-<p>We use one cookie to keep you logged in, for up to 12 hours, and a second one for a few minutes while you sign in with Google or Facebook. Your browser may also remember which sections of a page you folded away. None of these are used to track you. {% if paypal_only %}PayPal{% else %}Stripe{% if 'paypal' in pay_methods %}, PayPal{% endif %}{% endif %} and Cloudflare may set their own cookies for security.</p>
+<p>We use one cookie to keep you logged in and to find a song you haven't finished sending, for up to 12 hours, and a second one for a few minutes while you sign in with Google or Facebook. Your browser may also remember which sections of a page you folded away. None of these are used to track you. {% if paypal_only %}PayPal{% else %}Stripe{% if 'paypal' in pay_methods %}, PayPal{% endif %}{% endif %} and Cloudflare may set their own cookies for security.</p>
 
 <h2>How long we keep it</h2>
 <ul>
 <li><strong>Songs and payment records:</strong> until you ask us to delete them, as a history of past shows.</li>
-<li><strong>Accounts:</strong> until you ask us to delete yours.</li>
+{% if config.GUEST_SIGNUP_PROMPT and config.ALLOW_REGISTRATION %}<li><strong>Songs you started but didn't send:</strong> you can discard one yourself. Otherwise we delete it, with any file, within a day.</li>
+{% endif %}<li><strong>Accounts:</strong> until you ask us to delete yours.</li>
 <li><strong>Login records:</strong> about {{ login_months }} months.</li>
 <li><strong>Records of account and staff actions:</strong> about {{ audit_months }} months.</li>
 <li><strong>Technical logs:</strong> a limited amount; the oldest are overwritten.</li>

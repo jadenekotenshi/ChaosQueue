@@ -3,15 +3,16 @@
 {% set banner = banner_url() %}{% if banner %}<img class="showbanner" src="{{ banner }}" alt="{{ config.SHOW_NAME }}">
 {% endif %}<h1>Submit music for the show</h1>
 {% if error %}<p class="error problem" id="problem" role="alert" tabindex="-1"><strong>Your song was not sent.</strong> {{ error }}</p>{% endif %}
+{% if saved %}{% import "_saved.html" as sv with context %}<div class="notice savedsong"><div class="savedways"><span>This is your saved song. It hasn't been sent yet.</span> {{ sv.discard() }}</div></div>{% endif %}
 {% if acct %}<p class="notice" role="status">Signed in as <strong>{{ acct.username }}</strong>. Songs you submit appear under <a href="/my">My songs</a>, where you can edit them{% if email_on %}{% if acct.email_verified %}, and we'll email you if the moderators need a change{% else %}. <a href="/my">Confirm your email</a> to be told if a moderator needs a change{% endif %}{% endif %}.</p>
 {% elif can_register %}<div class="notice acctnote">
-  <p><strong>We highly recommend creating an account before you submit.</strong> You don't have to, but with one you can:</p>
+  <p><strong>We highly recommend creating an account{{ '' if ask_signup else ' before you submit' }}.</strong> You don't have to, but with one you can:</p>
   <ul>
     <li>see and edit all your songs in one place</li>
     <li>fix a song the moderators have a problem with, instead of having it turned down{% if email_on %}, and get an email when that happens{% endif %}</li>
     <li>add your social media links, which can be shown on stream while your song plays</li>
   </ul>
-  <p><a class="btn" href="/register">Create an account</a> <a href="/login">Log in</a> <small>or carry on below as a guest.</small></p>
+  <p><a class="btn" href="/register">Create an account</a> <a href="/login">Log in</a> <small>{% if ask_signup %}or fill in your song below first. We'll save it while you log in or sign up.{% else %}or carry on below as a guest.{% endif %}</small></p>
 </div>{% endif %}
 {% if show.state == 'closed' %}<div class="notice">The queue is closed for the moment. Check back soon!</div>
 {% elif show.state == 'ended' %}<div class="notice">Tonight's show has ended. Thanks for joining the chaos!</div>
@@ -35,7 +36,7 @@
     <label class="inline"><input type="radio" name="source_type" value="link" {{ 'checked' if form.source_type != 'file' }}> Web link</label>
     <label class="inline"><input type="radio" name="source_type" value="file" {{ 'checked' if form.source_type == 'file' }}> Audio or video file</label>
     <div id="link-box"><input type="url" name="url" placeholder="https://…" value="{{ form.url or '' }}"><small>A link straight to an audio or video file is checked automatically. Links to YouTube and other sites can't be, so an audio file is the safest and quickest way in.</small></div>
-    <div id="file-box"><input type="file" name="audio" accept="audio/*,video/mp4,video/quicktime,video/webm,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac,.mp4,.mov,.m4v,.mkv,.webm"><small>Max {{ config.MAX_UPLOAD_MB }} MB. Video files are automatically screened for flashing lights and patterns before they can be shown on stream; if one fails, the show can still play its audio. Web links cannot be screened, so a file is preferred.</small></div>
+    <div id="file-box">{% if form.saved_file %}<p>Saved file: <strong>{{ form.saved_file }}</strong>. <small>Choose another only if you want to replace it.</small></p>{% endif %}<input type="file" name="audio" accept="audio/*,video/mp4,video/quicktime,video/webm,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac,.mp4,.mov,.m4v,.mkv,.webm"><small>Max {{ config.MAX_UPLOAD_MB }} MB. Video files are automatically screened for flashing lights and patterns before they can be shown on stream; if one fails, the show can still play its audio. Web links cannot be screened, so a file is preferred.</small></div>
   </fieldset>
 
   <label>Note for the host <small>(optional)</small>

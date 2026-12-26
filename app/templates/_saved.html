@@ -1,0 +1,12 @@
+{# A guest's song, waiting for them to log in or sign up (app/drafts.py) #}
+{% macro what(s) %}<strong>{{ s.title or 'Untitled' }}</strong>{% if s.artist %} by {{ s.artist }}{% endif %}{% if s.saved_file %} <small>({{ s.saved_file }})</small>{% endif %}{% endmacro %}
+{% macro discard() %}<form method="post" action="/finish" class="inlineform"><input type="hidden" name="action" value="discard"><button class="link">Discard it</button></form>{% endmacro %}
+{% macro note(s) %}<div class="notice savedsong" role="status">
+  <p><strong>Your song is saved, but it hasn't been sent yet:</strong> {{ what(s) }}.</p>
+  <p>Log in or create an account to finish. You won't have to enter anything again. With an account you can edit your song later, or fix it if the moderators find a problem.</p>
+</div>{% endmacro %}
+{% macro guestway(s, tiers) %}<div class="card savedguest">
+  <p>Don't want an account? <small>You won't be able to edit the song after you send it.</small></p>
+  <div class="savedways"><form method="post" action="/finish" class="inlineform"><input type="hidden" name="action" value="send"><button class="txt">Send as a guest{% if tiers[s.tier].price %} and pay {{ money(tiers[s.tier].price) }}{% endif %}</button></form>
+  <a href="/">Change the song</a> {{ discard() }}</div>
+</div>{% endmacro %}

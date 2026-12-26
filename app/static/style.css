@@ -265,3 +265,8 @@ form:has(input[name=tier][value=free]:checked) .paywith{display:none}
 .qpos{display:none}.filtering .qpos{display:block;color:var(--mut)}
 /* a show's own banner on the submit page (docs/BRANDING.md) */
 .showbanner{display:block;width:100%;height:auto;border-radius:12px;margin:.5rem 0 1.2rem}
+/* a guest's saved song (login, sign-up and finish pages) */
+.savedguest{margin-top:1.5rem}
+.savedways{display:flex;flex-wrap:wrap;gap:.6rem 1.4rem;align-items:center}
+.savedways .inlineform,.savedways button{margin:0;width:auto}
+.savedways button.link{padding:0;font:inherit}

@@ -193,6 +193,19 @@ class LoginAttempt(Base):
     user_agent: Mapped[str] = mapped_column(String(200), default="")
 
 
+class Draft(Base):
+    """A guest's submission kept while they log in or sign up (see drafts.py). Never shown to anyone else."""
+    __tablename__ = "drafts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    data: Mapped[str] = mapped_column(Text, default="{}")                      # what they typed, as JSON
+    file_name: Mapped[str] = mapped_column(String(120), default="")
+    original_filename: Mapped[str] = mapped_column(String(255), default="")
+    malware_checked: Mapped[str] = mapped_column(String(120), default="")
+    terms_version: Mapped[str] = mapped_column(String(64), default="")         # the version they agreed to
+
+
 class AuditEntry(Base):
     """Which signed-in user did what (see audit.py). Usernames are copied in so entries survive renames and deletions."""
     __tablename__ = "audit_log"

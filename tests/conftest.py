@@ -6,3 +6,4 @@ os.environ.setdefault("SHIELD_ENFORCE", "0")           # legacy queue tests use 
 os.environ.setdefault("SHIELD_PLAYER_TOKEN", "pk-test")
 os.environ.setdefault("SHIELD_API_TOKEN", "api-test")
 os.environ.setdefault("SHIELD_VIDEO_PLAYBACK_ENABLED", "0")
+os.environ.setdefault("GUEST_SIGNUP_PROMPT", "0")     # most tests submit as guests directly; tests/test_drafts.py turns it on

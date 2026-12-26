@@ -1,4 +1,5 @@
 import hashlib
+import asyncio
 import hmac
 import os
 import re
@@ -29,7 +30,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import accounts, audit, branding, config, db as dbmod, deck, export, linkfetch, notify, payments, paypal, queues, shows, logmask
 from . import terms as terms_mod
-from . import erase, malware, profile_links, social, tunnel
+from . import drafts, erase, malware, profile_links, social, tunnel
 from . import youtube
 from .chaosshield import auth as shield_auth, jobs as shield_jobs, scan as shield_scan
 from .db import Submission, get_db, get_setting, set_setting, utcnow
@@ -100,6 +101,24 @@ def _start_worker():
     return state
 
 
+def _prune_drafts() -> None:
+    db = dbmod.SessionLocal()
+    try:
+        n = drafts.prune(db)
+        if n:
+            log.info("deleted %d saved song(s) that were never sent", n)
+    except Exception:            # noqa: BLE001  (try again in an hour)
+        log.exception("could not clear out old saved songs")
+    finally:
+        db.close()
+
+
+async def _hourly_prune() -> None:
+    while True:
+        await run_in_threadpool(_prune_drafts)
+        await asyncio.sleep(60 * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     dbmod.init_db()
@@ -165,7 +184,9 @@ async def lifespan(app: FastAPI):
         _db.close()
     if not config.ADMIN_ALLOWED_NETS and not config.ADMIN_CERT_PROXY_KEY:
         log.warning("ADMIN_ALLOWED_NETS is empty: administrators can only log in from this machine (loopback)")
+    pruning = asyncio.create_task(_hourly_prune())
     yield
+    pruning.cancel()
     if worker:
         worker["stop"] = True
         for k in ("proc", "obs"):
@@ -607,18 +628,23 @@ def check_free_allowance(db: Session, acct, youtube_key: str) -> None:
 
 
 def _submit_page(request, db, error=None, form=None, status=200):
-    acct = optional_user(request, db)
+    acct, saved = optional_user(request, db), None
+    if not form:
+        form = saved = _saved(request, db)
     if not form and acct:                 # signed in: start from what we already know about them
         last = db.scalars(select(Submission).where(Submission.user_id == acct.id).order_by(Submission.id.desc())).first()
         form = {"name": (last.submitter_name if last else acct.username), "email": acct.email,
                 "youtube_username": last.youtube_username if last else ""}
-    return templates.TemplateResponse(
+    resp = templates.TemplateResponse(
         request, "submit.html",
-        {"error": error, "form": form or {}, "show": queues.show_state(db), "tiers": queues.available_tiers(db),
+        {"saved": saved, "ask_signup": config.GUEST_SIGNUP_PROMPT, "error": error, "form": form or {}, "show": queues.show_state(db), "tiers": queues.available_tiers(db),
          "pay_methods": payments.methods(),
          "free_left": queues.free_songs_left(db, acct.id if acct else 0),
          "acct": acct, "can_register": config.ALLOW_REGISTRATION, "email_on": notify.enabled(), **_terms_ctx(db)},
         status_code=status)
+    if form:
+        resp.headers["Cache-Control"] = "no-store"        # filled in with somebody's details
+    return resp
 
 
 @app.get("/")
@@ -680,74 +706,171 @@ async def submit(
     form = dict(name=name, email=email, youtube_username=youtube_username, title=title, artist=artist, note=note,
                 source_type=source_type, url=url, tier=tier, pay_with=pay_with)
     acct = optional_user(request, db)
+    draft = current_draft(request, db)         # they are changing a saved song: its file counts unless they chose another
+    if draft and draft.file_name:
+        form["saved_file"] = draft.original_filename
     too_soon = throttle_submission(request)
     if too_soon:
         resp = _submit_page(request, db, too_soon, form, 429)
         resp.headers["Retry-After"] = str(config.SUBMIT_MIN_INTERVAL_S)
         return resp
-    show = queues.show_state(db)
-    stored, original, clean = "", "", False
+    uploaded, stored, original, clean = "", "", "", False
     try:
-        if show["state"] != "open":
-            raise ValueError("Submissions are closed right now.")
-        if tier not in config.TIERS:           # (labels only: prices come from queues.tiers)
-            raise ValueError("Please choose a queue option.")
-        if tier not in queues.available_tiers(db):
-            raise ValueError("Skip and Priority Skip are not available yet. Please choose the free queue.")
-        if show["total_full"]:
-            raise ValueError("The queue is full right now, so no new songs are being accepted. "
-                             "Please try again after a few songs have played.")
-        if tier == "free" and show["paid_only"]:
-            if show["free_full"] and not show["paid_only_manual"]:
-                raise ValueError("The free queue is full right now. Skip and Priority Skip are still open, "
-                                 "or try again after a few songs have played.")
-            raise ValueError("Free submissions are paused right now. Paid options are still open.")
-        if tier != "free" and not email.strip():
-            raise ValueError("An email address is required for paid options (for your receipt).")
-        method = payments.check_method(pay_with) if tier != "free" else ""
-        if not name.strip():
-            raise ValueError("Please enter your name.")
-        yt = youtube.clean(youtube_username)
-        cap = queues.user_limit(db)
-        if cap and queues.user_count(db, youtube.key(yt), acct.id if acct else 0) >= cap:
-            raise ValueError(f"You already have {cap} song{'s' if cap != 1 else ''} in tonight's show, which is the most "
-                             f"one person can have. Please try again at the next show, or ask the hosts "
-                             f"if you need to change something.")
-        if tier == "free":
-            check_free_allowance(db, acct, youtube.key(yt))
+        yt, method = check_submission(db, acct, form)
         agreed = check_terms(agree, terms_version, db)
         if source_type == "file" and audio is not None and audio.filename:
             stored, original, clean = await save_upload(audio, db)
-        url, stored, original = source_fields(source_type, url, stored, original, None)
-        if tier == "free" and stored:          # again: another song of theirs may have arrived during this upload
-            try:
-                check_free_allowance(db, acct, youtube.key(yt))
-            except ValueError:
-                remove_file(stored)
-                raise
+            uploaded = stored
+        elif source_type == "file" and draft and draft.file_name:
+            stored, original, clean = draft.file_name, draft.original_filename, draft.malware_checked == draft.file_name
+        form["url"], stored, original = source_fields(source_type, url, stored, original, None)
+        if tier == "free" and uploaded:          # again: another song of theirs may have arrived during this upload
+            check_free_allowance(db, acct, youtube.key(yt))
     except ValueError as e:
-        log.info("submission refused: %s (tier=%s, source=%s)", _refusal_code(str(e)),
-                 tier if tier in config.TIERS else "?", source_type if source_type in ("link", "file") else "?")
+        remove_file(uploaded)
+        _log_refusal(e, form)
         return _submit_page(request, db, str(e), form, 400)
 
-    price = queues.tiers(db)[tier]["price"]
+    if acct is None and config.GUEST_SIGNUP_PROMPT and config.ALLOW_REGISTRATION:
+        token = drafts.save(db, form, stored, original, clean, agreed)
+        if draft:
+            drafts.discard(db, draft, keep_file=stored)
+        request.session["draft"] = token
+        log.info("guest submission saved until they log in, sign up or send it as a guest")
+        return RedirectResponse("/register", status_code=303)
+    try:
+        return await create_submission(request, db, acct, form, yt, method, stored, original, clean, agreed, draft)
+    except CheckoutFailed as e:
+        remove_file(uploaded)
+        return _submit_page(request, db, str(e), form, 502)
+
+
+def current_draft(request: Request, db: Session) -> dbmod.Draft | None:
+    return drafts.load(db, request.session.get("draft"))
+
+
+def _saved(request: Request, db: Session) -> dict | None:
+    """What the login and sign-up pages show about a guest's saved song."""
+    d = current_draft(request, db)
+    return drafts.form(d) if d else None
+
+
+def _after_login(request: Request, db: Session, otherwise: str) -> str:
+    return "/finish" if current_draft(request, db) else otherwise
+
+
+finish_limiter = RateLimiter(20, 10 * 60)
+
+
+@app.get("/finish")
+def finish_page(request: Request, db: Session = Depends(get_db)):
+    """After logging in or signing up: the saved song, ready to send."""
+    draft, acct = current_draft(request, db), optional_user(request, db)
+    if draft is None:
+        return RedirectResponse("/home" if acct else "/", status_code=303)
+    if acct is None:
+        return RedirectResponse("/register" if config.ALLOW_REGISTRATION else "/login", status_code=303)
+    f = drafts.form(draft)
+    resp = templates.TemplateResponse(request, "finish.html", {
+        "saved": f, "acct": acct, "tiers": queues.tiers(db), "price": queues.tiers(db)[f["tier"]]["price"],
+        "pay_label": payments.METHOD_LABELS.get(f["pay_with"], "")})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/finish")
+async def finish(request: Request, action: str = Form(...), db: Session = Depends(get_db)):
+    """Send (or drop) the saved song, for whoever is signed in now, or as a guest. Everything is checked again, because
+    the queue, the limits or the terms may have changed since."""
+    finish_limiter.check(client_ip(request))
+    draft, acct = current_draft(request, db), optional_user(request, db)
+    if draft is None:                                 # sent already (a second click), or too old
+        request.session.pop("draft", None)
+        return RedirectResponse("/my" if acct else "/", status_code=303)
+    if action == "discard":
+        drafts.discard(db, draft)
+        request.session.pop("draft", None)
+        return RedirectResponse("/", status_code=303)
+    if action != "send":
+        raise HTTPException(400, "Unknown action")
+    f = drafts.form(draft)
+    try:
+        yt, method = check_submission(db, acct, f)
+        agreed = check_terms("yes", draft.terms_version, db)
+        source_fields(f["source_type"], f["url"], draft.file_name, draft.original_filename, None)
+        return await create_submission(request, db, acct, f, yt, method, draft.file_name, draft.original_filename,
+                                       bool(draft.file_name) and draft.malware_checked == draft.file_name, agreed, draft)
+    except ValueError as e:                           # the form again, filled in, with the reason
+        _log_refusal(e, f)
+        return _submit_page(request, db, str(e), f, 400)
+    except CheckoutFailed as e:
+        return _submit_page(request, db, str(e), f, 502)
+
+
+class CheckoutFailed(Exception):
+    """The payment page couldn't be opened. Nothing was stored; the message is for the visitor."""
+
+
+def _log_refusal(e: ValueError, form: dict) -> None:
+    log.info("submission refused: %s (tier=%s, source=%s)", _refusal_code(str(e)),
+             form["tier"] if form["tier"] in config.TIERS else "?",
+             form["source_type"] if form["source_type"] in ("link", "file") else "?")
+
+
+def check_submission(db: Session, acct, f: dict) -> tuple[str, str]:
+    """Everything but the music and the terms: (YouTube username, payment method), or ValueError with the reason."""
+    show, tier = queues.show_state(db), f["tier"]
+    if show["state"] != "open":
+        raise ValueError("Submissions are closed right now.")
+    if tier not in config.TIERS:           # (labels only: prices come from queues.tiers)
+        raise ValueError("Please choose a queue option.")
+    if tier not in queues.available_tiers(db):
+        raise ValueError("Skip and Priority Skip are not available yet. Please choose the free queue.")
+    if show["total_full"]:
+        raise ValueError("The queue is full right now, so no new songs are being accepted. "
+                         "Please try again after a few songs have played.")
+    if tier == "free" and show["paid_only"]:
+        if show["free_full"] and not show["paid_only_manual"]:
+            raise ValueError("The free queue is full right now. Skip and Priority Skip are still open, "
+                             "or try again after a few songs have played.")
+        raise ValueError("Free submissions are paused right now. Paid options are still open.")
+    if tier != "free" and not f["email"].strip():
+        raise ValueError("An email address is required for paid options (for your receipt).")
+    method = payments.check_method(f["pay_with"]) if tier != "free" else ""
+    if not f["name"].strip():
+        raise ValueError("Please enter your name.")
+    yt = youtube.clean(f["youtube_username"])
+    cap = queues.user_limit(db)
+    if cap and queues.user_count(db, youtube.key(yt), acct.id if acct else 0) >= cap:
+        raise ValueError(f"You already have {cap} song{'s' if cap != 1 else ''} in tonight's show, which is the most "
+                         f"one person can have. Please try again at the next show, or ask the hosts "
+                         f"if you need to change something.")
+    if tier == "free":
+        check_free_allowance(db, acct, youtube.key(yt))
+    return yt, method
+
+
+async def create_submission(request: Request, db: Session, acct, f: dict, yt: str, method: str, stored: str, original: str,
+                            clean: bool, agreed: str, draft: dbmod.Draft | None) -> RedirectResponse:
+    """Store a checked song and send the person to its page, or to pay. Uses up the saved draft it came from, if any."""
+    price = queues.tiers(db)[f["tier"]]["price"]
     sub = Submission(
-        submitter_name=name.strip()[:120],
-        submitter_email=email.strip()[:254],
+        submitter_name=f["name"].strip()[:120],
+        submitter_email=f["email"].strip()[:254],
         user_id=acct.id if acct else 0,
         youtube_username=yt,
         youtube_key=youtube.key(yt),
         first_time=0 if youtube.seen_before(db, yt) else 1,
-        title=title.strip()[:200],
-        artist=artist.strip()[:200],
-        note=note.strip()[:2000],
-        source_type=source_type,
-        url=url,
+        title=f["title"].strip()[:200],
+        artist=f["artist"].strip()[:200],
+        note=f["note"].strip()[:2000],
+        source_type=f["source_type"],
+        url=f["url"],
         file_name=stored,
         original_filename=original,
         malware_checked=stored if clean else "",
-        fetch_status=linkfetch.initial_status(url)[0] if source_type == "link" else "",
-        tier=tier,
+        fetch_status=linkfetch.initial_status(f["url"])[0] if f["source_type"] == "link" else "",
+        tier=f["tier"],
         price_cents=price,
         payment_status="pending" if price else "none",
         payment_method=method if price else "",
@@ -755,6 +878,9 @@ async def submit(
         terms_version=agreed,
         show_id=shows.current_id(db),
     )
+    if draft and not drafts.claim(db, draft):        # sent a moment ago by a second click
+        db.rollback()
+        return RedirectResponse("/my" if acct else "/", status_code=303)
     db.add(sub)
     db.flush()
     redirect = f"/s/{sub.edit_token}"
@@ -764,14 +890,15 @@ async def submit(
         except Exception:
             log.exception("Could not start checkout")
             db.rollback()
-            remove_file(stored)
-            return _submit_page(
-                request, db,
+            raise CheckoutFailed(
                 f"{payments.METHOD_LABELS[method]} payment is unavailable right now. Please try again, or choose another way to pay."
                 if len(payments.methods()) > 1 else
-                "Payment is unavailable right now. Please try again, or pick the free option.",
-                form, 502)
+                "Payment is unavailable right now. Please try again, or pick the free option.")
+    old_file = draft.file_name if draft else ""
     db.commit()
+    if old_file and old_file != stored:
+        remove_file(old_file)                          # they swapped the saved file for another, or for a link
+    request.session.pop("draft", None)
     shield_jobs.enqueue(db, sub)      # screening starts immediately, before moderation
     return RedirectResponse(redirect, status_code=303)
 
@@ -1114,8 +1241,9 @@ LOGIN_ERROR = "Invalid username or password, or that account can't sign in from 
 
 
 @app.get("/login")
-def login_page(request: Request, social_note: str = ""):
-    return templates.TemplateResponse(request, "login.html", {"error": SOCIAL_NOTES.get(social_note), "social": social.providers()})
+def login_page(request: Request, social_note: str = "", db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, "login.html", {"error": SOCIAL_NOTES.get(social_note), "social": social.providers(),
+                                                            "saved": _saved(request, db), "tiers": queues.tiers(db)})
 
 
 @app.get("/admin/login")
@@ -1145,16 +1273,20 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         user, reason = None, "network_refused"    # same response as a wrong password: reveals nothing to the visitor
     if user is None:
         note("failure", reason, account)
-        return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR, "social": social.providers()}, status_code=401)
+        return templates.TemplateResponse(request, "login.html", {"error": LOGIN_ERROR, "social": social.providers(),
+                                                                "saved": _saved(request, db), "tiers": queues.tiers(db)}, status_code=401)
     _start_session(request, user)
     user.last_login_at = utcnow()
     db.commit()
     note("success", "ok", user)
-    return RedirectResponse("/home", status_code=303)
+    return RedirectResponse(_after_login(request, db, "/home"), status_code=303)
 
 
 def _start_session(request: Request, user: dbmod.User) -> None:
+    draft = request.session.get("draft")
     request.session.clear()                       # fresh session on privilege change
+    if draft:
+        request.session["draft"] = draft          # the song they were sending when we asked them to log in
     request.session["uid"] = user.id
     request.session["pws"] = accounts.session_stamp(user)
     request.session["role"] = user.role           # cosmetic only (which header buttons to draw); never used to authorize
@@ -1227,9 +1359,10 @@ MY_NOTES = {"retitled": "The title and artist were saved.",
             "noemail": "Email isn't set up on this server, so no confirmation can be sent."}
 
 
-def _register_page(request: Request, error: str = "", form: dict | None = None, status: int = 200):
+def _register_page(request: Request, db: Session, error: str = "", form: dict | None = None, status: int = 200):
+    saved = _saved(request, db)
     return templates.TemplateResponse(request, "register.html", {
-        "error": error, "form": form or {}, "min_pw": accounts.MIN_PASSWORD, "open": config.ALLOW_REGISTRATION,
+        "saved": saved, "tiers": queues.tiers(db), "error": error, "form": form or ({"email": saved["email"]} if saved else {}), "min_pw": accounts.MIN_PASSWORD, "open": config.ALLOW_REGISTRATION,
         "email_on": notify.enabled(), "social": social.providers()}, status_code=status)
 
 
@@ -1242,8 +1375,8 @@ def _send_verification(background: BackgroundTasks, db: Session, user: dbmod.Use
 @app.get("/register")
 def register_page(request: Request, db: Session = Depends(get_db)):
     if optional_user(request, db):
-        return RedirectResponse("/home", status_code=303)
-    return _register_page(request)
+        return RedirectResponse(_after_login(request, db, "/home"), status_code=303)
+    return _register_page(request, db)
 
 
 @app.post("/register")
@@ -1253,7 +1386,7 @@ def register(request: Request, background: BackgroundTasks, username: str = Form
     """Anyone can create a submitter account (no administrator needed). The role is fixed here, never read from the
     form. Rate limited, with a hidden field that only bots fill in."""
     if not config.ALLOW_REGISTRATION:
-        return _register_page(request, status=403)
+        return _register_page(request, db, status=403)
     ip = client_ip(request)
     register_ip_limiter.check(ip)
     register_all_limiter.check("all")
@@ -1265,7 +1398,7 @@ def register(request: Request, background: BackgroundTasks, username: str = Form
             raise ValueError("The two passwords don't match.")
         user = accounts.register(db, username, password, email)
     except ValueError as e:
-        return _register_page(request, str(e), form, 400)
+        return _register_page(request, db, str(e), form, 400)
     log.info("new submitter account %r registered", user.username)       # no address: the login log holds those
     accounts.record_login(db, username=user.username, outcome="success", reason="registered", ip=ip,
                           via_cloudflare=any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS), account=user,
@@ -1275,7 +1408,7 @@ def register(request: Request, background: BackgroundTasks, username: str = Form
     db.commit()
     if notify.enabled():
         _send_verification(background, db, user)
-    return RedirectResponse("/my?note=welcome", status_code=303)
+    return RedirectResponse(_after_login(request, db, "/my?note=welcome"), status_code=303)
 
 
 # ------------------------------------------------------------------ Google / Apple / Facebook (submitters; see social.py)
@@ -1363,6 +1496,7 @@ def _social_finish(provider: str, request: Request, background: BackgroundTasks,
             account.last_login_at = utcnow()
             db.commit()
             note("success", f"social_{provider}")
+            to = _after_login(request, db, to)
         resp = RedirectResponse(to, status_code=303)
     except social.SocialError as e:
         db.rollback()

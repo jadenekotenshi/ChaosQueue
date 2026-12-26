@@ -38,6 +38,9 @@ USER_FREE_MAX = _int("USER_FREE_MAX", 0)
 # People can create their own "submitter" account (to see and edit their songs and be emailed when one is sent back).
 # Set ALLOW_REGISTRATION=0 to close sign-up (existing accounts keep working).
 ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip() not in ("0", "false", "no", "off")
+# A guest who submits a song is asked to log in or sign up first; the song is saved meanwhile, and they can still send it
+# as a guest. 0 = guests submit directly. No effect while sign-up is closed.
+GUEST_SIGNUP_PROMPT = os.environ.get("GUEST_SIGNUP_PROMPT", "1").strip() not in ("0", "false", "no", "off")
 # The address shown on /privacy for questions and deletion requests. Empty = the address the site's email comes from.
 PRIVACY_CONTACT = os.environ.get("PRIVACY_CONTACT", "").strip()
 # Sign in with Google / Apple / Facebook, for submitters (docs/SOCIAL_LOGIN.md). A button shows once all of a provider's
