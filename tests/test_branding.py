@@ -83,3 +83,13 @@ def test_unusable_names_stop_the_start(monkeypatch, word):
     monkeypatch.setattr(config, "BRAND_WORD", word)
     with pytest.raises(RuntimeError):
         branding.check()
+
+
+def test_a_banner_on_the_submit_page_only_if_the_show_has_one(c, radar):
+    assert "showbanner" not in c.get("/").text and c.get("/static/img/banner.jpg").status_code == 404
+    (radar / "img/banner.png").write_bytes(PNG + b"\0\0\0\x08acTL"); assert "showbanner" not in c.get("/").text     # animated
+    (radar / "img/banner.png").write_bytes(PNG); assert "/static/img/banner.png?v=" in c.get("/").text
+    (radar / "img/banner.jpg").write_bytes(b"\xff\xd8\xffjpg"); t = c.get("/").text
+    assert t.count("showbanner") == 1 and "/static/img/banner.jpg?v=" in t and f'alt="{config.SHOW_NAME}"' in t
+    r = c.get("/static/img/banner.jpg"); assert r.content.endswith(b"jpg") and r.headers["content-type"] == "image/jpeg"
+    assert "showbanner" not in c.get("/queue").text

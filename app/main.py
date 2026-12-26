@@ -62,7 +62,7 @@ def asset(name: str) -> str:
 
 
 templates.env.globals["asset"] = asset
-templates.env.globals["theme_url"] = branding.theme_url
+templates.env.globals.update(theme_url=branding.theme_url, banner_url=branding.banner_url)
 templates.env.globals.update(config=config, money=lambda c: f"${c / 100:.2f}")
 templates.env.globals["fetch_label"] = linkfetch.label
 templates.env.globals["pay_places"] = payments.places

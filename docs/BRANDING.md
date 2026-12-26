@@ -18,6 +18,7 @@ the compose files:
 branding/
   favicon.ico
   theme.css                 colors, optional
+  img/banner.jpg            wide picture across the top of the submit page, optional (.jpg or .png)
   img/logo.png              same file names as in app/static/img
   img/submit_a_song.png
   ...
@@ -25,6 +26,8 @@ branding/
 - Use the **same file name and format** as the built-in picture. Anything you leave out keeps the built-in one.
 - Keep roughly the same shape. Pages set the height, so a similar width-to-height ratio looks best. Twice the height
   shown is sharp enough: about 200 px for buttons and banners.
+- The banner has no built-in version: without one, the submit page has none. About 1700 px wide is sharp enough; keep it
+  under a few hundred KB, because everyone who submits downloads it.
 - Still pictures only. Animated PNGs are refused, because nothing on these pages or on the stream may flash.
 - The files must be readable by everyone: `chmod -R a+rX branding`.
 

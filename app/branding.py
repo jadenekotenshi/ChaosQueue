@@ -2,8 +2,8 @@
 
 - BRAND_WORD=Radar makes the pages say RadarQueue, RadarVault, RadarShield... Only our own wording is changed: templates
   are rewritten as they are loaded, before any song title or name is put into them.
-- BRANDING_DIR is a folder with replacement artwork: img/<same file name as in app/static/img>, favicon.ico and
-  theme.css (loaded after the normal stylesheet). Anything missing falls back to the built-in file.
+- BRANDING_DIR is a folder with replacement artwork: img/<same file name as in app/static/img>, favicon.ico,
+  theme.css (loaded after the normal stylesheet) and img/banner.jpg or .png (across the top of the submit page). Anything missing falls back to the built-in file.
   Animated PNGs are refused: moving or flashing artwork must never reach these pages or the stream.
 """
 import hashlib
@@ -19,6 +19,8 @@ from . import config
 log = logging.getLogger("chaosqueue")
 STATIC = Path(__file__).parent / "static"
 WORD = re.compile(r"[A-Za-z0-9]{1,20}")
+BANNERS = ("img/banner.jpg", "img/banner.png")
+EXTRA = ("theme.css", *BANNERS)             # files a show may add that have no built-in version
 
 
 def text(s: str) -> str:
@@ -37,8 +39,8 @@ def _animated(p: Path) -> bool:
 
 
 def custom(name: str) -> Path | None:
-    """This show's own version of a built-in file ("img/logo.png", "favicon.ico") or its "theme.css", if it has one."""
-    if not config.BRANDING_DIR or not (name == "theme.css" or (STATIC / name).is_file()):
+    """This show's own version of a built-in file ("img/logo.png", "favicon.ico") or one of EXTRA, if it has it."""
+    if not config.BRANDING_DIR or not (name in EXTRA or (STATIC / name).is_file()):
         return None
     root = Path(config.BRANDING_DIR).resolve()
     p = (root / name).resolve()
@@ -73,6 +75,18 @@ class Images(StaticFiles):
         return (str(p), p.stat()) if p else super().lookup_path(path)
 
 
+def _version(p: Path) -> str:
+    return hashlib.sha1(p.read_bytes()).hexdigest()[:10]
+
+
 def theme_url() -> str:
     p = custom("theme.css")
-    return f"/theme.css?v={hashlib.sha1(p.read_bytes()).hexdigest()[:10]}" if p else ""
+    return f"/theme.css?v={_version(p)}" if p else ""
+
+
+def banner_url() -> str:
+    for name in BANNERS:
+        p = custom(name)
+        if p:
+            return f"/static/{name}?v={_version(p)}"
+    return ""
