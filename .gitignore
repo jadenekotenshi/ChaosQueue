@@ -11,3 +11,5 @@ streamdeck-plugin/node_modules/
 streamdeck-plugin/dist/
 streamdeck-plugin/com.angelwreck.chaosqueue.sdPlugin/bin/
 branding/
+admin-certs/
+*.p12

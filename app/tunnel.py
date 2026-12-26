@@ -9,6 +9,9 @@ make that real, and neither trusts the other:
 * A small helper on the host (deploy/tunnel/) reads the switch and stops or starts the cloudflared container, then
   reports what it did. The app never gets Docker access: it can only say what it wants, and the helper decides how.
 
+A server on the internet has no tunnel: there, with administrator certificates on, the app alone turns away everyone
+without one (accounts.from_public).
+
 The switch is stored in the database, so it survives restarts and deploys (a deploy that restarts cloudflared is
 undone by the helper within seconds, and the app keeps the public out meanwhile)."""
 from __future__ import annotations

@@ -146,6 +146,12 @@ async def lifespan(app: FastAPI):
         accounts.validate_nets()
     except ValueError as e:
         raise RuntimeError(f"ADMIN_ALLOWED_NETS is invalid: {e}")
+    try:
+        accounts.validate_certs()
+    except ValueError as e:
+        raise RuntimeError(str(e))
+    if config.ADMIN_CERT_PROXY_KEY and not Path(config.ADMIN_CERTS_FILE or "/nonexistent").is_file():
+        log.warning("ADMIN_CERT_PROXY_KEY is set but ADMIN_CERTS_FILE can't be read: no certificate will be accepted")
     _db = dbmod.SessionLocal()
     try:
         shows.ensure(_db)
@@ -157,7 +163,7 @@ async def lifespan(app: FastAPI):
                         "Create one: python -m app.users_cli create <name> --role administrator")
     finally:
         _db.close()
-    if not config.ADMIN_ALLOWED_NETS:
+    if not config.ADMIN_ALLOWED_NETS and not config.ADMIN_CERT_PROXY_KEY:
         log.warning("ADMIN_ALLOWED_NETS is empty: administrators can only log in from this machine (loopback)")
     yield
     if worker:
@@ -296,8 +302,8 @@ def _safe(text: str, limit: int = 80) -> str:
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    if not tunnel.is_open() and any(h in request.headers for h in accounts.CLOUDFLARE_HEADERS):
-        # Public access is switched off: anything that came through Cloudflare is turned away (a 503, so Stripe retries
+    if not tunnel.is_open() and accounts.from_public(client_ip(request), request.headers):
+        # Public access is switched off: the public (accounts.from_public) is turned away (a 503, so Stripe retries
         # its webhook later). This network, OBS and the Stream Deck do not come through Cloudflare and are unaffected.
         resp = _notice_page(request, "Temporarily offline",
                             "The queue is closed to the public for a little while. Please try again in a few minutes. "
@@ -401,8 +407,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> dbmod.User:
             str(request.session.get("pws", "")), accounts.session_stamp(user)):
         request.session.clear()                  # also ends sessions that predate a password change or reset
         raise _login_redirect()
-    if accounts.local_only(user.role) and not accounts.admin_network_ok(client_ip(request), request.headers):
-        raise HTTPException(403, "This account can only be used from the local network")
+    if accounts.local_only(user.role) and not accounts.admin_access_ok(user, client_ip(request), request.headers):
+        raise HTTPException(403, "This account can only be used from the local network"
+                            + (" or on a device with its certificate" if config.ADMIN_CERT_PROXY_KEY else ""))
     request.state.user = user
     return user
 
@@ -427,7 +434,7 @@ def optional_user(request: Request, db: Session) -> dbmod.User | None:
     if user is None or not user.active or not hmac.compare_digest(
             str(request.session.get("pws", "")), accounts.session_stamp(user)):
         return None
-    if accounts.local_only(user.role) and not accounts.admin_network_ok(client_ip(request), request.headers):
+    if accounts.local_only(user.role) and not accounts.admin_access_ok(user, client_ip(request), request.headers):
         return None
     return user
 
@@ -1132,8 +1139,8 @@ def login(request: Request, username: str = Form(...), password: str = Form(...)
         note("failure", "rate_limited")
         raise
     user, reason, account = accounts.check_login(db, username, password)
-    if user is not None and accounts.local_only(user.role) and not accounts.admin_network_ok(ip, request.headers):
-        log.warning("%s login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare)", user.role,
+    if user is not None and accounts.local_only(user.role) and not accounts.admin_access_ok(user, ip, request.headers):
+        log.warning("%s login for %r refused from %s (not in ADMIN_ALLOWED_NETS / via Cloudflare / no certificate)", user.role,
                     user.username, ip)
         user, reason = None, "network_refused"    # same response as a wrong password: reveals nothing to the visitor
     if user is None:
@@ -2379,8 +2386,8 @@ def set_public_access(request: Request, action: str = Form(""), confirm: str = F
     if action == "enable":
         tunnel.set_open(db, True)
         audit_detail(request, "public access on")
-        return RedirectResponse("/admin?ok=" + quote("Public access is on again. The tunnel can take a few seconds to "
-                                                      "reconnect."), status_code=303)
+        return RedirectResponse("/admin?ok=" + quote("Public access is on again."
+                                                      + ("" if config.ADMIN_CERT_PROXY_KEY else " The tunnel can take a few seconds to reconnect.")), status_code=303)
     raise HTTPException(400, "Unknown action")
 
 

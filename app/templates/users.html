@@ -65,7 +65,7 @@
 {% endmacro %}
 <h1>Users &amp; permissions</h1>
 <p><a class="pill" href="/admin/logins">Login log</a> <a class="pill" href="/admin/audit">Audit trail</a> <a class="pill" href="/admin/erase">Erase a person's data</a></p>
-<p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links.{% if config.OPERATOR_REMOTE_LOGIN %} They can sign in from anywhere too, so a co-host can take over remotely.{% endif %} <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Administrators{% if not config.OPERATOR_REMOTE_LOGIN %} and operators{% endif %} can <strong>only sign in from the local network</strong>.</small></p>
+<p><small><strong>Moderators</strong> review, approve, reject and send back submissions and add flashing-lights warnings; they can sign in from anywhere. <strong>Operators</strong> run the queue (next track, open/close, paid-only, order, end and start shows) and can use Kill Video; they never see submitted links.{% if config.OPERATOR_REMOTE_LOGIN %} They can sign in from anywhere too, so a co-host can take over remotely.{% endif %} <strong>Administrators</strong> can do everything: moderate, operate, manage users, export, refund, recall shows and change ChaosShield settings. Administrators{% if not config.OPERATOR_REMOTE_LOGIN %} and operators{% endif %} can <strong>only sign in from the local network{% if config.ADMIN_CERT_PROXY_KEY %}, or on a device with their own certificate{% endif %}</strong>.</small></p>
 {% if msg %}<p class="notice okmsg" role="status">{{ msg }}</p>{% endif %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <section id="email" class="card">
@@ -91,7 +91,7 @@
 <tr><td>Create their own account, submit songs while signed in, see and edit their own songs, be emailed when one is sent back (confirmed email only)</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
 <tr><td>Kill Video and see ChaosShield status</td><td>No</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
 <tr><td>Manage users, exports, refunds, recall shows, ChaosShield settings</td><td>No</td><td>No</td><td>No</td><td>Yes</td></tr>
-<tr><td>Sign in from the internet (over Cloudflare)</td><td>Yes</td><td>Yes</td><td>{{ 'Yes' if config.OPERATOR_REMOTE_LOGIN else 'No (local network only)' }}</td><td>No (local network only)</td></tr>
+<tr><td>Sign in from the internet (over Cloudflare)</td><td>Yes</td><td>Yes</td><td>{{ 'Yes' if config.OPERATOR_REMOTE_LOGIN else 'No (local network only)' }}</td><td>{{ 'With their certificate' if config.ADMIN_CERT_PROXY_KEY else 'No (local network only)' }}</td></tr>
 </table>
 
 <table class="t">

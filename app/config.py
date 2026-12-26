@@ -85,6 +85,11 @@ ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 # something goes wrong. Set to 0 to make operator accounts local-network-only like administrators.
 OPERATOR_REMOTE_LOGIN = os.environ.get("OPERATOR_REMOTE_LOGIN", "1") != "0"
 ADMIN_ALLOWED_NETS = [n.strip() for n in os.environ.get("ADMIN_ALLOWED_NETS", "").split(",") if n.strip()]
+# Administrators may also act from the internet with a client certificate (docs/CLIENT_CERTIFICATES.md). Caddy checks the
+# certificate and passes on its fingerprint together with this shared key; ADMIN_CERTS_FILE says whose it is.
+# Empty = off, and nothing in a request can claim to have a certificate.
+ADMIN_CERT_PROXY_KEY = os.environ.get("ADMIN_CERT_PROXY_KEY", "").strip()
+ADMIN_CERTS_FILE = os.environ.get("ADMIN_CERTS_FILE", "").strip()
 # Extra https origins that may POST (e.g. both https://chaosqueue.lan and the public Cloudflare hostname)
 EXTRA_ORIGINS = [o.strip().rstrip("/") for o in os.environ.get("EXTRA_ORIGINS", "").split(",") if o.strip()]
 SECRET_KEY = os.environ.get("SECRET_KEY", "")

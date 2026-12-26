@@ -92,7 +92,9 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   Moderators moderate submissions and can sign in from anywhere. Operators run the queue (`/operator`: next track,
   open/close, paid-only, order, end/new show) and can also sign in from anywhere (including over Cloudflare), so a
   co-host can take over remotely if something goes wrong; set `OPERATOR_REMOTE_LOGIN=0` to make operators
-  local-network-only. Administrators do everything and are always limited to the local network. A remote operator
+  local-network-only. Administrators do everything and are always limited to the local network,
+  or, for a site hosted on the internet, to devices with their own certificate
+  ([CLIENT_CERTIFICATES.md](docs/CLIENT_CERTIFICATES.md)). A remote operator
   moves the queue, the overlays and ChaosShield-controlled playback, but **Play** opens a song's link in the browser
   they are using, not in the window captured on the Mac running OBS. Kill Video is open to every account.
   Submitting needs no account.

@@ -130,21 +130,22 @@
   <small>Emergency: Ctrl+Shift+K</small>
 </div>
 
-{% if is_admin %}<div class="pubaccess {{ 'on' if pub.on else 'off' }}">
+{% if is_admin %}{% set direct = config.ADMIN_CERT_PROXY_KEY %}<div class="pubaccess {{ 'on' if pub.on else 'off' }}">
 {% if pub.on %}
   <button type="button" class="txt" id="pubshut">Shut down public access</button>
-  {% if pub.helper == 'unknown' %}<small>The tunnel helper on the host isn't reporting, so shutting down will turn the public away at the app but may not stop the tunnel itself.</small>{% endif %}
+  {% if pub.helper == 'unknown' and not direct %}<small>The tunnel helper on the host isn't reporting, so shutting down will turn the public away at the app but may not stop the tunnel itself.</small>{% endif %}
   <dialog id="pubdialog" aria-labelledby="pubtitle">
     <form method="post" action="/admin/public-access">
       <input type="hidden" name="action" value="disable"><input type="hidden" name="confirm" value="yes">
       <h2 id="pubtitle">Shut down public access?</h2>
-      <p>This turns the Cloudflare tunnel off. Until you turn it back on:</p>
+      <p>{% if direct %}This turns everyone away except administrators with a certificate.{% else %}This turns the Cloudflare tunnel off.{% endif %} Until you turn it back on:</p>
       <ul>
-        <li>nobody outside this network can open the queue, submit a song, see a status page or pay;</li>
-        <li>operators and moderators working remotely are locked out;</li>
+        <li>{{ 'nobody else' if direct else 'nobody outside this network' }} can open the queue, submit a song, see a status page or pay;</li>
+        <li>operators and moderators{{ '' if direct else ' working remotely' }} are locked out;</li>{% if direct %}
+        <li>the OBS overlays and player stop updating, unless OBS runs on a network listed in ADMIN_ALLOWED_NETS;</li>{% endif %}
         <li>anyone paying right now sees an "offline" page (the payment service tells us again later, so it is not lost).</li>
       </ul>
-      <p>This computer, OBS, the Stream Deck and this administrator page are not affected. Turning it back on is one click, with no confirmation.</p>
+      <p>{{ 'This administrator page is' if direct else 'This computer, OBS, the Stream Deck and this administrator page are' }} not affected. Turning it back on is one click, with no confirmation.</p>
       <div class="dlgbtns">
         <button type="button" id="pubcancel" autofocus>Cancel: keep public access on</button>
         <button class="danger">Shut down public access</button>
@@ -153,8 +154,8 @@
   </dialog>
 {% else %}
   <form method="post" action="/admin/public-access"><input type="hidden" name="action" value="enable">
-    <button class="pubbtn"><strong>PUBLIC ACCESS DISABLED</strong><span>click to activate CloudFlare tunnel</span></button></form>
-  <small>{% if pub.helper == 'stopped' %}The tunnel is stopped, and the app also turns away anyone who still arrives through Cloudflare.{% elif pub.helper == 'running' %}The app is turning the public away; the tunnel is still shutting down.{% else %}The app is turning the public away, but the tunnel helper on the host isn't reporting, so the tunnel itself may still be running.{% endif %}</small>
+    <button class="pubbtn"><strong>PUBLIC ACCESS DISABLED</strong><span>{{ 'click to let everyone back in' if direct else 'click to activate CloudFlare tunnel' }}</span></button></form>
+  <small>{% if direct %}Everyone without an administrator certificate is being turned away.{% elif pub.helper == 'stopped' %}The tunnel is stopped, and the app also turns away anyone who still arrives through Cloudflare.{% elif pub.helper == 'running' %}The app is turning the public away; the tunnel is still shutting down.{% else %}The app is turning the public away, but the tunnel helper on the host isn't reporting, so the tunnel itself may still be running.{% endif %}</small>
 {% endif %}
 </div>
 {% endif %}

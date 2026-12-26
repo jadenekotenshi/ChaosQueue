@@ -1,0 +1,6 @@
+# Administrators log in from the internet with a certificate: docs/CLIENT_CERTIFICATES.md. Add this file to the others.
+# ./admin-certs holds only allowed.txt (which certificates are accepted), never a private key.
+services:
+  app:
+    environment: {ADMIN_CERTS_FILE: /admin-certs/allowed.txt}
+    volumes: ["./admin-certs:/admin-certs:ro"]

@@ -1,0 +1,19 @@
+# Caddy on the server, in front of the app on 127.0.0.1:8000. Change the address and paste in ADMIN_CERT_PROXY_KEY
+# from .env. This file then holds a secret: chmod 640, owner root:caddy.
+queue.example.com {
+	tls {
+		client_auth {
+			# Everyone may visit; a certificate is checked only if the browser offers one of ours.
+			mode verify_if_given
+			trusted_ca_cert_file /etc/caddy/admin-ca.crt
+		}
+	}
+	request_body {
+		max_size 210MB
+	}
+	reverse_proxy 127.0.0.1:8000 {
+		# Both lines replace anything a visitor sends under these names.
+		header_up X-Client-Cert "{http.request.tls.client.fingerprint}"
+		header_up X-Cert-Proxy-Key "PASTE_ADMIN_CERT_PROXY_KEY_HERE"
+	}
+}

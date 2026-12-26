@@ -260,6 +260,58 @@ def admin_network_ok(ip: str, headers) -> bool:
     return any(addr.version == n.version and addr in n for n in _nets())
 
 
+def _cert_owner(fingerprint: str) -> str:
+    """The username a certificate was issued to, from ADMIN_CERTS_FILE ("fingerprint username device date" per line).
+    Read every time, so removing a line locks that device out at once. Anything unreadable means nobody."""
+    try:
+        with open(config.ADMIN_CERTS_FILE, encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0].lower() == fingerprint:
+                    return parts[1]
+    except (OSError, UnicodeDecodeError):
+        pass
+    return ""
+
+
+def cert_user(headers) -> str:
+    """The username whose certificate this request arrived with, or "". Only believed from our Caddy, which proves
+    itself with the shared key and overwrites these headers, so a visitor can't make them up."""
+    key = config.ADMIN_CERT_PROXY_KEY
+    if not key or not config.ADMIN_CERTS_FILE:
+        return ""
+    if not hmac.compare_digest(headers.get("x-cert-proxy-key", "").encode(), key.encode()):
+        return ""
+    fingerprint = headers.get("x-client-cert", "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        return ""
+    return _cert_owner(fingerprint).casefold()
+
+
+def admin_cert_ok(user: User, headers) -> bool:
+    return cert_user(headers) == user.username.casefold()
+
+
+def from_public(ip: str, headers) -> bool:
+    """Is this one of the visitors the "Shut down public access" switch turns away? Behind a tunnel: whoever came
+    through Cloudflare. On a server on the internet (certificates on): everyone but certificate holders and the
+    allowed networks."""
+    if any(h in headers for h in CLOUDFLARE_HEADERS):
+        return True
+    return bool(config.ADMIN_CERT_PROXY_KEY) and not admin_network_ok(ip, headers) and not cert_user(headers)
+
+
+def admin_access_ok(user: User, ip: str, headers) -> bool:
+    """The rule for local-only accounts: the local network, or that person's own certificate. Checked at login and
+    again on every request, so a stolen session cookie is useless elsewhere."""
+    return admin_network_ok(ip, headers) or admin_cert_ok(user, headers)
+
+
+def validate_certs() -> None:
+    if config.ADMIN_CERT_PROXY_KEY and len(config.ADMIN_CERT_PROXY_KEY) < 32:
+        raise ValueError("ADMIN_CERT_PROXY_KEY must be at least 32 characters")
+
+
 def session_stamp(user: User) -> str:
     """Tied to the current password: changing or resetting a password signs that account out everywhere else."""
     return hashlib.sha256(user.password_hash.encode()).hexdigest()[:24]
