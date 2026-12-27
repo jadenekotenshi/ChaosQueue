@@ -93,6 +93,23 @@ def start_checkout(sub: Submission) -> str:
     return session.url
 
 
+def cancel_checkout(sub: Submission) -> str:
+    """Close an unpaid Stripe payment page, so it can't be paid later. Returns closed | paid (the money did arrive) |
+    unknown (Stripe didn't answer, or is still working on it). PayPal and Venmo need nothing: money only moves there
+    when we ask for it, and we only ask while the song is waiting for payment."""
+    if not sub.stripe_session_id.startswith("cs_") or not stripe.api_key:
+        return "closed"
+    try:
+        stripe.checkout.Session.expire(sub.stripe_session_id)
+        return "closed"
+    except Exception:            # noqa: BLE001  (already expired, already paid, or Stripe is unreachable: ask which)
+        try:
+            now = stripe.checkout.Session.retrieve(sub.stripe_session_id)
+        except Exception:        # noqa: BLE001
+            return "unknown"
+        return "closed" if now.status == "expired" else "paid" if now.payment_status == "paid" else "unknown"
+
+
 def parse_webhook(payload: bytes, sig_header: str) -> dict:
     """Verify Stripe's signature (and timestamp, against replays), then return the event as a plain dict.
 

@@ -24,6 +24,7 @@ LABELS = {
     "/admin/{sub_id}/ask-audio": "Asked a submitter for an audio file instead of a link",
     "/admin/{sub_id}/warning": "Changed a flashing-lights warning",
     "/admin/{sub_id}/edit-link": "Edited a submitter's link or file",
+    "/admin/{sub_id}/approve-free": "Approved an unpaid skip as a free song",
     "/admin/{sub_id}/hold": "Held a song for a future show",
     "/admin/{sub_id}/unhold": "Put a held song back in tonight's queue",
     "/admin/{sub_id}/remove": "Removed a song from the queue",

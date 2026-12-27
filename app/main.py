@@ -1137,6 +1137,8 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
                     and obj.get("amount_total") == sub.price_cents
                     and obj.get("currency") == config.CURRENCY):
                 mark_paid(db, sub, obj.get("payment_intent") or "")
+            elif sub and sub.stripe_session_id == obj["id"] and sub.payment_status == "none":
+                log.warning("submission %s was paid after it was approved as free: refund it in the Stripe dashboard", sub.id)
     return {"ok": True}
 
 
@@ -2002,14 +2004,7 @@ def operator_lite(request: Request, msg: str = "", info: str = "1", db: Session 
     return resp
 
 
-@app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
-def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db)):
-    """warn=1 approves WITH a flashing-lights warning shown to the operator (and on the public queue/overlay)."""
-    sub = get_sub(db, sub_id)
-    if sub.status != "pending":
-        raise HTTPException(409, "Not awaiting moderation")
-    if sub.price_cents and sub.payment_status not in ("paid", "refunded"):    # refunded: reinstated as a free song
-        raise HTTPException(409, "Payment has not been received for this submission")
+def _approve(db: Session, sub: Submission, warn: str, warning_note: str) -> None:
     sub.status = "approved"
     if not (sub.retitled_from and sub.approved_at):          # only its title changed: same place, and no second alert
         sub.approved_at = utcnow()
@@ -2019,7 +2014,40 @@ def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db:
         sub.warning, sub.warning_note = 1, " ".join(warning_note.split())[:200]
     db.commit()
     queues.ensure_playing(db)                    # first song of the show: straight into the now-playing slot
+
+
+@app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
+def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db)):
+    """warn=1 approves WITH a flashing-lights warning shown to the operator (and on the public queue/overlay)."""
+    sub = get_sub(db, sub_id)
+    if sub.status != "pending":
+        raise HTTPException(409, "Not awaiting moderation")
+    if sub.price_cents and sub.payment_status not in ("paid", "refunded"):    # refunded: reinstated as a free song
+        raise HTTPException(409, "Payment has not been received for this submission")
+    _approve(db, sub, warn, warning_note)
     return back()
+
+
+@app.post("/admin/{sub_id}/approve-free")
+def approve_free(sub_id: int, request: Request, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db),
+                 me=Depends(require_mod)):
+    """A skip whose payment never arrived (it failed, or they paid some other way): approve it as a free song, which can
+    then be moved like any other. Its unfinished checkout is closed, so it can't be charged afterwards."""
+    sub = get_sub(db, sub_id)
+    if sub.status != "pending" or not sub.price_cents or sub.payment_status != "pending":
+        return _console_back("/admin", "That song isn't waiting for a payment any more. Please look at it again.", False)
+    checkout = payments.cancel_checkout(sub)
+    db.refresh(sub)                                  # the payment may have arrived just now
+    if checkout == "paid" or sub.payment_status != "pending" or sub.status != "pending":
+        audit_detail(request, "not changed: the payment had arrived")
+        return _console_back("/admin", "The payment has just arrived, so this is still a paid skip. Give it a few seconds, then approve it as usual.", False)
+    was = f"{sub.tier_label}, {sub.price_cents / 100:.2f} never received"
+    sub.tier, sub.price_cents, sub.payment_status = "free", 0, "none"
+    _approve(db, sub, warn, warning_note)
+    audit_detail(request, was + ("; its Stripe checkout could not be closed" if checkout == "unknown" else ""))
+    log.info("%s approved submission %s as free (%s)", me.username, sub.id, was)
+    note = " Stripe didn't confirm that the old payment page is closed: check there later for a late payment." if checkout == "unknown" else ""
+    return _console_back("/admin", f"Approved \u201c{sub.title or 'Untitled'}\u201d as a free song. Use \u201cTo paid\u201d to move it up.{note}", True)
 
 
 @app.post("/admin/{sub_id}/warning", dependencies=[Depends(require_mod)])

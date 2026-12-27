@@ -104,6 +104,9 @@ TROUBLESHOOTING, VALIDATION, KNOWN_LIMITATIONS, ROLLBACK.
   moves the queue, the overlays and ChaosShield-controlled playback, but **Play** opens a song's link in the browser
   they are using, not in the window captured on the Mac running OBS. Kill Video is open to every account.
   Submitting needs no account.
+- **Payment failed, or they paid another way:** a moderator can press **Approve as free** on a skip that is still waiting for
+  payment. It joins the free queue, its unfinished checkout is closed so it can't be charged later, and **To paid** moves it up.
+  If the payment turns out to have arrived, nothing changes. It is in the audit trail.
 - **Shows:** administrators can start a **New show** (saves the current queue) and recall saved shows.
 - **Hosting guides:** [LAN with HTTPS from your own CA](docs/DEPLOY_LAN_HTTPS.md),
   [Cloudflare Tunnel](docs/DEPLOY_CLOUDFLARE_TUNNEL.md).
