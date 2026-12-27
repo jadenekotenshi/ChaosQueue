@@ -2004,7 +2004,12 @@ def operator_lite(request: Request, msg: str = "", info: str = "1", db: Session 
     return resp
 
 
-def _approve(db: Session, sub: Submission, warn: str, warning_note: str) -> None:
+def _approve(db: Session, sub: Submission, warn: str, warning_note: str, me, picture: str = "") -> None:
+    """picture: the SHA-256 of the video the moderator was asked about. While ChaosShield is off, approving a song approves
+    that video's picture too. It counts only if it is still the song's file."""
+    if picture and not shield_auth.review_problem(db, sub) and not shield_jobs.is_on(db) \
+            and picture == shield_jobs.current_screening(db, sub).media_sha256:
+        sub.video_ok_sha, sub.video_ok_by = picture, me.username[:80]
     sub.status = "approved"
     if not (sub.retitled_from and sub.approved_at):          # only its title changed: same place, and no second alert
         sub.approved_at = utcnow()
@@ -2016,20 +2021,21 @@ def _approve(db: Session, sub: Submission, warn: str, warning_note: str) -> None
     queues.ensure_playing(db)                    # first song of the show: straight into the now-playing slot
 
 
-@app.post("/admin/{sub_id}/approve", dependencies=[Depends(require_mod)])
-def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db)):
+@app.post("/admin/{sub_id}/approve")
+def approve(sub_id: int, warn: str = Form(""), warning_note: str = Form(""), picture: str = Form(""), db: Session = Depends(get_db),
+            me=Depends(require_mod)):
     """warn=1 approves WITH a flashing-lights warning shown to the operator (and on the public queue/overlay)."""
     sub = get_sub(db, sub_id)
     if sub.status != "pending":
         raise HTTPException(409, "Not awaiting moderation")
     if sub.price_cents and sub.payment_status not in ("paid", "refunded"):    # refunded: reinstated as a free song
         raise HTTPException(409, "Payment has not been received for this submission")
-    _approve(db, sub, warn, warning_note)
+    _approve(db, sub, warn, warning_note, me, picture)
     return back()
 
 
 @app.post("/admin/{sub_id}/approve-free")
-def approve_free(sub_id: int, request: Request, warn: str = Form(""), warning_note: str = Form(""), db: Session = Depends(get_db),
+def approve_free(sub_id: int, request: Request, warn: str = Form(""), warning_note: str = Form(""), picture: str = Form(""), db: Session = Depends(get_db),
                  me=Depends(require_mod)):
     """A skip whose payment never arrived (it failed, or they paid some other way): approve it as a free song, which can
     then be moved like any other. Its unfinished checkout is closed, so it can't be charged afterwards."""
@@ -2043,7 +2049,7 @@ def approve_free(sub_id: int, request: Request, warn: str = Form(""), warning_no
         return _console_back("/admin", "The payment has just arrived, so this is still a paid skip. Give it a few seconds, then approve it as usual.", False)
     was = f"{sub.tier_label}, {sub.price_cents / 100:.2f} never received"
     sub.tier, sub.price_cents, sub.payment_status = "free", 0, "none"
-    _approve(db, sub, warn, warning_note)
+    _approve(db, sub, warn, warning_note, me, picture)
     audit_detail(request, was + ("; its Stripe checkout could not be closed" if checkout == "unknown" else ""))
     log.info("%s approved submission %s as free (%s)", me.username, sub.id, was)
     note = " Stripe didn't confirm that the old payment page is closed: check there later for a late payment." if checkout == "unknown" else ""
@@ -2802,9 +2808,13 @@ def shield_rows(db: Session, subs: list) -> dict:
             icon, label, cls = "…", "Re-scan pending", "wait"
         elif scr is not None and status in shield_auth.REVIEWABLE and scr.override_at:
             icon, label, cls = "!", "Block Overridden", "warn"
+        picture = scr.media_sha256 if not on and scr is not None and scr.status in shield_auth.HAS_PICTURE else ""
+        picture_ok = shield_auth.picture_approved(s, picture)
         if not on:
             waiting = status not in shield_scan.FINAL
-            icon, label, cls = (("♪", "Sound only", "ok") if d.audio else ("…", "Preparing the sound", "wait") if waiting
+            icon, label, cls = (("✓", "Video, approved by a moderator", "ok") if picture_ok
+                                else ("!", "Video, not reviewed yet" + (" (sound only)" if d.audio else ""), "warn") if picture
+                                else ("♪", "Audio", "ok") if d.audio else ("…", "Preparing the sound", "wait") if waiting
                                 else ("!", "Can't be played", "bad"))
         events = [{"when": f"{_mmss(e['start_s'])}–{_mmss(e['end_s'])}",
                    "what": EVENT_NAMES.get(e["category"], e["category"]),
@@ -2813,7 +2823,7 @@ def shield_rows(db: Session, subs: list) -> dict:
                   for e in (rep.get("hazards", []) + rep.get("cautions", []))]
         out[s.id] = {"status": status, "icon": icon, "label": label, "cls": cls, "decision": d,
                      "progress": round((scr.progress if scr else 0) * 100), "scr": scr, "rep": rep,
-                     "events": events, "duration": _mmss(rep.get("duration_s")),
+                     "events": events, "picture": picture, "picture_ok": picture_ok, "duration": _mmss(rep.get("duration_s")),
                      "video": "ELIGIBLE" if d.video else "LOCKED",
                      "audio": "AVAILABLE" if d.audio else "NOT AVAILABLE"}
     return out
@@ -2891,7 +2901,7 @@ def _review_page(request: Request, db: Session, sub: Submission, me, grant: str 
 
 @app.get("/admin/shield/review/{sub_id}")
 def shield_review(sub_id: int, request: Request, db: Session = Depends(get_db), me=Depends(require_mod)):
-    """What ChaosShield found in a blocked video. The video itself is not on this page. Never for operators: the person
+    """What ChaosShield found in a blocked video, or, while it is off, any uploaded video. The video itself is not on this page. Never for operators: the person
     the screening protects may be the one running the show."""
     return _review_page(request, db, get_sub(db, sub_id), me)
 
@@ -2949,12 +2959,32 @@ def shield_override(sub_id: int, request: Request, grant: str = Form(""), reason
 
 @app.post("/admin/shield/review/{sub_id}/revoke")
 def shield_override_revoke(sub_id: int, db: Session = Depends(get_db), me=Depends(require_mod)):
-    """Back to blocked. Any moderator may do this: it only ever makes things safer."""
-    scr = shield_jobs.current_screening(db, get_sub(db, sub_id))
+    """Back to blocked, or to sound only while ChaosShield is off. Any moderator may do this: it only ever makes things safer."""
+    sub = get_sub(db, sub_id)
+    scr = shield_jobs.current_screening(db, sub)
     if scr is not None:
         scr.override_by, scr.override_reason, scr.override_at = "", "", None
-        db.commit()
+    sub.video_ok_sha = sub.video_ok_by = ""
+    db.commit()
     return RedirectResponse(f"/admin/shield/review/{sub_id}", status_code=303)
+
+
+@app.post("/admin/shield/review/{sub_id}/allow")
+def shield_allow_picture(sub_id: int, request: Request, grant: str = Form(""), confirm: str = Form(""), db: Session = Depends(get_db),
+                         me=Depends(require_mod)):
+    """While ChaosShield is off: let the picture of an already approved (or held) song be shown. A waiting song gets this
+    by being approved."""
+    sub = get_sub(db, sub_id)
+    scr = _reviewing(db, sub, me, grant)
+    if shield_jobs.is_on(db):
+        raise HTTPException(409, branding.text("ChaosShield is on, so it decides about this video."))
+    if sub.status == "playing":                  # the picture would appear on stream mid-song, without the operator's confirmation
+        raise HTTPException(409, "This song is on air. Wait until it has finished.")
+    if confirm != "yes":
+        return _review_page(request, db, sub, me, grant=grant, error="Please tick the confirmation.", status=400)
+    sub.video_ok_sha, sub.video_ok_by = scr.media_sha256, me.username[:80]
+    db.commit()
+    return RedirectResponse(f"/admin/shield/review/{sub.id}", status_code=303)
 
 
 def _kill(db: Session) -> None:
@@ -3067,7 +3097,7 @@ async def shield_kill_api(request: Request, db: Session = Depends(get_db)):
 
 @app.post("/admin/shield/switch", dependencies=[Depends(require_admin)])
 def shield_switch(request: Request, on: str = Form(...), db: Session = Depends(get_db), me=Depends(require_admin)):
-    """Turn screening on or off. Either way video starts out disarmed; while it is off no uploaded video is shown at all."""
+    """Turn screening on or off. On: video starts out disarmed. Off: moderators decide which pictures may be shown."""
     if on not in ("0", "1"):
         raise HTTPException(400, "Choose on or off")
     audit_detail(request, "turned ON" if on == "1" else "turned OFF")
@@ -3080,10 +3110,10 @@ def shield_switch(request: Request, on: str = Form(...), db: Session = Depends(g
 
 @app.post("/admin/shield/arm", dependencies=[Depends(require_admin)])
 def shield_arm(db: Session = Depends(get_db)):
-    if not shield_jobs.is_on(db):
-        raise HTTPException(409, branding.text("Turn ChaosShield on first"))
+    """Also ends Kill Video, which is all there is to do while ChaosShield is off."""
     set_setting(db, "shield_killed", "0")
-    set_setting(db, "shield_armed", "1")
+    if shield_jobs.is_on(db):
+        set_setting(db, "shield_armed", "1")
     return RedirectResponse("/admin/shield", status_code=303)
 
 

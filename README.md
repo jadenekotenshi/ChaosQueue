@@ -82,8 +82,10 @@ Startup refuses insecure production config. CSRF origin check, login/submit rate
 ## ChaosShield (photosensitivity screening)
 
 **Off by default.** An administrator turns it on or off with one button on the ChaosShield page (`CHAOSSHIELD=1` in
-`.env` makes on the starting value). While it is off, nothing is screened, marked or held back for flashing, and uploaded
-videos play as **sound only**: their picture is never shown, because nobody has checked it. Links work the same either way
+`.env` makes on the starting value). While it is off, nothing is screened, marked or held back for flashing. Instead,
+**moderators watch every uploaded video** (*Watch the video* on the song) and reject any that isn't safe. Approving the song
+approves its video, which then shows on stream through the OBS player. A video nobody has reviewed plays as sound only. Kill
+Video still hides everything at once. The reviewing must be done by people who are not photosensitive. Links work the same either way
 (ChaosShield can't screen them). The malware scan is separate and stays on.
 
 When it is on, video submissions are screened automatically for flashing and pattern hazards before they can be

@@ -16,7 +16,7 @@ from .media import Limits, MediaError, decode_frames, extract_audio, probe, sha2
 PENDING, ACQUIRING, SCANNING = "PENDING", "ACQUIRING_MEDIA", "SCANNING"
 PASSED, CAUTION, BLOCKED = "PASSED", "CAUTION", "BLOCKED"
 SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY = "SCAN_FAILED", "UNSUPPORTED", "AUDIO_ONLY"
-NOT_SCREENED = "NOT_SCREENED"       # made while ChaosShield was off: a sound-only copy exists, the picture was never looked at
+NOT_SCREENED = "NOT_SCREENED"       # made while ChaosShield was off: no frame was analysed; a moderator judges the picture
 OFF = "off"                         # profile id of those results
 FINAL = {PASSED, CAUTION, BLOCKED, SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY, NOT_SCREENED}
 
@@ -102,8 +102,8 @@ def scan_file(path: Path, profile: S.Profile, audio_dest: Path | None = None, li
 
 
 def sound_only(path: Path, audio_dest: Path, limits: Limits = Limits(), **ids) -> dict:
-    """What happens to a file while ChaosShield is off: no frame is looked at, and a video gets a sound-only copy so it can
-    still be played. The limits that only matter for screening (length, size, HDR, interlacing) don't apply."""
+    """What happens to a file while ChaosShield is off: no frame is looked at, and a video gets a sound-only copy, which
+    plays until a moderator has approved the picture (and after Kill Video). The limits that only matter for screening (length, size, HDR, interlacing) don't apply."""
     rep = base_report(S.PROFILES[S.DEFAULT_PROFILE], sha256_file(path), **ids)
     rep["profile"] = {"id": OFF, "label": "Not screened", "version": "", "settings_hash": OFF, "heuristic_parameters": []}
     try:
@@ -114,8 +114,10 @@ def sound_only(path: Path, audio_dest: Path, limits: Limits = Limits(), **ids) -
     if pr.kind == "audio":
         rep["audio_only_available"] = True
         return _finish(rep, AUDIO_ONLY)
+    if pr.kind == "video" and not pr.has_audio:
+        return _finish(rep, NOT_SCREENED)            # playable once a moderator has approved its picture
     if not pr.has_audio or pr.duration_s <= 0:
-        return _finish(rep, UNSUPPORTED, error="This video has no sound" if pr.kind == "video" else pr.reason)
+        return _finish(rep, UNSUPPORTED, error=pr.reason)
     if not extract_audio(path, audio_dest, limits):
         return _finish(rep, SCAN_FAILED, error="Could not make a sound-only copy of this file")
     rep["audio_only_available"] = True

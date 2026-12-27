@@ -42,6 +42,9 @@
       {% if sh.scr and sh.scr.override_at %}<small>Allowed by {{ sh.scr.override_by }}: {{ sh.scr.override_reason }}</small>{% endif %}
       {% if sh.status in ('BLOCKED', 'CAUTION') %}<a href="/admin/shield/review/{{ s.id }}">Review this video</a>{% endif %}
     </div>
+    {% elif sh.picture %}<div class="shield {{ sh.cls }}"><span class="sicon" aria-hidden="true">{{ sh.icon }}</span> <strong>{{ sh.label }}</strong>
+      <a href="/admin/shield/review/{{ s.id }}">{{ 'Watch it again' if sh.picture_ok else 'Watch the video' }}</a>
+      {% if not sh.picture_ok %}<small>· {{ 'Approving the song approves the video too. Reject it if it is not safe.' if s.status == 'pending' else 'It shows on stream once a moderator has watched and allowed it.' }}</small>{% endif %}</div>
     {% elif s.source_type == 'file' and not sh.decision.audio %}<div class="shield {{ sh.cls }}"><span class="sicon" aria-hidden="true">{{ sh.icon }}</span> <strong>{{ sh.label }}</strong>{% if sh.decision.reason %} <small>· {{ sh.decision.reason }}</small>{% endif %}</div>{% endif %}
     {% if s.retitled_from and s.status == 'pending' %}<p class="notice"><strong>Only the title or artist changed</strong> since this song was approved. It was: {{ s.retitled_from }}. The music is the same, and approving it returns it to its place in the queue.</p>{% endif %}
     {# Not yet approved: "Approve with warning" covers adding one, so this form is only for songs already in the queue (or an
@@ -123,7 +126,9 @@
 </div>
 
 {% if not prot.on %}<div class="protect">
-  <strong>ChaosShield is off.</strong> <small>Nothing is screened for flashing. Uploaded videos play as sound only.</small>
+  <strong>ChaosShield is off.</strong> <small>Uploaded videos are not blocked: watch each one, and reject any that isn't safe. An approved video shows on stream.</small>
+  {% if prot.killed %}<strong>Kill Video is active: sound only.</strong>{% endif %}
+  <form method="post" action="/admin/shield/kill" class="inline-form"><input type="hidden" name="back_to" value="/admin"><button class="kill" title="Hide submitted video now (Ctrl+Shift+K)">KILL VIDEO</button></form>
   <a href="/admin/shield">ChaosShield panel</a>
 </div>
 {% else %}<div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
@@ -211,13 +216,16 @@
 <div class="o2"><h2 class="banner"><img src="/static/img/chaostrack.png" alt="ChaosTrack — moderation queue"> <span class="count">{{ pending|length }}</span></h2>
 <ul class="list">
 {% for s in pending %}{% call item(s) %}
+  {% set sh = shield[s.id] %}{% set ask = sh.picture and not sh.picture_ok %}
   {% if s.price_cents and s.payment_status not in ('paid', 'refunded') %}<small>Awaiting payment</small>
-  <form method="post" action="/admin/{{ s.id }}/approve-free" class="approve-form" data-confirm="Approve &ldquo;{{ s.title or 'Untitled' }}&rdquo; as a free song, without the payment? Its unfinished checkout is closed. You can then move it up with &ldquo;To paid&rdquo;.">
+  <form method="post" action="/admin/{{ s.id }}/approve-free" class="approve-form" data-confirm="{% if ask %}This song is a VIDEO, and approving it lets the picture show on stream. Continue only if someone who is not photosensitive has watched all of it. {% endif %}Approve &ldquo;{{ s.title or 'Untitled' }}&rdquo; as a free song, without the payment? Its unfinished checkout is closed. You can then move it up with &ldquo;To paid&rdquo;.">
+    {% if sh.picture %}<input type="hidden" name="picture" value="{{ sh.picture }}">{% endif %}
     <button class="txt" title="The payment failed, or they paid some other way: approve it as a free song, which you can then move">Approve as free</button>
     <input name="warning_note" placeholder="Flashing lights note (optional)" maxlength="200" aria-label="Flashing lights note">
     <button class="txt warnbtn" name="warn" value="1" title="Approve as free, and warn the operator (and viewers) about flashing lights">⚠ Approve as free with warning</button>
   </form>{% else %}
-  <form method="post" action="/admin/{{ s.id }}/approve" class="approve-form">
+  <form method="post" action="/admin/{{ s.id }}/approve" class="approve-form"{% if ask %} data-confirm="This song is a VIDEO, and approving it lets the picture show on stream. Has someone who is not photosensitive watched all of it?"{% endif %}>
+    {% if sh.picture %}<input type="hidden" name="picture" value="{{ sh.picture }}">{% endif %}
     <button class="imgbtn icon" title="Approve"><img src="/static/img/approve.png" alt="Approve"></button>
     <input name="warning_note" placeholder="Flashing lights note (optional)" maxlength="200" aria-label="Flashing lights note">
     <button class="txt warnbtn" name="warn" value="1" title="Approve, and warn the operator (and viewers) about flashing lights">⚠ Approve with warning</button>

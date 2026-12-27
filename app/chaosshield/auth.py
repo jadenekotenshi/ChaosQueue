@@ -1,8 +1,11 @@
 """Central playback authorization. EVERY path that could show or play submitted
 media must call decide(); the UI hiding a button is never the control.
 
-Video is authorized only when ALL hold:
-  * ChaosShield is switched on. While it is off nothing is screened, so no video is shown at all: sound only
+While ChaosShield is OFF, people decide instead: an uploaded video's picture is authorized when a moderator approved the
+very file (by its SHA-256), the Kill flag is clear and, for broadcast, the song is approved or playing. The conditions
+below about the engine, arming and configuration are about trusting the automatic screening, so they don't apply then.
+
+While it is ON, video is authorized only when ALL hold:
   * video playback is enabled in configuration (off until validation sign-off)
   * playback protection is ARMED by the operator (it resets to DISARMED on every
     app start and on Kill Video) and the Kill flag is clear
@@ -35,6 +38,7 @@ from . import ENGINE_VERSION, jobs, scan
 _KEY = hashlib.sha256((config.SECRET_KEY or secrets.token_hex(32)).encode() + b"|chaosshield-grant").digest()
 _hash_cache: dict = {}
 REVIEWABLE = (scan.BLOCKED, scan.CAUTION)       # fully analysed, so a reviewer knows where to look
+HAS_PICTURE = (scan.NOT_SCREENED, scan.PASSED, scan.CAUTION, scan.BLOCKED)      # what people can review while it is off
 REVIEW_TTL_S = 2 * 3600
 
 
@@ -69,7 +73,10 @@ def protection_status(db: Session) -> dict:
     on = jobs.is_on(db)
     reasons = []
     if not on:
-        reasons.append(branding.text("ChaosShield is off, so uploaded videos play as sound only"))
+        if killed:
+            reasons.append("Kill Video is active")
+        return {"on": False, "video_ready": not killed, "engine_online": online, "armed": armed, "killed": killed,
+                "video_enabled_in_config": enabled, "reasons": reasons}
     if not enabled:
         reasons.append("Video playback is not enabled in configuration (validation pending)")
     if not online:
@@ -78,7 +85,7 @@ def protection_status(db: Session) -> dict:
         reasons.append("Kill Video is active")
     if not armed:
         reasons.append("Playback protection is not armed")
-    return {"on": on, "video_ready": on and enabled and online and armed and not killed,
+    return {"on": on, "video_ready": enabled and online and armed and not killed,
             "engine_online": online, "armed": armed, "killed": killed,
             "video_enabled_in_config": enabled, "reasons": reasons}
 
@@ -119,7 +126,19 @@ def _decide(db: Session, sub: Submission, purpose: str) -> Decision:
     notes = []
     video_ok = False
     overridden = status in REVIEWABLE and scr.override_at is not None
-    if status == scan.PASSED or overridden:
+    if not jobs.is_on(db):
+        if status in HAS_PICTURE:
+            if not picture_approved(sub, sha):
+                notes.append("No moderator has approved this video's picture yet, so it plays as sound only")
+            elif purpose == "broadcast" and sub.status not in ("approved", "playing"):
+                notes.append("Not approved for broadcast")
+            elif get_setting(db, "shield_killed") == "1":
+                notes.append("Kill Video is active")
+            else:
+                video_ok = True
+        elif status in (scan.UNSUPPORTED, scan.SCAN_FAILED):
+            notes.append(scr.error or "Could not be prepared")
+    elif status == scan.PASSED or overridden:
         prot = protection_status(db)
         okstate = purpose != "broadcast" or sub.status in ("approved", "playing")
         if not current:
@@ -143,9 +162,14 @@ def _decide(db: Session, sub: Submission, purpose: str) -> Decision:
         pass  # audio files carry no visual hazard; a stale profile does not affect them
     mode = "video" if video_ok else "audio_only" if audio_ok else "none"
     reason = ("; ".join(notes) if mode != "video" else
+              "Approved by a moderator" if not jobs.is_on(db) else
               "Block overridden after a manual review" if overridden else "Screened and authorized")
     return Decision(mode, video_ok, audio_ok, reason, status, audio_path, path if video_ok else None,
                     sha, tuple(notes))
+
+
+def picture_approved(sub: Submission, sha: str) -> bool:
+    return bool(sha) and sub.video_ok_sha == sha
 
 
 def review_problem(db: Session, sub: Submission) -> str:
@@ -157,9 +181,12 @@ def review_problem(db: Session, sub: Submission) -> str:
     if wait := malware.waiting_reason(sub):
         return f"This file can't be opened: {wait}."
     scr = jobs.current_screening(db, sub)
+    on = jobs.is_on(db)
     if scr is None or scr.status not in scan.FINAL:
-        return "Screening hasn't finished yet."
-    if scr.status not in REVIEWABLE:
+        return "Screening hasn't finished yet." if on else "This file is still being prepared. Try again in a moment."
+    if not on and scr.status not in HAS_PICTURE:
+        return "This file has no picture to review." if scr.status == scan.AUDIO_ONLY else f"This file can't be played: {scr.error or 'it could not be read'}."
+    if on and scr.status not in REVIEWABLE:
         return branding.text("ChaosShield didn't block this for flashing or patterns, so there is nothing to override.")
     path = config.UPLOAD_DIR / sub.file_name
     if not path.is_file() or file_sha(path) != scr.media_sha256:

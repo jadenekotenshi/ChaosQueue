@@ -134,7 +134,7 @@ TERMS_VERSION = "2026-12-12"
 # ---- ChaosShield (photosensitivity screening + playback protection)
 ALLOWED_VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 # Starting value of the on/off switch on the ChaosShield page (an administrator's choice there overrides it). While it is
-# off nothing is screened for flashing, and uploaded videos play as sound only.
+# off nothing is screened for flashing, and moderators review uploaded videos.
 CHAOSSHIELD = os.environ.get("CHAOSSHIELD", "0") == "1"
 SHIELD_ENFORCE = os.environ.get("SHIELD_ENFORCE", "1") == "1"      # queue advancement requires safe media
 # Video playback is OFF until the operator turns it on after validation sign-off

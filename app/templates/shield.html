@@ -8,8 +8,14 @@
 <div class="protect">
   <strong>ChaosShield is OFF</strong>
   {% if is_admin %}<form method="post" action="/admin/shield/switch"><button class="txt" name="on" value="1">Turn ChaosShield on</button></form>{% else %}<small>Only an administrator can turn it on.</small>{% endif %}
-  <div class="wide"><small>Nothing is screened for flashing, and no song is held back or marked for it. Uploaded videos play as sound only; their picture is never shown. Links work as set below. The moderators' review and the flashing-lights warnings are what protect people.<br>
+  <div class="wide"><small>Nothing is screened for flashing, and no song is held back or marked for it. Moderators watch each uploaded video and reject any that isn't safe; an approved one shows on stream. One that nobody has reviewed plays as sound only. Links work as set below.<br>
   Turning it on screens tonight's uploads first. They can't be played until that finishes, so do it between songs or before a show.</small></div>
+</div>
+<div class="controls">
+  <form method="post" action="/admin/shield/kill"><button class="kill" title="Hide submitted video now (Ctrl+Shift+K)">KILL VIDEO</button></form>
+  {% if prot.killed %}<strong>Kill Video is active: sound only.</strong>
+  {% if is_admin %}<form method="post" action="/admin/shield/arm" data-confirm="Show approved videos on stream again?"><button class="txt">Show approved videos again</button></form>{% else %}<small>Only an administrator can end it.</small>{% endif %}
+  {% else %}<small>Hides video on the stream at once and keeps the sound, until an administrator ends it.</small>{% endif %}
 </div>
 {% else %}
 <div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
@@ -29,13 +35,13 @@
   <small>Kill hides video from the operator view and the broadcast and keeps the audio. It also disarms video, so video stays hidden until you arm it again. Restarting the app also disarms.</small>
 </div>
 
-{% if is_admin %}<div class="controls"><form method="post" action="/admin/shield/switch" data-confirm="Turn ChaosShield off? Nothing will be screened for flashing any more. Uploaded videos will play as sound only."><button class="txt" name="on" value="0">Turn ChaosShield off</button></form> <small>Stops the screening. One click turns it back on.</small></div>{% endif %}
+{% if is_admin %}<div class="controls"><form method="post" action="/admin/shield/switch" data-confirm="Turn ChaosShield off? Nothing will be screened for flashing any more: moderators must watch every uploaded video, and the ones they approve show on stream."><button class="txt" name="on" value="0">Turn ChaosShield off</button></form> <small>Stops the screening. One click turns it back on.</small></div>{% endif %}
 {% endif %}
 
 <div class="panel-grid">
 <div class="card"><h3>Analysis engine</h3>
   <p>Status: <strong>{{ 'ONLINE' if prot.engine_online else 'OFFLINE' }}</strong> · engine v{{ engine_version }}</p>
-  <p>Video playback in configuration: <strong>{{ 'enabled' if prot.video_enabled_in_config else 'DISABLED (validation pending)' }}</strong></p>
+  {% if prot.on %}<p>Video playback in configuration: <strong>{{ 'enabled' if prot.video_enabled_in_config else 'DISABLED (validation pending)' }}</strong></p>{% endif %}
   <p>Current job: {% if running %}#{{ running.id }} (submission {{ running.submission_id }}) {{ labels[running.status][1] }} {{ (running.progress*100)|round|int }}%{% else %}none{% endif %}</p>
   <p>Pending jobs: {{ pending|length }}{% for j in pending[:8] %}<br><small>#{{ j.id }} submission {{ j.submission_id }}</small>{% endfor %}</p>
 </div>

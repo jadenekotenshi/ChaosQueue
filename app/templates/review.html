@@ -1,23 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Review a blocked video · {{ config.SHOW_NAME }}{% endblock %}
+{% block title %}{{ 'Review a blocked video' if prot.on else 'Review a video' }} · {{ config.SHOW_NAME }}{% endblock %}
 {% block body %}
-<h1><img class="shieldicon big" src="/static/img/shield.svg" alt=""> Review a blocked video</h1>
+<h1><img class="shieldicon big" src="/static/img/shield.svg" alt=""> {{ 'Review a blocked video' if prot.on else 'Review a video' }}</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <p><strong>{{ sub.title or 'Untitled' }}</strong>{% if sub.artist %} — {{ sub.artist }}{% endif %} <small>#{{ sub.id }} · from {{ sub.submitter_name }} · {{ sub.status }}</small></p>
 {% if problem %}
 <p class="notice">{{ problem }}</p>
 {% else %}
 <div class="shield {{ sh.cls }}"><span class="sicon" aria-hidden="true">{{ sh.icon }}</span> <strong>{{ sh.label }}</strong>
-  <small>· {{ sh.duration }} long · profile: {{ sh.rep.profile.label if sh.rep.profile else sh.scr.profile_id }}</small></div>
+  <small>· {{ sh.duration }} long {% if prot.on %}· profile: {{ sh.rep.profile.label if sh.rep.profile else sh.scr.profile_id }}{% endif %}</small></div>
 
-{% if overridden %}
+{% if not prot.on and sh.picture_ok %}
+<p class="notice okmsg">Its picture may be shown on stream. Approved by {{ sub.video_ok_by }}.</p>
+<form method="post" action="/admin/shield/review/{{ sub.id }}/revoke"><button class="txt">Sound only from now on</button> <small>Takes effect at once, even while the song is on air.</small></form>
+{% endif %}
+{% if prot.on and overridden %}
 <div class="warnbox">Block overridden by {{ sh.scr.override_by }} on {{ stamp(sh.scr.override_at) }}. Reason: {{ sh.scr.override_reason }}</div>
 {% if not sh.decision.video %}<p class="notice">The video still can't play: {{ sh.decision.reason }}.</p>{% endif %}
 <form method="post" action="/admin/shield/review/{{ sub.id }}/revoke"><button class="txt">Block this video again</button> <small>Takes effect at once. The audio is not affected.</small></form>
 {% endif %}
 
 {% if not grant %}
-<div class="warnbox big">⚠ This video was blocked because it may contain flashing lights or patterns that can trigger seizures.</div>
+<div class="warnbox big">⚠ {{ 'This video was blocked because it may contain' if prot.on or sh.events else 'Nobody has checked this video. It may contain' }} flashing lights or patterns that can trigger seizures.</div>
 <form method="post" action="/admin/shield/review/{{ sub.id }}" class="card">
   <p>Nothing plays until you press Play on the next page. Sit back from the screen, keep the room lit, and stop if you feel unwell.</p>
   <label class="agree"><input type="checkbox" name="ack" value="yes" required>
@@ -26,12 +30,12 @@
 </form>
 {% endif %}
 
-<h2>What ChaosShield found</h2>
+{% if prot.on or sh.events %}<h2>What ChaosShield found</h2>
 {% if sh.events %}<table class="t"><tr><th>When</th><th>What</th><th>Kind</th>{% if grant %}<th></th>{% endif %}</tr>
 {% for e in sh.events %}<tr><td>{{ e.when }}</td><td>{{ e.what }}{% if e.tags %} ({{ e.tags }}){% endif %}</td>
   <td>{% if e.severity == 'caution' %}caution{% elif e.formal is sameas false %}stricter than the published criteria{% else %}meets the published criteria{% endif %}</td>
   {% if grant %}<td><button type="button" class="txt seek" data-seek="{{ e.from }}">Go to 2 s before</button></td>{% endif %}</tr>{% endfor %}</table>
-{% else %}<p>No details were stored.</p>{% endif %}
+{% else %}<p>No details were stored.</p>{% endif %}{% endif %}
 
 {% if grant %}
 <h2>The video</h2>
@@ -39,11 +43,22 @@
   <video id="rv" controls playsinline preload="none" disablepictureinpicture controlslist="nofullscreen nodownload noremoteplayback" src="/admin/shield/review/{{ sub.id }}/video?g={{ grant }}"></video>
   <p><button type="button" class="kill" id="rvstop">STOP AND HIDE</button>
     <label class="inline">Speed <select id="rvspeed"><option value="1">Normal</option><option value="0.5">Half</option><option value="0.25">Quarter</option></select></label></p>
-  <p id="rvmsg" class="error" role="alert" hidden>This browser can't play this file. It can't be reviewed here, so leave it blocked or ask for an MP4.</p>
+  <p id="rvmsg" class="error" role="alert" hidden>This browser can't play this file. It can't be reviewed here, so ask for an MP4.</p>
   <small>Kept small on purpose. Slow playback helps you look closely, but judge the flashing at normal speed, because that is what the stream shows.</small>
 </div>
 
-{% if not overridden %}
+{% if not prot.on %}{% if not sh.picture_ok %}
+<h2>Is it safe?</h2>
+{% if sub.status == 'pending' %}<p>If it is, go back to <a href="/admin">Moderation</a> and approve the song: that approves the video too. If it isn't, reject the song there.</p>
+{% elif sub.status == 'playing' %}<p class="notice">This song is on air. Wait until it has finished.</p>
+{% else %}<form method="post" action="/admin/shield/review/{{ sub.id }}/allow" class="card">
+  <input type="hidden" name="grant" value="{{ grant }}">
+  <label class="agree"><input type="checkbox" name="confirm" value="yes" required>
+    <span>I watched all of it at normal speed, and it is safe to show on stream.</span></label>
+  <button class="txt">Allow this video</button>
+  <p><small>If it isn't safe, leave it as sound only, or reject or remove the song on the Moderation page.</small></p>
+</form>{% endif %}{% endif %}
+{% elif not overridden %}
 <h2>Override the block</h2>
 {% if not is_admin %}<p>Only an administrator can override a block. If you think this video is fine, tell an administrator.</p>
 {% elif override_problem %}<p class="notice">{{ override_problem }}</p>

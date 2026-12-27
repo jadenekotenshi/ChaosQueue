@@ -4,7 +4,7 @@
 const key = new URLSearchParams(location.search).get('key') || '';
 const v = document.getElementById('v'), a = document.getElementById('a');
 const sub = document.getElementById('bd-sub');
-let curId = null, curMode = 'idle', curSrc = '';
+let curId = null, curMode = 'idle', curSrc = '', failedId = null;    // failedId: a video this browser couldn't play
 
 function hideVideo() { v.classList.remove('on'); }
 
@@ -15,6 +15,7 @@ function stopAll() {
 
 function apply(s) {
   const id = s.sub_id ?? null;
+  if (s.mode === 'video' && failedId === id && s.audio_url) s = { ...s, mode: 'audio', media_url: s.audio_url };   // its sound still plays
   sub.textContent = s.title ? `${s.title}${s.by ? ' · ' + s.by : ''}` : '';
   if (s.mode === 'video') {
     if (curMode === 'audio') { a.pause(); }
@@ -55,6 +56,6 @@ async function tick() {
     setTimeout(tick, 300);
   }
 }
-v.addEventListener('error', hideVideo);
+v.addEventListener('error', () => { hideVideo(); if (curMode === 'video' && v.getAttribute('src')) failedId = curId; });
 hideVideo();
 tick();

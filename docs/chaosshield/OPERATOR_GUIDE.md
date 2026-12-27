@@ -5,8 +5,15 @@
 ## Turning it on and off
 ChaosShield is **off** until an administrator presses **Turn ChaosShield on** on its page. Off means:
 - nothing is screened, marked or held back for flashing; moderators' review and the flashing-lights warnings do that job;
-- uploaded videos play as sound only, whatever else is set. Their picture is never shown;
-- links, the malware scan and Kill Video are not affected.
+- **moderators watch every uploaded video.** On the song, press **Watch the video**, confirm that you are not photosensitive,
+  and play it. **Reject** the song if it isn't safe. **Approving it approves the video too**, and it then shows on stream
+  through the OBS player. The Approve button asks first whether someone has watched it;
+- a video nobody has reviewed plays as sound only (one without sound can't start). That covers songs approved while ChaosShield
+  was on, or before the file was ready: open **Watch the video** on the song and press **Allow this video**;
+- the approval is for that exact file. If the file is changed, it has to be watched again. **Sound only from now on** takes it back;
+- `SHIELD_VIDEO_PLAYBACK_ENABLED` and arming have no effect: they are about trusting the automatic screening;
+- **Kill Video** works as always. An administrator ends it with **Show approved videos again** on the ChaosShield page;
+- links and the malware scan are not affected.
 
 Turning it on screens tonight's uploads, and they can't be played until that finishes: do it before a show or between
 songs. Video starts out disarmed. The rest of this guide describes ChaosShield when it is on. The switch is in the audit trail.

@@ -166,7 +166,7 @@ def run_job(db: Session, scr: Screening, throttle=None) -> Screening:
 
     if scr.profile_id == scan.OFF:
         rep = scan.sound_only(path, audio, limits(), submission_id=scr.submission_id, media_id=sha[:16], job_id=scr.id)
-        if rep["status"] == scan.NOT_SCREENED:
+        if rep["audio_only_available"] and audio.exists():
             scr.audio_file = audio.name
         return _store(db, scr, rep)
     rep = scan.scan_file(path, S.PROFILES[scr.profile_id], audio_dest=audio, limits=limits(),

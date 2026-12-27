@@ -81,6 +81,10 @@ class Submission(Base):
     # Malware scan (malware.py): the stored file name that was found clean, and "" | infected | failed (can't be checked)
     malware_checked: Mapped[str] = mapped_column(String(100), default="")
     malware_status: Mapped[str] = mapped_column(String(10), default="")
+    # While ChaosShield is off, a moderator decides whether an uploaded video's picture may be shown. Tied to the exact
+    # file they looked at, so a changed file needs another look.
+    video_ok_sha: Mapped[str] = mapped_column(String(64), default="")
+    video_ok_by: Mapped[str] = mapped_column(String(80), default="")
     promoted_by: Mapped[str] = mapped_column(String(80), default="")
     promoted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -274,6 +278,7 @@ _NEW_COLUMNS = {
     "fetch_status": "VARCHAR(12) DEFAULT ''", "fetch_note": "VARCHAR(200) DEFAULT ''",
     "payment_method": "VARCHAR(10) DEFAULT ''", "paypal_order_id": "VARCHAR(64) DEFAULT ''", "paypal_capture_id": "VARCHAR(64) DEFAULT ''",
     "malware_checked": "VARCHAR(100) DEFAULT ''", "malware_status": "VARCHAR(10) DEFAULT ''",
+    "video_ok_sha": "VARCHAR(64) DEFAULT ''", "video_ok_by": "VARCHAR(80) DEFAULT ''",
 }
 
 
