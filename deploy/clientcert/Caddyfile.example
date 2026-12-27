@@ -1,5 +1,12 @@
 # Caddy on the server, in front of the app on 127.0.0.1:8000. Change the address and paste in ADMIN_CERT_PROXY_KEY
 # from .env. This file then holds a secret: chmod 640, owner root:caddy.
+{
+	servers {
+		# No QUIC (h3): Chrome can't send a certificate over it, so administrators would be refused.
+		protocols h1 h2
+	}
+}
+
 queue.example.com {
 	tls {
 		client_auth {

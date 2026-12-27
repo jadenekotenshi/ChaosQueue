@@ -55,5 +55,7 @@ its network is in `ADMIN_ALLOWED_NETS`.
 ## Can't log in?
 - *Invalid username or password* with the right password: the browser sent no certificate, or one issued to another
   username. The login history says "local-network-only account signed in from outside".
+- Refused in Chrome although the certificate is installed: Caddy must have QUIC (HTTP/3) turned off, as in
+  `Caddyfile.example` (`protocols h1 h2`). Chrome can't send a certificate over QUIC. Quit and reopen Chrome afterwards.
 - The page doesn't open at all: the certificate is expired or from another site's authority.
 - Locked out completely: `docker compose exec app python -m app.users_cli` manages accounts from the server.
