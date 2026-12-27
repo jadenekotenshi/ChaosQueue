@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,7 +16,9 @@ from .media import Limits, MediaError, decode_frames, extract_audio, probe, sha2
 PENDING, ACQUIRING, SCANNING = "PENDING", "ACQUIRING_MEDIA", "SCANNING"
 PASSED, CAUTION, BLOCKED = "PASSED", "CAUTION", "BLOCKED"
 SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY = "SCAN_FAILED", "UNSUPPORTED", "AUDIO_ONLY"
-FINAL = {PASSED, CAUTION, BLOCKED, SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY}
+NOT_SCREENED = "NOT_SCREENED"       # made while ChaosShield was off: a sound-only copy exists, the picture was never looked at
+OFF = "off"                         # profile id of those results
+FINAL = {PASSED, CAUTION, BLOCKED, SCAN_FAILED, UNSUPPORTED, AUDIO_ONLY, NOT_SCREENED}
 
 DISCLAIMER = branding.text("ChaosShield reduces risk; it is not a medical device and does not guarantee that "
                            "any video is safe. It has not been validated against a professional analyser.")
@@ -96,6 +99,27 @@ def scan_file(path: Path, profile: S.Profile, audio_dest: Path | None = None, li
         progress(1.0)
     status = BLOCKED if rep["hazards"] else CAUTION if rep["cautions"] else PASSED
     return _finish(rep, status)
+
+
+def sound_only(path: Path, audio_dest: Path, limits: Limits = Limits(), **ids) -> dict:
+    """What happens to a file while ChaosShield is off: no frame is looked at, and a video gets a sound-only copy so it can
+    still be played. The limits that only matter for screening (length, size, HDR, interlacing) don't apply."""
+    rep = base_report(S.PROFILES[S.DEFAULT_PROFILE], sha256_file(path), **ids)
+    rep["profile"] = {"id": OFF, "label": "Not screened", "version": "", "settings_hash": OFF, "heuristic_parameters": []}
+    try:
+        pr = probe(path, replace(limits, max_duration_s=24 * 3600))
+    except MediaError as e:
+        return _finish(rep, SCAN_FAILED, error=str(e))
+    rep["duration_s"], rep["media_kind"], rep["container"] = round(pr.duration_s, 3), pr.kind, pr.format_name
+    if pr.kind == "audio":
+        rep["audio_only_available"] = True
+        return _finish(rep, AUDIO_ONLY)
+    if not pr.has_audio or pr.duration_s <= 0:
+        return _finish(rep, UNSUPPORTED, error="This video has no sound" if pr.kind == "video" else pr.reason)
+    if not extract_audio(path, audio_dest, limits):
+        return _finish(rep, SCAN_FAILED, error="Could not make a sound-only copy of this file")
+    rep["audio_only_available"] = True
+    return _finish(rep, NOT_SCREENED)
 
 
 def _finish(rep: dict, status: str, error: str | None = None) -> dict:

@@ -31,8 +31,8 @@
   <form method="post" action="/operator/{{ s.id }}/start" class="rowform"{% if s.warning %} data-confirm="This song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}>
     <button class="rowbtn" title="Play this one now (the song on air is marked played)">{{ summary(s) }} <span class="playhint">▶ Play now</span></button></form>
   {% else %}{{ summary(s) }}{% endif %}
-  {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if blocked %} · <strong>can't be played yet (no safe media)</strong>{% endif %}</small>
-  {% else %}<small>· web link{% if blocked %} · <strong>can't be started (link playback is off)</strong>{% elif enforce %} · opens in a new tab, not screened by ChaosShield{% endif %}</small>{% endif %}
+  {% if s.source_type == 'file' %}<small>· {{ sh.label }}{% if blocked %} · <strong>can't be played yet ({{ 'no safe media' if prot.on else 'no sound available' }})</strong>{% endif %}</small>
+  {% else %}<small>· web link{% if blocked %} · <strong>can't be started (link playback is off)</strong>{% elif enforce %} · opens in a new tab, not screened{{ ' by ChaosShield' if prot.on }}{% endif %}</small>{% endif %}
   {% if s.warning and s.warning_note %}<div class="warnbox">⚠ {{ s.warning_note }}</div>{% endif %}
   {% if play %}{{ editform(s) }}{% endif %}
 </div>
@@ -77,7 +77,11 @@
     <button class="txt">New show</button></form>
 </div>
 
-<div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
+{% if not prot.on %}<div class="protect">
+  <strong>ChaosShield is off.</strong> <small>Nothing is screened for flashing. Uploaded videos play as sound only.</small>
+  <a href="/admin/shield">ChaosShield panel</a>
+</div>
+{% else %}<div class="protect {{ 'ok' if prot.video_ready else 'locked' }}">
   <img class="shieldicon big" src="/static/img/shield.svg" alt="">
   <strong>ChaosShield:</strong>
   {% if prot.video_ready %}video playback ARMED{% else %}video playback LOCKED (audio-only){% endif %}
@@ -85,6 +89,7 @@
   <form method="post" action="/admin/shield/kill" class="inline-form"><input type="hidden" name="back_to" value="/operator">
     <button class="kill" title="Hide submitted video now (Ctrl+Shift+K)">KILL VIDEO</button></form>
 </div>
+{% endif %}
 
 <h2>Now playing</h2>
 {% if now and now.warning %}<div class="warnbox big" role="alert"><strong>⚠ FLASHING LIGHTS WARNING: this song is on now.</strong>{% if now.warning_note %} {{ now.warning_note }}{% endif %} Look away, close your eyes or put on your shades.</div>{% endif %}
@@ -117,7 +122,7 @@
   <form method="post" action="/admin/next"{% if upnext and upnext.warning %} data-confirm="The next song has a FLASHING LIGHTS WARNING. Are you ready to start it?"{% endif %}><button class="imgbtn" title="Finish the current song and start the next one"><img src="/static/img/next_track.png" alt="Next track"></button><small class="cap">Next</small></form>
 </div>
 {% if now and now.source_type == 'file' and now_audio %}<audio id="localaudio" controls preload="none" src="/operator/{{ now.id }}/audio"></audio>
-<p><small>Play plays this song's <strong>audio</strong> in this tab (for a video, its sound only). Video is never shown here: it appears only through the ChaosShield player in OBS, and only once screening allows it. The OBS player starts approved audio by itself, so if it is open as well you will hear both.</small></p>{% endif %}
+<p><small>Play plays this song's <strong>audio</strong> in this tab (for a video, its sound only). {% if prot.on %}Video is never shown here: it appears only through the ChaosShield player in OBS, and only once screening allows it.{% else %}The picture is not shown anywhere while ChaosShield is off.{% endif %} The OBS player starts approved audio by itself, so if it is open as well you will hear both.</small></p>{% endif %}
 {% if now and now.source_type == 'link' and link_playback %}<p><small>Play opens the link in a new tab. Links are not screened by ChaosShield: a moderator has reviewed this one{% if now.warning %}, and flagged it with a flashing-lights warning{% endif %}.</small></p>{% endif %}
 <p><small>{{ pending_count }} submission{{ '' if pending_count == 1 else 's' }} waiting for a moderator.</small></p>
 

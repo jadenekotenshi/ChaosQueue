@@ -50,7 +50,7 @@ def fingerprint(db: Session) -> str:
         ("pending", "approved", "playing", "needs_edit", "held", "played", "rejected", "removed"))).order_by(Submission.id)).all()
     scans = db.execute(select(Screening.id, Screening.submission_id, Screening.status, Screening.override_at).where(
         Screening.submission_id.in_([r.id for r in rows])).order_by(Screening.id)).all()
-    cfg = [get_setting(db, k) for k in ("queue_state", "free_order", "paid_only", "free_max", "max_queue", "user_max", "last_shuffle")]
+    cfg = [get_setting(db, k) for k in ("queue_state", "free_order", "paid_only", "free_max", "max_queue", "user_max", "last_shuffle", "shield_on")]
     basis = repr((shows.current_id(db), [tuple(map(str, r)) for r in rows], [tuple(r) for r in scans], cfg))
     return hashlib.sha1(basis.encode()).hexdigest()[:16]
 

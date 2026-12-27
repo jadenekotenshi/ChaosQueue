@@ -75,6 +75,7 @@ button.txt{background:#2a1340;color:#fff;border:1px solid var(--acc)}button.txt.
 .shield summary{cursor:pointer;color:var(--acc);margin-top:.2rem}.report{font-size:.9rem;padding:.4rem 0}.report ul{margin:.2rem 0 .4rem 1.2rem}
 code.inert{background:#0f0818;padding:.1rem .4rem;border-radius:4px;word-break:break-all;user-select:all}
 .protect{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;border:2px solid #3b1a5a;border-radius:12px;padding:.6rem 1rem;margin:1rem 0;background:#150c20}
+.protect .wide{flex:1 1 100%}
 .protect.ok{border-color:#2f9e74}.protect.locked{border-color:#c9a227}
 button.kill{background:#d8506a;color:#fff;font-size:1.3rem;padding:1rem 2rem;border:3px solid #fff}
 .panel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}

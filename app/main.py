@@ -2736,7 +2736,7 @@ SHIELD_LABELS = {
     "SCANNING": ("…", "Screening", "wait"), "PASSED": ("✓", "Passed Screening", "ok"),
     "CAUTION": ("!", "Potential Hazard", "warn"), "BLOCKED": ("✕", "Video Blocked", "bad"),
     "SCAN_FAILED": ("!", "Scan Failed", "bad"), "UNSUPPORTED": ("?", "Unsupported Media", "warn"),
-    "AUDIO_ONLY": ("♪", "Audio Only", "ok"),
+    "AUDIO_ONLY": ("♪", "Audio Only", "ok"), "NOT_SCREENED": ("♪", "Not Screened", "wait"),
 }
 EVENT_NAMES = {
     "general_flash": "Repeated luminance flashes", "red_flash": "Saturated red flashing",
@@ -2761,6 +2761,7 @@ def _mmss(sec) -> str:
 
 def shield_rows(db: Session, subs: list) -> dict:
     out = {}
+    on = shield_jobs.is_on(db)
     for s in subs:
         if s.id in out:
             continue
@@ -2773,6 +2774,10 @@ def shield_rows(db: Session, subs: list) -> dict:
             icon, label, cls = "…", "Re-scan pending", "wait"
         elif scr is not None and status in shield_auth.REVIEWABLE and scr.override_at:
             icon, label, cls = "!", "Block Overridden", "warn"
+        if not on:
+            waiting = status not in shield_scan.FINAL
+            icon, label, cls = (("♪", "Sound only", "ok") if d.audio else ("…", "Preparing the sound", "wait") if waiting
+                                else ("!", "Can't be played", "bad"))
         events = [{"when": f"{_mmss(e['start_s'])}–{_mmss(e['end_s'])}",
                    "what": EVENT_NAMES.get(e["category"], e["category"]),
                    "tags": ", ".join(TAG_NAMES.get(t, t) for t in e.get("tags", [])),
@@ -3032,8 +3037,23 @@ async def shield_kill_api(request: Request, db: Session = Depends(get_db)):
     return {"ok": True, "video": "hidden"}
 
 
+@app.post("/admin/shield/switch", dependencies=[Depends(require_admin)])
+def shield_switch(request: Request, on: str = Form(...), db: Session = Depends(get_db), me=Depends(require_admin)):
+    """Turn screening on or off. Either way video starts out disarmed; while it is off no uploaded video is shown at all."""
+    if on not in ("0", "1"):
+        raise HTTPException(400, "Choose on or off")
+    audit_detail(request, "turned ON" if on == "1" else "turned OFF")
+    set_setting(db, "shield_on", on)
+    set_setting(db, "shield_armed", "0")
+    shield_jobs.ensure_current(db)          # off: songs without sound get it; on: whatever wasn't screened is screened now
+    log.warning("ChaosShield turned %s by an administrator", "ON" if on == "1" else "OFF")
+    return RedirectResponse("/admin/shield", status_code=303)
+
+
 @app.post("/admin/shield/arm", dependencies=[Depends(require_admin)])
 def shield_arm(db: Session = Depends(get_db)):
+    if not shield_jobs.is_on(db):
+        raise HTTPException(409, branding.text("Turn ChaosShield on first"))
     set_setting(db, "shield_killed", "0")
     set_setting(db, "shield_armed", "1")
     return RedirectResponse("/admin/shield", status_code=303)
@@ -3081,7 +3101,7 @@ def shield_rescan(db: Session = Depends(get_db)):
 def shield_cache_clear(db: Session = Depends(get_db)):
     from .db import Screening
     db.query(Screening).filter(Screening.status.in_(("PASSED", "CAUTION", "BLOCKED", "AUDIO_ONLY",
-                                                     "UNSUPPORTED", "SCAN_FAILED"))).delete()
+                                                     "UNSUPPORTED", "SCAN_FAILED", "NOT_SCREENED"))).delete()
     db.commit()
     shield_jobs.ensure_current(db)
     shield_jobs.cleanup_temp(db)

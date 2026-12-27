@@ -433,7 +433,7 @@ def test_moderators_see_what_the_link_check_found(c):
     submit(guest("198.51.100.20")); sid = latest().id
     _run_worker_once(resolver=good_resolver, opener=opener_for(mp3_resp()))
     page = c.get("/admin").text
-    assert "Fetched from the link and screened by ChaosShield" in page and "files.example.org/a.mp3" in page
+    assert "Fetched from the link" in page and "files.example.org/a.mp3" in page
     assert f'/admin/{sid}/ask-audio' not in page                                                 # it is a file now: nothing to swap
 
 

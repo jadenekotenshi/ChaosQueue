@@ -56,6 +56,7 @@ LABELS = {
     "/admin/erase/find": "Looked up a person's data to erase",
     "/admin/erase": "Erased a person's data",
     "/admin/terms": "Edited the terms",
+    "/admin/shield/switch": branding.text("Switched ChaosShield on or off"),
     "/admin/shield/arm": branding.text("Armed ChaosShield playback"),
     "/admin/shield/disarm": branding.text("Disarmed ChaosShield playback"),
     "/admin/shield/kill": "Kill Video",

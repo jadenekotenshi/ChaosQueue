@@ -81,7 +81,12 @@ Startup refuses insecure production config. CSRF origin check, login/submit rate
 
 ## ChaosShield (photosensitivity screening)
 
-Video submissions are screened automatically for flashing and pattern hazards before they can be
+**Off by default.** An administrator turns it on or off with one button on the ChaosShield page (`CHAOSSHIELD=1` in
+`.env` makes on the starting value). While it is off, nothing is screened, marked or held back for flashing, and uploaded
+videos play as **sound only**: their picture is never shown, because nobody has checked it. Links work the same either way
+(ChaosShield can't screen them). The malware scan is separate and stays on.
+
+When it is on, video submissions are screened automatically for flashing and pattern hazards before they can be
 shown. **Video playback is disabled by default** (`SHIELD_VIDEO_PLAYBACK_ENABLED=0`) until validation
 sign-off; screened video plays audio-only. A moderator can watch a blocked video on a separate page, and an
 administrator can override its block (OPERATOR_GUIDE). Not a medical device; no guarantee of safety.

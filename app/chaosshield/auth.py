@@ -2,6 +2,7 @@
 media must call decide(); the UI hiding a button is never the control.
 
 Video is authorized only when ALL hold:
+  * ChaosShield is switched on. While it is off nothing is screened, so no video is shown at all: sound only
   * video playback is enabled in configuration (off until validation sign-off)
   * playback protection is ARMED by the operator (it resets to DISARMED on every
     app start and on Kill Video) and the Kill flag is clear
@@ -65,7 +66,10 @@ def protection_status(db: Session) -> dict:
     armed = get_setting(db, "shield_armed") == "1"
     killed = get_setting(db, "shield_killed") == "1"
     enabled = config.SHIELD_VIDEO_PLAYBACK_ENABLED
+    on = jobs.is_on(db)
     reasons = []
+    if not on:
+        reasons.append(branding.text("ChaosShield is off, so uploaded videos play as sound only"))
     if not enabled:
         reasons.append("Video playback is not enabled in configuration (validation pending)")
     if not online:
@@ -74,7 +78,7 @@ def protection_status(db: Session) -> dict:
         reasons.append("Kill Video is active")
     if not armed:
         reasons.append("Playback protection is not armed")
-    return {"video_ready": enabled and online and armed and not killed,
+    return {"on": on, "video_ready": on and enabled and online and armed and not killed,
             "engine_online": online, "armed": armed, "killed": killed,
             "video_enabled_in_config": enabled, "reasons": reasons}
 
@@ -128,6 +132,8 @@ def _decide(db: Session, sub: Submission, purpose: str) -> Decision:
             notes.extend(prot["reasons"])
         else:
             video_ok = True
+    elif status == scan.NOT_SCREENED:
+        notes.append("Not screened, so it plays as sound only")
     elif status in REVIEWABLE:
         notes.append("Video locked by screening result")
     elif status in (scan.UNSUPPORTED, scan.SCAN_FAILED):
@@ -164,6 +170,8 @@ def review_problem(db: Session, sub: Submission) -> str:
 def override_problem(db: Session, sub: Submission) -> str:
     if p := review_problem(db, sub):
         return p
+    if not jobs.is_on(db):
+        return branding.text("ChaosShield is off, so there is no block to override.")
     if not jobs.is_current(db, jobs.current_screening(db, sub)):
         return "This result is out of date. Re-scan the video first, then review it again."
     if sub.status == "playing":                  # the video would appear on stream mid-song, without the operator's confirmation

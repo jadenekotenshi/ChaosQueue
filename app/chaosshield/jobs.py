@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..db import Screening, Submission, get_setting, set_setting, utcnow
+from ..db import Screening, Setting, Submission, get_setting, set_setting, utcnow
 from . import ENGINE_VERSION, scan, standards as S
 from .media import Limits, sha256_file
 
@@ -27,6 +27,17 @@ ACTIVE = ("pending", "needs_edit", "approved", "playing")
 def limits() -> Limits:
     return Limits(max_duration_s=config.SHIELD_MAX_DURATION_MIN * 60, nice=config.SHIELD_NICE,
                   threads=config.SHIELD_THREADS, hwaccel=config.SHIELD_HWACCEL)
+
+
+class SwitchedOff(Exception):
+    """ChaosShield was switched off while a video was being screened: stop, and make the sound-only copy instead."""
+
+
+def is_on(db: Session) -> bool:
+    """The on/off switch. Read from the database each time (not the session's copy): the web app changes it while the
+    worker is busy."""
+    v = db.scalar(select(Setting.value).where(Setting.key == "shield_on")) or ""
+    return config.CHAOSSHIELD if v == "" else v == "1"
 
 
 def current_profile(db: Session) -> S.Profile:
@@ -42,10 +53,21 @@ def current_screening(db: Session, sub: Submission) -> Screening | None:
 
 
 def is_current(db: Session, scr: Screening | None) -> bool:
-    """A result is only usable if produced by this engine with the selected profile's settings."""
+    """A result is only usable if produced by this engine with the selected profile's settings. While ChaosShield is
+    off, any result that gives the song its sound will do."""
+    if scr is not None and not is_on(db):
+        return (scr.profile_id == scan.OFF or scr.status == scan.AUDIO_ONLY
+                or bool(scr.audio_file and (config.UPLOAD_DIR / scr.audio_file).is_file()))
     prof = current_profile(db)
     return bool(scr and scr.engine_version == ENGINE_VERSION and scr.profile_id == prof.id
                 and scr.settings_hash == prof.settings_hash())
+
+
+def _set_profile(db: Session, scr: Screening) -> None:
+    prof = current_profile(db)
+    on = is_on(db)
+    scr.profile_id, scr.settings_hash = (prof.id, prof.settings_hash()) if on else (scan.OFF, scan.OFF)
+    scr.engine_version = ENGINE_VERSION
 
 
 def enqueue(db: Session, sub: Submission, force: bool = False) -> Screening | None:
@@ -56,9 +78,8 @@ def enqueue(db: Session, sub: Submission, force: bool = False) -> Screening | No
     if cur and not force and (cur.status in ("PENDING", scan.ACQUIRING, scan.SCANNING) or
                               (cur.status != scan.SCAN_FAILED and is_current(db, cur))):
         return cur
-    prof = current_profile(db)
-    scr = Screening(submission_id=sub.id, file_name=sub.file_name, status=scan.PENDING,
-                    profile_id=prof.id, settings_hash=prof.settings_hash(), engine_version=ENGINE_VERSION)
+    scr = Screening(submission_id=sub.id, file_name=sub.file_name, status=scan.PENDING)
+    _set_profile(db, scr)
     db.add(scr)
     db.commit()
     return scr
@@ -109,13 +130,15 @@ def _cached(db: Session, scr: Screening, sha: str) -> Screening | None:
     q = (select(Screening).where(Screening.media_sha256 == sha, Screening.engine_version == ENGINE_VERSION,
                                  Screening.settings_hash == scr.settings_hash,
                                  Screening.status.in_((scan.PASSED, scan.CAUTION, scan.BLOCKED,
-                                                      scan.AUDIO_ONLY, scan.UNSUPPORTED)),
+                                                      scan.AUDIO_ONLY, scan.UNSUPPORTED, scan.NOT_SCREENED)),
                                  Screening.id != scr.id).order_by(Screening.id.desc()))
     return db.scalars(q).first()
 
 
 def run_job(db: Session, scr: Screening, throttle=None) -> Screening:
     path = config.UPLOAD_DIR / scr.file_name
+    if is_on(db) == (scr.profile_id == scan.OFF):       # the switch was changed while this job waited
+        _set_profile(db, scr)
     scr.status, scr.started_at = scan.ACQUIRING, utcnow()
     db.commit()
     if not path.is_file():
@@ -138,7 +161,14 @@ def run_job(db: Session, scr: Screening, throttle=None) -> Screening:
             last[0] = time.monotonic()
             scr.progress = float(p)
             db.commit()
+            if not is_on(db):
+                raise SwitchedOff            # ends as a failed scan, which is then done again as sound only
 
+    if scr.profile_id == scan.OFF:
+        rep = scan.sound_only(path, audio, limits(), submission_id=scr.submission_id, media_id=sha[:16], job_id=scr.id)
+        if rep["status"] == scan.NOT_SCREENED:
+            scr.audio_file = audio.name
+        return _store(db, scr, rep)
     rep = scan.scan_file(path, S.PROFILES[scr.profile_id], audio_dest=audio, limits=limits(),
                          progress=progress, throttle=throttle,
                          submission_id=scr.submission_id, media_id=sha[:16], job_id=scr.id)

@@ -2,6 +2,15 @@
 
 **Nothing here guarantees safety. When in doubt, leave video locked and play audio only.**
 
+## Turning it on and off
+ChaosShield is **off** until an administrator presses **Turn ChaosShield on** on its page. Off means:
+- nothing is screened, marked or held back for flashing; moderators' review and the flashing-lights warnings do that job;
+- uploaded videos play as sound only, whatever else is set. Their picture is never shown;
+- links, the malware scan and Kill Video are not affected.
+
+Turning it on screens tonight's uploads, and they can't be played until that finishes: do it before a show or between
+songs. Video starts out disarmed. The rest of this guide describes ChaosShield when it is on. The switch is in the audit trail.
+
 ## Everyday flow
 1. A submission with a video file is screened automatically the moment it is uploaded.
 2. In the moderator page each song shows a **ChaosShield** status (icon + words, static):
